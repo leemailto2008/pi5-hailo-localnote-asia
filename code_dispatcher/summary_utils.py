@@ -18,6 +18,15 @@ _TW_DIGIT_WEEK_RE = re.compile(r"(?<=[0-9])周")
 _TW_FIXES = (("熒幕", "螢幕"),)
 
 
+# s2twp 把「支持」一律換成「支援」，「我支持這個提案」意思就變了 (.228 存的 345 份紀要有 2 份、譯文 8 句)。
+# 「支持」保留原詞；「技術支持」照樣換成「技術支援」。
+_KEEP_ZHICHI_RE = re.compile(r"(?<!技术)(?<!技術)(支持)")
+
+
+def _convert_keeping_zhichi(text: str, convert) -> str:
+    return "".join(p if p == "支持" or not p else convert(p) for p in _KEEP_ZHICHI_RE.split(text))
+
+
 def _taiwan_usage_fixes(text: str) -> str:
     text = _TW_DIGIT_WEEK_RE.sub("週", text)
     for wrong, right in _TW_FIXES:
@@ -83,7 +92,7 @@ def to_taiwan_traditional(text: str) -> str:
     if not _CC:
         return text
     try:
-        return convert_keeping_japanese(text, lambda t: _taiwan_usage_fixes(_CC.convert(t)))
+        return convert_keeping_japanese(text, lambda t: _taiwan_usage_fixes(_convert_keeping_zhichi(t, _CC.convert)))
     except Exception:
         return text
 
