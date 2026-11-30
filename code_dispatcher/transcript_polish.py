@@ -35,7 +35,7 @@ from collections import Counter
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from llm_backend import LLMError, aiter_chat_stream
-from summary_utils import to_taiwan_traditional
+from summary_utils import japanese_spans, to_taiwan_traditional
 
 logger = logging.getLogger(__name__)
 
@@ -286,7 +286,8 @@ def accept_homophone_edits(src: str, dst: str,
     """把模型的校對全文 dst 對齊原文 src（difflib），只收「修同音字與漏字」，其餘位置保留原文：
       - 替換：兩邊都是中文、字數相同、拼音（不計聲調）相同；
       - 補字：≤ FIX_MAX_INSERT 個中文字；
-      - 刪字、改數字或標點、改寫一律不收；protected 範圍（說話人標籤）不動。
+      - 刪字、改數字或標點、改寫一律不收；protected 範圍（說話人標籤）不動；日文句子也不動 (11-30 實測 MacBERT
+        快修把日文稿的 歓→歡、険→險、実→實、気→氣 改掉，拼音判斷擋不住)。
     positional=True (MacBERT：只做等長換字、位置一一對應)：兩邊等長時逐字對齊，不用 difflib。difflib 對齊重複字時會把
     一次換字拆成「insert＋相同的字＋delete」，補字被收、刪字被拒，字數 +1，quick_fix 的 restore_layout 就整份保留原稿
     (W-verify-bac9cfd：e2e 句子做的 MacBERT 式換字 19,984 句裡 9 句；「好好的好→好的的好」main 原本就會)。
@@ -296,6 +297,7 @@ def accept_homophone_edits(src: str, dst: str,
     out: List[str] = []
     stats = {"accepted": 0, "rejected": 0}
     pos = 0
+    protected = list(protected) + japanese_spans(src)
     ops = _positional_opcodes(src, dst) if positional and len(src) == len(dst) else edit_opcodes(src, dst)
     for tag, i1, i2, j1, j2 in ops:
         if tag == "equal":

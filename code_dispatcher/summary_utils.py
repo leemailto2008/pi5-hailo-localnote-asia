@@ -47,6 +47,20 @@ def is_japanese_sentence(text: str) -> bool:
     return kana >= 0.15 * total and (kana >= 3 or len(set(hira)) >= 2)
 
 
+def japanese_spans(text: str) -> list:
+    """日文句子在 text 裡的位置 [(起, 迄)]，修同音字時整句不改 (中文糾錯模型與拼音判斷都不適用日文)。
+    整段是日文時，沒有假名、也沒有中文才用的字的短句 (「2024年全国平均」) 一起算。沒有平假名回傳空串列。"""
+    if not _HIRAGANA_RE.search(text or ""):
+        return []
+    whole = is_japanese_sentence(text)
+    spans, pos = [], 0
+    for p in _SENTENCE_END_RE.split(text):
+        if p and (is_japanese_sentence(p) or (whole and not _CHINESE_ONLY_RE.search(p))):
+            spans.append((pos, pos + len(p)))
+        pos += len(p)
+    return spans
+
+
 def convert_keeping_japanese(text: str, convert) -> str:
     """用 convert 做簡轉繁，日文保持原字：整段是日文就整段不動，否則逐句判斷。沒有平假名的文字整段交給 convert (和原本一樣)。"""
     if not _HIRAGANA_RE.search(text or ""):
