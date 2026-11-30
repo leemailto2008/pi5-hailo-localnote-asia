@@ -303,6 +303,34 @@ def live_slicing_label(chunk_sec: float) -> str:
             f"（峰值 < {LIVE_SKIP_PEAK:g} 且 RMS < {LIVE_SKIP_RMS:g} 的切片不送 STT）")
 
 
+TAIL_IDLE_SEC = 30.0          # 錄音結束後，這麼久沒有任何切片進展才放棄等 (單段 Hailo Whisper 實測最久 14.5 s)
+TAIL_SEC_PER_CHUNK = 20.0     # 絕對上限：每個待轉切片 20 s，至少 60 s
+TAIL_MIN_CAP_SEC = 60.0
+
+
+async def wait_for_tail(done: "asyncio.Event", progress: Callable[[], int], pending: int,
+                        on_tick: Callable[[], None], idle_sec: float = TAIL_IDLE_SEC,
+                        cap_sec: Optional[float] = None, tick_sec: float = 0.5) -> bool:
+    """等尾端切片轉完。有進展就繼續等：progress() 變了就重新起算 idle_sec；總時間不超過 cap_sec。回傳是否轉完。
+    2026-12-01 .228：原本固定等「待轉段數×3.5+4」秒 (11 s)，7 天 11 場 Whisper 會議有 3 場逾時；單段花到 14.5 s，
+    紀要少了最後兩段，遲到的切片又把整理好的逐字稿蓋回即時稿。"""
+    cap = cap_sec if cap_sec is not None else max(TAIL_MIN_CAP_SEC, pending * TAIL_SEC_PER_CHUNK)
+    start = last_change = time.monotonic()
+    last = progress()
+    while not done.is_set():
+        now = time.monotonic()
+        cur = progress()
+        if cur != last:
+            last, last_change = cur, now
+        if now - last_change > idle_sec or now - start > cap:
+            print(f"[MeetingMinutes] Warning: chunk queue drain timed out after {now - start:.1f}s "
+                  f"({now - last_change:.1f}s without progress).")
+            return False
+        on_tick()
+        await asyncio.sleep(tick_sec)
+    return True
+
+
 class SttCombo:
     """統計一場會議實際用到的 ASR 引擎／VAD／後處理 (每次 speech_to_text 的 info_out)，給網頁顯示。
     同一場有多個引擎 (例如 NPU 失敗退 CPU) 時列出各自的段數。"""
@@ -1011,6 +1039,10 @@ class MeetingJobManager:
                                     self.status.metrics["first_stt_latency"] = first_stt_latency
                                     print(f"[MeetingMinutes] 🎯 首切片 STT 完成！首進STT: {c_time}s, 首算完: {first_stt_output_time}s, 推論時差: {first_stt_latency}s")
 
+                                if tail_closed[0]:   # 已經定稿 (尾端等太久放棄)：丟掉這段，不改逐字稿
+                                    chunk_queue.task_done()
+                                    continue
+
                                 if seg_text and seg_text.strip():
                                     clean_t = seg_text.strip()
                                     clean_t = clean_t.replace("\ufffd", "").replace("\uFFFD", "")
@@ -1057,6 +1089,7 @@ class MeetingJobManager:
                     chunk_worker_done.set()
 
             stt_busy = [False]
+            tail_closed = [False]
 
             def _live_npu_busy() -> bool:
                 """即時稿正在用 NPU (Hailo Whisper 即時稿，或外語會議的 Whisper 比對) 而且還有切片沒轉完 → 即時翻譯先等。"""
@@ -1238,12 +1271,7 @@ class MeetingJobManager:
                 self.status.msg = f"🎧 錄音完成！正在結算最後 {rem_chunks} 段逐字稿..."
                 self.notify_status_update()
 
-            drain_timeout = max(8.0, float(rem_chunks * 3.5 + 4.0))
-            drain_deadline = time.time() + drain_timeout
-            while not chunk_worker_done.is_set():
-                if time.time() > drain_deadline:
-                    print(f"[MeetingMinutes] Warning: chunk queue drain timed out after {drain_timeout}s.")
-                    break
+            def _tail_tick() -> None:
                 now_t = time.time()
                 cur_tail_wait = round(now_t - rec_finish_time, 1)
                 cur_total = round(now_t - t0, 1)
@@ -1256,7 +1284,11 @@ class MeetingJobManager:
                 self.status.metrics["total_elapsed"] = cur_total
                 self.status.msg = f"🎧 錄音完成！正在結算最後 {cur_rem} 段逐字稿 (尾端已等 {cur_tail_wait}s)..."
                 self.notify_status_update()
-                await asyncio.sleep(0.5)
+
+            # 進度＝(已取出的切片數, 已轉出的段數)：取出最後一段後佇列就空了，轉完要靠段數與 done 判斷
+            await wait_for_tail(chunk_worker_done, lambda: len(live_asr_slices) * 100000 + len(live_segments),
+                                rem_chunks, _tail_tick)
+            tail_closed[0] = True   # 之後才轉完的切片不再改稿 (定稿會被即時稿蓋回去)
             if live_engine == "sensevoice":   # 切片都轉完了：結束 SenseVoice 子行程，記憶體留給紀要與高精度逐字稿
                 from sv_worker import sv_worker
                 await asyncio.to_thread(sv_worker.shutdown)
