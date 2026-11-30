@@ -31,7 +31,7 @@ import types
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from summary_utils import to_taiwan_traditional
+from summary_utils import is_japanese_sentence, to_taiwan_traditional
 _log = logging.getLogger(__name__)
 
 logger = logging.getLogger(__name__)
@@ -652,10 +652,10 @@ def transcribe(samples, should_stop: StopFn = None, on_progress: ProgressFn = No
     import sherpa_onnx
 
     _rec: List[Any] = []
-    # 語音語系 (asr_language，存在即時切片檔)：zh／en 時 SenseVoice 固定這個語言；SenseVoice 不支援的語系 (法／西)
+    # 語音語系 (asr_language，存在即時切片檔)：zh／en／ja 時 SenseVoice 固定這個語言；SenseVoice 不支援的語系 (法／西)
     # 每片都用 Whisper 即時稿的文字 (apply_whisper_live force)
-    sv_lang = language if language in ("zh", "en") else ASR_LANGUAGE
-    force_whisper = language not in ("", "auto", "zh", "en")
+    sv_lang = language if language in ("zh", "en", "ja") else ASR_LANGUAGE
+    force_whisper = language not in ("", "auto", "zh", "en", "ja")
 
     def recognizer_() -> Any:
         """要辨識才載入（整場沿用即時稿、又沒有要補辨識的片時，就不必載入模型）。"""
@@ -1094,7 +1094,8 @@ def split_by_windows(samples, sentences: List[Sentence], extractor, centroids: D
             for cut, k in bounds:
                 if mid >= cut:
                     speaker = k
-            text = to_taiwan_traditional("".join(s.tokens[i0:i1]).strip())
+            piece = "".join(s.tokens[i0:i1]).strip()
+            text = piece if is_japanese_sentence(s.text) else to_taiwan_traditional(piece)   # 日文句子切開後的短段不轉
             if text:
                 out.append(Sentence(a, b, text, speaker=speaker, cont=s.cont if j == 0 else True,
                                     tokens=s.tokens[i0:i1], times=s.times[i0:i1]))
@@ -1209,7 +1210,7 @@ def refine(path: str, should_stop: StopFn = None,
     asr_stats: Dict[str, Any] = {}
     asr_lang = live_asr_language(path)
     out["asr_language"] = asr_lang
-    if asr_lang in ("zh", "en"):
+    if asr_lang in ("zh", "en", "ja"):
         out["asr"] = out["asr"].replace(f"語言 {ASR_LANGUAGE}", f"語言 {asr_lang}")
     elif asr_lang != "auto":
         out["asr"] = f"Hailo Whisper 即時稿文字（語音語系 {asr_lang}，SenseVoice 不支援）；時間與分句用 SenseVoice"
@@ -1221,8 +1222,9 @@ def refine(path: str, should_stop: StopFn = None,
     if sentences is None:
         out.update(stopped=True, phase="asr", transcript="", speakers=0, sentences=[])
         return out
-    for s in sentences:
-        s.text = to_taiwan_traditional(s.text)
+    if asr_lang != "ja":
+        for s in sentences:
+            s.text = to_taiwan_traditional(s.text)
     if on_partial is not None:
         text, _ = format_transcript(sentences)
         on_partial({**out, "phase": "diarize", "transcript": text, "speakers": 0,

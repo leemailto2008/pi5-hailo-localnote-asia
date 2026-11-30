@@ -25,6 +25,37 @@ def _taiwan_usage_fixes(text: str) -> str:
     return text
 
 
+# 日文不能做簡轉繁 (2026-11-30)：OpenCC s2twp 把日文新字體改掉 (各国→各國、将来→將來、喫煙→吃煙、台風→臺風，
+# 同事 11-27 的日文逐字稿裡就有「吃煙者」)。中文裡不會有平假名；引用一小段日文的中文句子 (假名占比低) 照樣轉換。
+_HIRAGANA_RE = re.compile(r"[\u3041-\u3096]")
+_KANA_CHAR_RE = re.compile(r"[\u3041-\u30ff]")
+_HAN_CHAR_RE = re.compile(r"[\u4e00-\u9fff]")
+_CHINESE_ONLY_RE = re.compile("[们們吗嗎这這么麼说让呢啊你她]")   # 日文不用的中文字
+_SENTENCE_END_RE = re.compile(r"([。！？!?\n]+)")
+
+
+def is_japanese_sentence(text: str) -> bool:
+    """有平假名、假名占 (假名＋漢字) 一成五以上，而且假名至少 3 個或平假名有兩種以上。
+    有中文才用的字 (们、吗、这…) 而且假名沒過半的是引用日文的中文句子。"""
+    hira = _HIRAGANA_RE.findall(text or "")
+    if not hira:
+        return False
+    kana = len(_KANA_CHAR_RE.findall(text))
+    total = kana + len(_HAN_CHAR_RE.findall(text))
+    if _CHINESE_ONLY_RE.search(text) and kana * 2 < total:
+        return False
+    return kana >= 0.15 * total and (kana >= 3 or len(set(hira)) >= 2)
+
+
+def convert_keeping_japanese(text: str, convert) -> str:
+    """用 convert 做簡轉繁，日文保持原字：整段是日文就整段不動，否則逐句判斷。沒有平假名的文字整段交給 convert (和原本一樣)。"""
+    if not _HIRAGANA_RE.search(text or ""):
+        return convert(text)
+    if is_japanese_sentence(text):
+        return text
+    return "".join(p if not p or is_japanese_sentence(p) else convert(p) for p in _SENTENCE_END_RE.split(text))
+
+
 def to_taiwan_traditional(text: str) -> str:
     global _CC
     if not text:
@@ -38,7 +69,7 @@ def to_taiwan_traditional(text: str) -> str:
     if not _CC:
         return text
     try:
-        return _taiwan_usage_fixes(_CC.convert(text))
+        return convert_keeping_japanese(text, lambda t: _taiwan_usage_fixes(_CC.convert(t)))
     except Exception:
         return text
 
