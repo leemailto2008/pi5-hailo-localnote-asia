@@ -26,6 +26,8 @@ import unicodedata
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "..", "code_dispatcher"))
+for _p in ("..", os.path.join("..", "telegram_agent")):   # hailo_whisper 套件、voice_pipeline 用的 config
+    sys.path.append(os.path.join(HERE, "..", _p))
 
 import scoring  # noqa: E402
 
@@ -169,6 +171,18 @@ def compare(ref, before, after, n_examples=3, ctx=4):
             "fixed_examples": examples(fixed), "broken_examples": examples(broken)}
 
 
+def generic_text(build, slices):
+    """對照組：不套 fix_meeting_terms、不給詞彙時的 S2 (剩下 OpenCC、解碼迴圈清理、切片整理這些與會議內容無關的步驟)。
+    固定測試會議的詞彙全在參考稿裡、fix_meeting_terms 不少規則照它調過，這一組比較接近沒看過的會議。"""
+    from hailo_whisper import engine
+    original = engine.fix_meeting_terms
+    engine.fix_meeting_terms = lambda t: t
+    try:
+        return build(slices, [])[0]["S2"]
+    finally:
+        engine.fix_meeting_terms = original
+
+
 def score_run(result_path, asr_path, fixture_path, polish=False):
     with open(result_path, encoding="utf-8") as f:
         result = json.load(f)
@@ -179,7 +193,9 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
     ref = "".join(t for _, t in fixture["lines"])
     glossary = result.get("glossary_terms") or []
     whisper = any(sl.get("wraw") is not None for sl in asr["slices"]) and not any(sl.get("src") == "sv" for sl in asr["slices"])
-    texts, missing = (whisper_stages if whisper else sv_stages)(asr["slices"], glossary)
+    build = whisper_stages if whisper else sv_stages
+    texts, missing = build(asr["slices"], glossary)
+    plain = generic_text(build, asr["slices"])
     polish_note = ""
     if polish:
         from transcript_polish import quick_fix
@@ -204,7 +220,7 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
             "engine": "Whisper" if whisper else "SenseVoice", "ref_chars": len(scoring.num_norm(ref)), "glossary_terms": len(glossary),
             "slices_without_raw": missing, "replay_vs_saved_chars": Levenshtein.distance(texts["S3"], saved),
             "saved_cer_num": (result.get("transcript_eval") or {}).get("cer_num"), "polish_note": polish_note,
-            "rows": rows}
+            "rows": rows, "generic": {"cer_num": scoring.cer_num(ref, plain), "wer_num": wer_num(ref, plain)}}
 
 
 def to_markdown(runs):
@@ -225,6 +241,9 @@ def to_markdown(runs):
             else:
                 cells = ("—", "—", "—", "")
             out.append(f"| {row['label']} | {row['cer_num']:.2%} | {row['wer_num']:.2%} | " + " | ".join(str(c) for c in cells) + " |")
+        g = run["generic"]
+        out.append("")
+        out.append(f"對照 (不套 fix_meeting_terms、不給詞彙)：CER {g['cer_num']:.2%}、WER {g['wer_num']:.2%}")
         out.append("")
     return "\n".join(out)
 
