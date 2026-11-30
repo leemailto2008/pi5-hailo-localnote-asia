@@ -919,9 +919,9 @@ class MeetingJobManager:
                 nonlocal live_engine, sv_warm_task
                 if live_engine is None and rec_stats.get("source"):
                     import refine_transcript   # SenseVoice 的套件與模型在不在（沒有就用 Whisper）
-                    live_engine = live_engine_for(live_asr_engine(live_asr_pref, rec_stats["source"],
-                                                                  sv_available=refine_transcript.check_available() is None),
-                                                  asr_lang)
+                    # 先依語系決定要哪個引擎，再看這台／收音來源能不能用 SenseVoice (不能就用 Whisper)
+                    live_engine = live_asr_engine(live_engine_for(live_asr_pref, asr_lang), rec_stats["source"],
+                                                  sv_available=refine_transcript.check_available() is None)
                     self.status.metrics["live_asr"] = live_engine
                     print(f"[MeetingMinutes] 即時逐字稿引擎：{live_engine}（網頁選 {live_asr_pref}，語系 {asr_lang}，收音 {rec_stats['source']}）")
                     if live_engine == "sensevoice":

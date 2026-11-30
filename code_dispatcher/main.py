@@ -1608,13 +1608,13 @@ async def get_feedback_zip(report_id: str) -> FileResponse:
 
 
 class AsrLanguageRequest(BaseModel):
-    language: str = Field(..., description="auto = 自動偵測；zh／en／ja／ko = SenseVoice 或 Whisper 固定語言；fr／es／ms／ar = SenseVoice 不支援，即時稿與高精度稿用 Whisper")
+    language: str = Field(..., description="auto、en = 即時稿引擎可選；zh／yue／ja／ko = 固定 SenseVoice；fr／es／ms／ar = 固定 Whisper")
 
 
 def _asr_language_config() -> Dict[str, Any]:
-    from asr_language import ASR_LANG_CHOICES, LABELS, SV_SUPPORTED, load_asr_language
-    return {"language": load_asr_language(), "choices": [{"value": c, "label": LABELS[c], "sensevoice": c in SV_SUPPORTED}
-                                                         for c in ASR_LANG_CHOICES]}
+    from asr_language import ASR_LANG_CHOICES, LABELS, SV_SUPPORTED, load_asr_language, locked_engine
+    return {"language": load_asr_language(), "choices": [{"value": c, "label": LABELS[c], "sensevoice": c in SV_SUPPORTED,
+                                                          "engine": locked_engine(c)} for c in ASR_LANG_CHOICES]}
 
 
 @app.get("/api/config/asr_language", tags=["Demo UI"])

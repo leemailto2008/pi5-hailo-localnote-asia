@@ -59,7 +59,7 @@ def _child_main() -> None:
     loaded_lang = None
 
     def load(language: str = "") -> float:
-        """language：auto／zh／en／ja／ko (語音語系設定，asr_language.sv_language)；空字串 = ASR_LANGUAGE。換語言時重新載入。"""
+        """language：auto／zh／yue／en／ja／ko (語音語系設定，asr_language.sv_language)；空字串 = ASR_LANGUAGE。換語言時重新載入。"""
         nonlocal recognizer, loaded_lang
         language = language or ASR_LANGUAGE
         t0 = time.perf_counter()
