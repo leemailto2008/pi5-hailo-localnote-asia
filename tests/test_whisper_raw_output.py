@@ -11,3 +11,10 @@ def test_postprocess_transcript_cleans_like_engine_output():
 def test_postprocess_transcript_applies_meeting_term_rules():
     raw = "請劉科長確認"
     assert engine.postprocess_transcript(raw) == engine.fix_meeting_terms(engine._OPENCC.convert(raw) if engine._OPENCC else raw)
+
+
+def test_special_tokens_are_removed():
+    from hailo_whisper import engine
+    out = engine.postprocess_transcript(" S.H.<|0.82|>. Mr <|ko|><|notimestamps|>hello")
+    assert "<|" not in out and "|>" not in out and "S.H." in out and "hello" in out
+    assert engine.postprocess_transcript("a < b | c > d") == "a < b | c > d"
