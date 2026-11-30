@@ -705,6 +705,38 @@ except Exception:
     _OPENCC = None
 
 
+def postprocess_transcript(raw_text: str) -> str:
+    """模型原始輸出 → 引擎交出的文字 (提示詞外漏、停頓雜訊、重複字、OpenCC 台灣繁體、fix_meeting_terms)。
+    獨立成函式讓 tools/e2e/stage_cer.py 用同一份程式重放存下的原始輸出 (2026-11-30)。"""
+    final_text = (raw_text or "").strip()
+    # Filter prompt bleeding if present
+    for filter_word in ("No Hallucination.", "Verbatim speech transcription", "no hallucination", "繁體中文逐字稿", "無幻覺"):
+        if filter_word in final_text:
+            final_text = final_text.replace(filter_word, "").strip()
+
+    # Clean Unicode replacement character (\ufffd) and repeated pause noise artifacts
+    final_text = final_text.replace("\ufffd", "").replace("\uFFFD", "")
+    # 數字範圍「3 - 5」先收成「3-5」，不被下一行當成停頓雜訊改成「3，5」(2026-11-23 修正：範圍變兩個數)
+    final_text = re.sub(r"(?<=\d)\s*-\s*(?=\d)", "-", final_text)
+    final_text = re.sub(r"([,\-\s]{2,})+", "，", final_text)
+    final_text = re.sub(r"(，\s*){2,}", "，", final_text)
+    # 重複字幻覺只縮文字、不縮數字 (2026-11-23 修正：「分機 1111」被縮成「分機 1」)
+    final_text = re.sub(r"\b([^\W\d])\1{3,}\b", r"\1", final_text)
+
+    # Clean leading/trailing punctuation artifacts (dashes, commas, dots)
+    final_text = re.sub(r"^[\s\-,\.，。]+", "", final_text)
+    final_text = re.sub(r"[\s\-]+$", "", final_text)
+
+    # Traditional Chinese conversion (Taiwan standard)
+    if _OPENCC and final_text:
+        try:
+            final_text = _OPENCC.convert(final_text)
+        except Exception as cc_err:
+            logger.warning(f"[HailoWhisper] OpenCC conversion warning: {cc_err}")
+    final_text = fix_meeting_terms(final_text)
+    return final_text
+
+
 class WhisperEngineInterface(ABC):
     """Abstract Base Class for all Whisper ASR inference backends."""
 
@@ -1014,36 +1046,12 @@ class HailoWhisperEngine(WhisperEngineInterface):
             if lang_code is None:
                 raw_text, lang_code = self._recheck_auto_language(raw_text or "", gen_kwargs)
 
-            final_text = (raw_text or "").strip()
-            # Filter prompt bleeding if present
-            for filter_word in ("No Hallucination.", "Verbatim speech transcription", "no hallucination", "繁體中文逐字稿", "無幻覺"):
-                if filter_word in final_text:
-                    final_text = final_text.replace(filter_word, "").strip()
-
-            # Clean Unicode replacement character (\ufffd) and repeated pause noise artifacts
-            final_text = final_text.replace("\ufffd", "").replace("\uFFFD", "")
-            # 數字範圍「3 - 5」先收成「3-5」，不被下一行當成停頓雜訊改成「3，5」(2026-11-23 修正：範圍變兩個數)
-            final_text = re.sub(r"(?<=\d)\s*-\s*(?=\d)", "-", final_text)
-            final_text = re.sub(r"([,\-\s]{2,})+", "，", final_text)
-            final_text = re.sub(r"(，\s*){2,}", "，", final_text)
-            # 重複字幻覺只縮文字、不縮數字 (2026-11-23 修正：「分機 1111」被縮成「分機 1」)
-            final_text = re.sub(r"\b([^\W\d])\1{3,}\b", r"\1", final_text)
-
-            # Clean leading/trailing punctuation artifacts (dashes, commas, dots)
-            final_text = re.sub(r"^[\s\-,\.，。]+", "", final_text)
-            final_text = re.sub(r"[\s\-]+$", "", final_text)
-
-            # Traditional Chinese conversion (Taiwan standard)
-            if _OPENCC and final_text:
-                try:
-                    final_text = _OPENCC.convert(final_text)
-                except Exception as cc_err:
-                    logger.warning(f"[HailoWhisper] OpenCC conversion warning: {cc_err}")
-            final_text = fix_meeting_terms(final_text)
+            final_text = postprocess_transcript(raw_text or "")
 
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             return {
                 "text": final_text,
+                "raw_text": raw_text or "",
                 "language": lang_code or "auto",
                 "inference_time_ms": round(elapsed_ms, 2),
                 "backend": "hailo-10h",

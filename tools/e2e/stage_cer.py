@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """即時逐字稿各階段的 CER／WER：看每一步是改對還是改壞 (2026-11-30 Andrew 要求定時回報)。
 
-階段 (與 meeting_minutes 即時稿同一套函式，拿錄音時存下的模型原始輸出重放)：
+階段 (與 meeting_minutes 即時稿同一套函式，拿錄音時存下的模型原始輸出重放；
+SenseVoice 讀 *.live_asr.json，Whisper 讀 *.live_whisper.json 的 wraw)：
   S0 模型原始輸出  → S1 引擎規則 (OpenCC 轉台灣繁體、底噪略過、切片清理)
   → S2 切片接起來整理＋規則修正 (tidy_live_transcript、fix_meeting_terms)
   → S3 會議詞彙 (apply_glossary，詞彙用該場測試記下的 glossary_terms)
@@ -42,10 +43,8 @@ def join_pieces(pieces):
 
 def sv_stages(slices, glossary):
     """錄音時存的 SenseVoice 切片原始結果 → S0–S3 全文。回傳 (stages, 沒有原始輸出的切片數)。"""
-    from hailo_whisper.engine import fix_meeting_terms
     from refine_transcript import sv_is_noise
-    from summary_utils import clean_live_segment, tidy_live_transcript, to_taiwan_traditional
-    from transcript_polish import apply_glossary, protected_spans
+    from summary_utils import clean_live_segment, to_taiwan_traditional
 
     raw, ruled, missing = [], [], 0
     for sl in slices:
@@ -64,10 +63,40 @@ def sv_stages(slices, glossary):
         text = clean_live_segment(text.strip())
         if text and text not in ("-", ",", "，", "。", "、"):
             ruled.append(text)
-    s1 = join_pieces(ruled)
+    return finish_stages(join_pieces(raw), join_pieces(ruled), glossary), missing
+
+
+def finish_stages(s0, s1, glossary):
+    """兩種引擎共用的後兩步：接好的全文整理＋規則修正 (S2)、會議詞彙 (S3)。"""
+    from hailo_whisper.engine import fix_meeting_terms
+    from summary_utils import tidy_live_transcript
+    from transcript_polish import apply_glossary, protected_spans
+
     s2 = fix_meeting_terms(tidy_live_transcript(s1))
     s3 = apply_glossary(s2, glossary, protected_spans(s2))[0] if glossary else s2
-    return {"S0": join_pieces(raw), "S1": s1, "S2": s2, "S3": s3}, missing
+    return {"S0": s0, "S1": s1, "S2": s2, "S3": s3}
+
+
+def whisper_stages(slices, glossary):
+    """錄音時存的 Hailo Whisper 原始輸出 (wraw，2026-11-30 起才有) → S0–S3 全文。回傳 (stages, 沒有原始輸出的切片數)。
+    S1＝引擎後處理 (postprocess_transcript，含 OpenCC 與 fix_meeting_terms) ＋ 解碼迴圈清理 ＋ 切片清理。"""
+    from hailo_whisper.engine import postprocess_transcript
+    from summary_utils import clean_live_segment
+    from voice_pipeline import clean_stt_segment
+
+    raw, ruled, missing = [], [], 0
+    for sl in slices:
+        if sl.get("wraw") is None:
+            missing += 1 if sl.get("wtext") else 0
+            continue
+        original = sl["wraw"].strip()
+        if original:
+            raw.append(original)
+        text = clean_stt_segment(postprocess_transcript(sl["wraw"]))
+        text = clean_live_segment(text.strip())
+        if text and text not in ("-", ",", "，", "。", "、"):
+            ruled.append(text)
+    return finish_stages(join_pieces(raw), join_pieces(ruled), glossary), missing
 
 
 def words(text):
@@ -149,7 +178,8 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
         fixture = json.load(f)
     ref = "".join(t for _, t in fixture["lines"])
     glossary = result.get("glossary_terms") or []
-    texts, missing = sv_stages(asr["slices"], glossary)
+    whisper = any(sl.get("wraw") is not None for sl in asr["slices"]) and not any(sl.get("src") == "sv" for sl in asr["slices"])
+    texts, missing = (whisper_stages if whisper else sv_stages)(asr["slices"], glossary)
     polish_note = ""
     if polish:
         from transcript_polish import quick_fix
@@ -171,7 +201,7 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
     from rapidfuzz.distance import Levenshtein
     saved = result.get("transcript") or ""
     return {"label": result.get("label"), "job": result.get("job"), "minutes": result.get("minutes"),
-            "engine": "SenseVoice", "ref_chars": len(scoring.num_norm(ref)), "glossary_terms": len(glossary),
+            "engine": "Whisper" if whisper else "SenseVoice", "ref_chars": len(scoring.num_norm(ref)), "glossary_terms": len(glossary),
             "slices_without_raw": missing, "replay_vs_saved_chars": Levenshtein.distance(texts["S3"], saved),
             "saved_cer_num": (result.get("transcript_eval") or {}).get("cer_num"), "polish_note": polish_note,
             "rows": rows}

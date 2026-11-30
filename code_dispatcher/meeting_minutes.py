@@ -994,6 +994,8 @@ class MeetingJobManager:
                                 elif live_engine == "whisper" and seg_text:
                                     # 即時稿選 Whisper：記下 Whisper 文字，高精度稿（SenseVoice）遇到不支援的語言時改用 (refine_transcript.apply_whisper_live)
                                     live_rec["wtext"] = seg_text
+                                if stt_info.get("raw_text") is not None:   # Hailo Whisper 模型原始輸出：跟切片一起存，分階段 CER 用
+                                    live_rec["wraw"] = stt_info["raw_text"]
                                 stt_combo.add(stt_info)
                                 self.status.metrics.update(stt_combo.describe())
                                 last_done_enq_t = enq_t

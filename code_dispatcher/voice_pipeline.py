@@ -287,6 +287,8 @@ def speech_to_text(
                     info_out.update(engine=f"Hailo-10H {h10_res.get('model') or 'Whisper'}（NPU）",
                                     vad=h10_res.get("vad") or "",
                                     post=HAILO_POST_LABEL)
+                    if h10_res.get("raw_text") is not None:   # 分階段 CER 用 (tools/e2e/stage_cer.py)
+                        info_out["raw_text"] = h10_res["raw_text"]
                 txt = h10_res.get("text", "")
                 if txt:
                     print(f"[VoicePipeline] ⚡ Hailo-10H 轉錄完成: '{txt}' (耗時: {h10_res.get('inference_time_ms', 0)}ms)")
