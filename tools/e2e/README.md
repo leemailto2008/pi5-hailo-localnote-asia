@@ -10,6 +10,7 @@
 | `gen_test_audio.py` | edge-tts 三聲線合成 → 依實際長度自動校正議題數 → 寫回 fixture (`audio.sha256`、每句時間軸) |
 | `fixtures/meeting_{1,3,5,10,15,30}min.json` | 已校正的 fixtures（**進 git**）；音檔不進 git |
 | `scoring.py` | 純函式評分：CER、CER（不計數字寫法，`cer_num`，需 cn2an）、事實召回、summary 結構／重複／總結召回／議題覆蓋、門檻判定 |
+| `stage_cer.py` | 即時逐字稿各階段 (模型原始輸出 → 引擎規則 → 整理規則 → 會議詞彙 → 潤稿) 的 CER／WER 與改對／改壞字數；拿錄音時存的 SenseVoice 原始切片 (`*.live_asr.json`) 重放。注意：固定測試會議的詞彙表詞全在參考稿裡、`fix_meeting_terms` 部分規則照它調過，S2／S3 的改善偏樂觀 |
 | `e2e.py` | 單一案例：null sink 注入 (`/dev/shm/ln_force_source`) → `/api/record` → 即時播放 → 評分 + `mon.py` 資源取樣 |
 | `run_suite.py` | 多案例：套 `thresholds.json`，輸出 `suite.json`、`summary.md`、`junit.xml`；任一失敗 exit 1 |
 | `speaker_selftest.py` | 聲學自測（在接喇叭的電腦上執行）：喇叭播放講稿 → 耳麥 → 藍牙 mSBC → app，錄完用 fixture 評分；只用標準函式庫 |
