@@ -88,6 +88,36 @@ def to_taiwan_traditional(text: str) -> str:
         return text
 
 
+# 即時翻譯的中文譯文偶爾整句是簡體 (2026-12-01「测试的结果尚未出来」；網頁批次翻譯有轉、即時翻譯原本沒轉)。
+# 不用 s2twp：它連詞一起換，已是繁體的「支持」「行政程序」「法律文件」會變「支援」「程式」「檔案」(.228 存的 847 句譯文實測)。
+# s2tw 只轉字，但對繁體句子仍會改「台→臺」「皇后→皇後」「干擾→幹擾」，所以句子裡有確定是簡體的字才轉；
+# 下面這些字繁體文章也會用，單靠它們不算簡體。
+_ALSO_TRADITIONAL = frozenset("台周了里后干只才托游于系制松谷斗几云面征丑范")
+_CC_CHARS = None
+
+
+def simplified_chars_to_traditional(text: str) -> str:
+    """譯文含簡體字時逐字轉成台灣繁體 (不換詞)；沒有簡體字、日文、沒有 OpenCC 時原樣回傳。"""
+    global _CC_CHARS
+    if not text:
+        return text or ""
+    if _CC_CHARS is None:
+        try:
+            import opencc
+            _CC_CHARS = opencc.OpenCC("s2tw.json")
+        except (ImportError, OSError, ValueError):
+            _CC_CHARS = False
+    if not _CC_CHARS:
+        return text
+
+    def convert(part: str) -> str:
+        new = _CC_CHARS.convert(part)
+        simplified = len(new) != len(part) or any(a != b and a not in _ALSO_TRADITIONAL for a, b in zip(part, new))
+        return _taiwan_usage_fixes(new) if simplified else part
+
+    return convert_keeping_japanese(text, convert)
+
+
 # 紀要用逐字稿本身的語言 (2026-11-03 使用者指定：英文會議就出英文紀要，不翻譯)。
 # 逐字稿裡中文字與英文字母的比例：英文一個字約 4–5 個字母，中文一個詞 1–2 個字；字母數超過中文字數 2 倍才算英文會議。
 # 中文會議夾雜的英文術語 (ERP、test、bug) 遠低於這個比例。

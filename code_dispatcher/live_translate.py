@@ -21,6 +21,7 @@ import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from config import DATA_DIR
+from summary_utils import simplified_chars_to_traditional
 import transcript_translate as tt
 
 logger = logging.getLogger(__name__)
@@ -257,7 +258,7 @@ class LiveTranslator:
             now = time.time()
             for k, i in enumerate(idxs):
                 if k in got:
-                    self.out[i] = got[k]
+                    self.out[i] = simplified_chars_to_traditional(got[k]) if tgt == "zh" else got[k]
                     self.kept_reason.pop(i, None)
                 else:
                     self.out[i] = self.src[i]
