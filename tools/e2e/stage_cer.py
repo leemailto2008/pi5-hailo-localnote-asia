@@ -218,6 +218,9 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
     saved = result.get("transcript") or ""
     return {"label": result.get("label"), "job": result.get("job"), "minutes": result.get("minutes"),
             "engine": "Whisper" if whisper else "SenseVoice", "ref_chars": len(scoring.num_norm(ref)), "glossary_terms": len(glossary),
+            "asr_language": asr.get("language") or "auto", "audio_lang": fixture.get("lang") or "zh",
+            "route": "USB／藍牙實體收音" if (result.get("route") or {}).get("acoustic") else "數位直送",
+            "record_source": (result.get("route") or {}).get("record") or "",
             "slices_without_raw": missing, "replay_vs_saved_chars": Levenshtein.distance(texts["S3"], saved),
             "saved_cer_num": (result.get("transcript_eval") or {}).get("cer_num"), "polish_note": polish_note,
             "rows": rows, "generic": {"cer_num": scoring.cer_num(ref, plain), "wer_num": wer_num(ref, plain)}}
@@ -227,6 +230,7 @@ def to_markdown(runs):
     out = []
     for run in runs:
         out.append(f"### {run['engine']}｜{run['label']}｜{run['minutes']:g} 分｜參考稿 {run['ref_chars']} 字｜詞彙 {run['glossary_terms']} 個")
+        out.append(f"語音語系設定 {run['asr_language']}｜測試音檔語言 {run['audio_lang']}｜收音路徑 {run['route']} ({run['record_source']})")
         same = run["replay_vs_saved_chars"]
         out.append(f"重放 S3 與當場逐字稿相差 {same} 字元" + ("（一致）" if same == 0 else "")
                    + (f"；{run['slices_without_raw']} 片沒有原始輸出" if run["slices_without_raw"] else "")
