@@ -1,4 +1,6 @@
 """會議詞彙存在盒子上 (meeting_glossary)：讀寫、套到逐字稿 (紀要前用)。"""
+import os
+
 import meeting_glossary as mg
 
 
@@ -12,6 +14,22 @@ def test_read_write_and_apply(monkeypatch, tmp_path):
     text, n = mg.apply_to_text("請任體組確認，劉科長負責")
     assert text == "請韌體組確認，劉課長負責" and n == 2
     assert len(text) == len("請任體組確認，劉科長負責")                   # 字數不變：錄音中預先整理的位置照舊
+
+
+def test_cleared_glossary_keeps_saved_flag(monkeypatch, tmp_path):
+    """清空要把內容清掉，但算「存過」：網頁才不會用別支手機記的舊詞彙寫回來。"""
+    p = tmp_path / "glossary.txt"
+    monkeypatch.setattr(mg, "GLOSSARY_PATH", str(p))
+    assert not mg.is_saved()
+    mg.write_text("韌體")
+    mg.write_text("")
+    assert mg.is_saved() and p.read_bytes() == b"" and mg.terms() == []
+
+
+def test_stored_on_disk_next_to_other_settings():
+    """11-30：存硬碟（和語音語系等設定同一個資料夾），不放 RAM 磁碟。"""
+    from config import DATA_DIR
+    assert mg.GLOSSARY_PATH == os.path.join(DATA_DIR, "glossary.txt")
 
 
 def test_apply_by_segments_matches_whole_text(monkeypatch, tmp_path):

@@ -2,7 +2,8 @@
 """
 meeting_glossary.py — 會議詞彙（2026-11-13）：使用者在網頁「錄一段會議」卡片填的人名、公司、產品、術語。
 
-存在盒子上（RAM 磁碟，與高精度逐字稿同一個資料夾，零磁碟寫入；重開機清掉，網頁開頁時會把瀏覽器記的那份再送上來），
+存在盒子上 DATA_DIR/glossary.txt（一般磁碟，重開機、部署都留著；11-30 Andrew 決定存硬碟，只有按儲存時寫入。
+原本放 RAM 磁碟，重開即清，數位 30 事實正確率 0.9645 → 約 0.94）。清空＝寫成空檔（內容不留，但算「存過」，別支手機的舊詞彙不會寫回來）。
 後端各處都讀這一份：
   - 會議紀要：紀要前先把即時稿裡同音的錯字改成詞彙（apply_to_text；錄音中預先整理、重新整理紀要也一樣）。
     11-13 量測（exp_summary_gloss.py，紀要召回每份 3 次）：調參 a5／a5b／a10 平均 0.944 → 1.0（a10 每次漏的韌體負責人補回）；
@@ -14,12 +15,11 @@ import logging
 import os
 from typing import List, Tuple
 
-from voice_memory import get_in_memory_cache_dir
+from config import DATA_DIR
 
 logger = logging.getLogger(__name__)
 
-STATE_DIR = os.path.join(os.path.dirname(os.path.abspath(get_in_memory_cache_dir())), "localnote_state")
-GLOSSARY_PATH = os.path.join(STATE_DIR, "glossary.txt")
+GLOSSARY_PATH = os.path.join(DATA_DIR, "glossary.txt")
 MAX_CHARS = 5000
 
 
@@ -38,6 +38,11 @@ def write_text(text: str) -> None:
     os.makedirs(os.path.dirname(GLOSSARY_PATH), exist_ok=True)
     from atomic_file import write_atomic
     write_atomic(GLOSSARY_PATH, lambda f: f.write(text))   # 寫完才換上，讀的人不會看到半個檔；失敗不留 .tmp
+
+
+def is_saved() -> bool:
+    """盒子上存過沒有（清空也算存過）。沒存過時網頁才把瀏覽器記的那份送上來。"""
+    return os.path.exists(GLOSSARY_PATH)
 
 
 def terms() -> List[str]:

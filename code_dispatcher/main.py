@@ -2054,7 +2054,7 @@ _polish_job = SingleJob("polish")
 _refine_job = SingleJob("refine", persist_path=os.path.join(_STATE_DIR, "refine_last.json"))
 _JOB_ID_RE = re.compile(r"[A-Za-z0-9_\-]{1,64}")
 
-# 會議詞彙（2026-11-13）：網頁「錄一段會議」卡片填，存在盒子上（meeting_glossary，RAM 磁碟）；
+# 會議詞彙（2026-11-13）：網頁「錄一段會議」卡片填，存在盒子上（meeting_glossary，DATA_DIR，重開機留著）；
 # 紀要、會後自動快修、潤稿都讀這一份。
 import meeting_glossary  # noqa: E402
 _log = logging.getLogger(__name__)
@@ -2067,10 +2067,11 @@ class GlossaryRequest(BaseModel):
 
 @app.get("/api/glossary", tags=["Demo UI"])
 async def get_glossary() -> Dict[str, Any]:
-    """會議詞彙（盒子上這一份）：text 原文、terms 實際會用的詞（只收 2–12 個中文字的詞）。"""
+    """會議詞彙（盒子上這一份）：text 原文、terms 實際會用的詞（只收 2–12 個中文字的詞）、saved 盒子上存過沒有。"""
     from transcript_polish import parse_glossary
+    saved = await asyncio.to_thread(meeting_glossary.is_saved)
     text = await asyncio.to_thread(meeting_glossary.read_text)
-    return {"text": text, "terms": parse_glossary(text)}
+    return {"text": text, "terms": parse_glossary(text), "saved": saved}
 
 
 @app.post("/api/glossary", tags=["Demo UI"])

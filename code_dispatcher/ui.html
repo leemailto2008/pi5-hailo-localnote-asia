@@ -2465,7 +2465,7 @@ for (const r of [el.polishEngineLlm, el.polishEngineCsc]) {
 }
 // 會議詞彙：使用者自己填（人名、公司、產品、術語），在「錄一段會議」卡片，會前就能填。
 // 存在盒子上（POST /api/glossary）：會後自動快修（高精度逐字稿完成後的會議詞彙＋MacBERT）在後端跑，網頁關著也用得到；
-// 兩種潤稿也照舊送給後端。瀏覽器另記一份：盒子重開機（RAM 磁碟清空）後開頁就把這份送回去。
+// 兩種潤稿也照舊送給後端。瀏覽器另記一份：盒子從沒存過時（換盒子、資料夾清掉）開頁就把這份送上去。
 const POLISH_GLOSSARY_KEY = 'localnote_polish_glossary';
 let glossarySaveTimer = null;
 function showGlossaryState(text) {
@@ -2491,8 +2491,8 @@ if (el.polishGlossary) {
   if (!MOCK) {
     api(API.glossary).then(res => {
       const server = (res && res.text) || '';
-      if (server.trim()) {
-        el.polishGlossary.value = server;   // 盒子上那份為準（可能是另一台手機填的）
+      if (res.saved || server.trim()) {
+        el.polishGlossary.value = server;   // 盒子上那份為準（可能是另一台手機填的或清空的）
         try { localStorage.setItem(POLISH_GLOSSARY_KEY, server); } catch (_) {}
         showGlossaryState((res.terms || []).length ? `已存到盒子，${res.terms.length} 個詞` : '');
       } else if (el.polishGlossary.value.trim()) {
