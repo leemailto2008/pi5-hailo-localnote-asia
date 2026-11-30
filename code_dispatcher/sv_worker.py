@@ -59,7 +59,7 @@ def _child_main() -> None:
     loaded_lang = None
 
     def load(language: str = "") -> float:
-        """language：auto／zh／en／ja (語音語系設定，asr_language.sv_language)；空字串 = ASR_LANGUAGE。換語言時重新載入。"""
+        """language：auto／zh／en／ja／ko (語音語系設定，asr_language.sv_language)；空字串 = ASR_LANGUAGE。換語言時重新載入。"""
         nonlocal recognizer, loaded_lang
         language = language or ASR_LANGUAGE
         t0 = time.perf_counter()
@@ -100,8 +100,8 @@ def _child_main() -> None:
                 stream.accept_waveform(SAMPLE_RATE, np.asarray(payload, dtype=np.float32))
                 recognizer.decode_stream(stream)
                 res = stream.result
-                # 指定日文時不做簡轉繁 (只有漢字的日文短句看不出語言)；自動偵測時由 to_taiwan_traditional 依假名判斷
-                text = res.text.strip() if loaded_lang == "ja" else to_taiwan_traditional(res.text.strip())
+                # 指定日文／韓文時不做簡轉繁 (只有漢字的日文短句看不出語言)；自動偵測時由 to_taiwan_traditional 依假名判斷
+                text = res.text.strip() if loaded_lang in ("ja", "ko") else to_taiwan_traditional(res.text.strip())
                 # tokens／timestamps（原始輸出、秒、相對切片開頭）：錄音後的高精度逐字稿直接沿用，不必整段重新辨識（refine_transcript.load_live_asr）
                 _write_frame(proto_out, {"ok": True, "text": text, "raw_text": res.text, "lang": getattr(res, "lang", ""),
                                          "emotion": getattr(res, "emotion", ""),
@@ -168,7 +168,7 @@ class SvWorker:
                 print(f"[SvWorker] warm up failed: {e}")
 
     def transcribe(self, audio: Any, language: str = "") -> Dict[str, Any]:
-        """audio：16 kHz float32 單聲道；language：auto／zh／en／ja (空字串 = 預設)。回傳 {"text", "inference_time_ms"}；失敗 raise RuntimeError。"""
+        """audio：16 kHz float32 單聲道；language：auto／zh／en／ja／ko (空字串 = 預設)。回傳 {"text", "inference_time_ms"}；失敗 raise RuntimeError。"""
         timeout = 60.0 + 1.5 * len(audio) / 16000.0
         with self._lock:
             return self._call("transcribe", (audio, language) if language else audio, timeout)

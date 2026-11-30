@@ -764,7 +764,7 @@ def speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: O
     sv_out：SenseVoice 這段成功時填入 sv_worker 的原始結果 (tokens／timestamps／lang／emotion，底噪也照填)，給高精度逐字稿沿用；
     有用 Whisper 比對時另填 wtext (Whisper 文字)，改用 Whisper 時 use = "whisper"。
     lang_guard (sv_lang_guard.ForeignLangGuard，每場一個)：SenseVoice 不支援的語言改用 Hailo Whisper 的文字。
-    language：語音語系設定 (asr_language，auto／zh／en／ja／fr／es／ms／ar)；不是 auto 時 SenseVoice／Whisper 固定這個語言。"""
+    language：語音語系設定 (asr_language，auto／zh／en／ja／ko／fr／es／ms／ar)；不是 auto 時 SenseVoice／Whisper 固定這個語言。"""
     from asr_language import sv_language, whisper_language
     if engine == "sensevoice":
         from sv_worker import LIVE_POST_LABEL, live_label, sv_worker

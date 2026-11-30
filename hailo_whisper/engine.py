@@ -708,7 +708,7 @@ except Exception:
 def postprocess_transcript(raw_text: str, language: Optional[str] = None) -> str:
     """模型原始輸出 → 引擎交出的文字 (提示詞外漏、停頓雜訊、重複字、OpenCC 台灣繁體、fix_meeting_terms)。
     獨立成函式讓 tools/e2e/stage_cer.py 用同一份程式重放存下的原始輸出 (2026-11-30)。
-    language：這次解碼指定的語言 (auto 時 None)；日文 (指定 ja，或文字看得出是日文) 不做簡轉繁。"""
+    language：這次解碼指定的語言 (auto 時 None)；指定 ja／ko、或文字看得出是日文時不做簡轉繁。"""
     final_text = (raw_text or "").strip()
     # Filter prompt bleeding if present
     for filter_word in ("No Hallucination.", "Verbatim speech transcription", "no hallucination", "繁體中文逐字稿", "無幻覺"):
@@ -729,7 +729,7 @@ def postprocess_transcript(raw_text: str, language: Optional[str] = None) -> str
     final_text = re.sub(r"[\s\-]+$", "", final_text)
 
     # Traditional Chinese conversion (Taiwan standard)
-    if _OPENCC and final_text and language != "ja":
+    if _OPENCC and final_text and language not in ("ja", "ko"):
         try:
             from summary_utils import convert_keeping_japanese
             final_text = convert_keeping_japanese(final_text, _OPENCC.convert)

@@ -652,10 +652,10 @@ def transcribe(samples, should_stop: StopFn = None, on_progress: ProgressFn = No
     import sherpa_onnx
 
     _rec: List[Any] = []
-    # 語音語系 (asr_language，存在即時切片檔)：zh／en／ja 時 SenseVoice 固定這個語言；SenseVoice 不支援的語系 (法／西)
+    # 語音語系 (asr_language，存在即時切片檔)：zh／en／ja／ko 時 SenseVoice 固定這個語言；SenseVoice 不支援的語系 (法／西)
     # 每片都用 Whisper 即時稿的文字 (apply_whisper_live force)
-    sv_lang = language if language in ("zh", "en", "ja") else ASR_LANGUAGE
-    force_whisper = language not in ("", "auto", "zh", "en", "ja")
+    sv_lang = language if language in ("zh", "en", "ja", "ko") else ASR_LANGUAGE
+    force_whisper = language not in ("", "auto", "zh", "en", "ja", "ko")
 
     def recognizer_() -> Any:
         """要辨識才載入（整場沿用即時稿、又沒有要補辨識的片時，就不必載入模型）。"""
@@ -1210,7 +1210,7 @@ def refine(path: str, should_stop: StopFn = None,
     asr_stats: Dict[str, Any] = {}
     asr_lang = live_asr_language(path)
     out["asr_language"] = asr_lang
-    if asr_lang in ("zh", "en", "ja"):
+    if asr_lang in ("zh", "en", "ja", "ko"):
         out["asr"] = out["asr"].replace(f"語言 {ASR_LANGUAGE}", f"語言 {asr_lang}")
     elif asr_lang != "auto":
         out["asr"] = f"Hailo Whisper 即時稿文字（語音語系 {asr_lang}，SenseVoice 不支援）；時間與分句用 SenseVoice"
@@ -1222,7 +1222,7 @@ def refine(path: str, should_stop: StopFn = None,
     if sentences is None:
         out.update(stopped=True, phase="asr", transcript="", speakers=0, sentences=[])
         return out
-    if asr_lang != "ja":
+    if asr_lang not in ("ja", "ko"):
         for s in sentences:
             s.text = to_taiwan_traditional(s.text)
     if on_partial is not None:
