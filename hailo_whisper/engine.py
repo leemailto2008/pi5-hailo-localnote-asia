@@ -671,8 +671,29 @@ def _join_split_day(m: "re.Match") -> str:
     return f"{m.group(1)}月{day}日" if day <= 31 else m.group(0)
 
 
+# 月份是數字、日期是國字 (ITN 只換了一半)：「8月十五日前」「4月二七日」(二十七省略「十」)「6月二二日」(12-02：62 份逐字稿 21 處，3 處進了紀要)。
+# 有「十」照一般讀法；兩個字沒有「十」當十位＋個位；超過 31 不換。
+_CN_DAY_RE = re.compile(r"(?<![\d.])(1[0-2]|[1-9])\s*月\s*([一二三四五六七八九十]{1,3})\s*([日號号])")
+
+
+def _cn_day_value(s: str) -> Optional[int]:
+    if "十" in s:
+        left, _, right = s.partition("十")
+        if len(left) > 1 or len(right) > 1 or "十" in right:
+            return None
+        return (_CN_UNIT_DIGIT[left] if left else 1) * 10 + (_CN_UNIT_DIGIT[right] if right else 0)
+    if len(s) == 1:
+        return _CN_UNIT_DIGIT[s]
+    return _CN_UNIT_DIGIT[s[0]] * 10 + _CN_UNIT_DIGIT[s[1]] if len(s) == 2 else None
+
+
+def _cn_day_to_digits(m: "re.Match") -> str:
+    day = _cn_day_value(m.group(2))
+    return f"{m.group(1)}月{day}{m.group(3)}" if day and 1 <= day <= 31 else m.group(0)
+
+
 def _fix_misheard_dates(text: str) -> str:
-    text = _SPLIT_DAY_RE.sub(_join_split_day, text)
+    text = _CN_DAY_RE.sub(_cn_day_to_digits, _SPLIT_DAY_RE.sub(_join_split_day, text))
     text = _MONTH_MISHEARD_DATE_RE.sub(_not_duration(r"\1月\2日"), text)
     text = _REPEATED_DAY_RE.sub(r"\1月\2日", _DAY_AS_MONTH_RE.sub(r"\1月\2日", text))
     text = _DAY_BEFORE_RE.sub(r"\1月\2日前", text)
