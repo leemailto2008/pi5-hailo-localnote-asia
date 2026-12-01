@@ -1448,3 +1448,13 @@ def test_compact_notes_b30_label_typo_and_short_prev():
     # 12-02 選項 B 30 分：「譭題名稱：」(錯字) 也是照抄的標籤；模型寫的「萬：8」太短本來就不收，屬性行不併進去讓它留下來
     assert compact_notes("- 譭題名稱：行銷活動\n- 行銷：展出6款產品，攤位費45萬元") == "- 行銷：展出6款產品，攤位費45萬元"
     assert "萬：8" not in compact_notes("- 萬：8\n- 時間：3月19日\n- 負責人：報告\n- 預算：研發部350萬元")
+
+
+def test_expand_en_month_abbr_and_party_from_any_action_word():
+    # 12-02 選項 B en_short 4B：「Mar 15」「Aug 15」→ 逐字稿的全名 (否則待辦期限被改成「-」)；「Customer reply」動詞不在第一個字
+    from summary_utils import expand_en_month_abbr
+    tr = "We will release the fix on March 15. And John will reply to Lotus Tech by Wednesday."
+    assert expand_en_month_abbr("- Firmware: release Mar 15. Refresher due Aug. 15", tr) == "- Firmware: release March 15. Refresher due Aug. 15"
+    assert expand_en_month_abbr("- Budget: Mar figures", tr) == "- Budget: Mar figures"          # 後面不是日期：不動
+    md = "## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| Customer reply | John | Wed |"
+    assert "| Lotus Tech reply | John | Wednesday |" in ground_todo_table(md, tr)

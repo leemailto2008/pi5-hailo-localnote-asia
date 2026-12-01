@@ -641,12 +641,14 @@ def _name_en_todo_party(md: str, transcript: str) -> str:
             section = s[3:].strip()
         if section == "待辦" and s.startswith("|") and not _is_sep(s):
             cols = [c.strip() for c in s.strip("|").split("|")]
-            verb = (re.match(r"[A-Za-z]+", cols[0]) or [""])[0].lower() if cols else ""
-            if (len(cols) >= 3 and len(verb) >= 4 and not _CJK_RE.search(cols[0]) and _EN_GENERIC_PARTY_RE.search(cols[0])
+            # 動作字：事項裡除了通稱以外 ≥ 4 個字母的字 (12-02 選項 B en_short 4B 寫「Customer reply」，動詞不在第一個字)
+            acts = [w.lower()[:4] for w in re.findall(r"[A-Za-z]+", cols[0])
+                    if len(w) >= 4 and not _EN_GENERIC_PARTY_RE.fullmatch(w)] if cols else []
+            if (len(cols) >= 3 and acts and not _CJK_RE.search(cols[0]) and _EN_GENERIC_PARTY_RE.search(cols[0])
                     and re.fullmatch(r"[A-Z][a-z]+", cols[1])):
                 names = set()
                 for sent in sents:
-                    if not (re.search(rf"\b{cols[1]}\b", sent) and re.search(rf"\b{verb[:4]}", sent, re.I)):
+                    if not (re.search(rf"\b{cols[1]}\b", sent) and any(re.search(rf"\b{a}", sent, re.I) for a in acts)):
                         continue
                     for m in _EN_NAMED_PARTY_RE.finditer(sent):
                         words = m.group(1).split()
@@ -659,6 +661,22 @@ def _name_en_todo_party(md: str, transcript: str) -> str:
                     line = "| " + " | ".join(cols) + " |"
         out.append(line)
     return "\n".join(out)
+
+
+# 英文紀要的月份縮寫 (「Mar 15」「Aug 15」) 換成全名：逐字稿講「March 15」，待辦表對照逐字稿時找不到縮寫會把期限改成「-」
+# (12-02 選項 B en_short Qwen3-4B：期限 Aug 15／Mar 15 → -，結尾重點「March 15」也比對不到)。逐字稿有全名才換。
+_EN_MONTH_ABBR = {"jan": "January", "feb": "February", "mar": "March", "apr": "April", "jun": "June", "jul": "July",
+                  "aug": "August", "sep": "September", "sept": "September", "oct": "October", "nov": "November", "dec": "December"}
+_EN_MONTH_ABBR_RE = re.compile(r"\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.?(?=\s+\d{1,2}(?:st|nd|rd|th)?\b)")
+
+
+def expand_en_month_abbr(md: str, transcript: str) -> str:
+    low = (transcript or "").lower()
+
+    def sub(m: "re.Match") -> str:
+        full = _EN_MONTH_ABBR[m.group(1).lower()]
+        return full if full.lower() in low else m.group(0)
+    return _EN_MONTH_ABBR_RE.sub(sub, md or "")
 
 
 _EN_WEEKDAY_ABBR = {"mon": "Monday", "tue": "Tuesday", "tues": "Tuesday", "wed": "Wednesday", "thu": "Thursday",
