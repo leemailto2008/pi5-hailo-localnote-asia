@@ -24,6 +24,14 @@ Andrew 12-01：「全力做 Qwen3-4B」「早晚都是要上到最新的」。Qw
 - `switch.sh`、`verify.sh`：見上。
 - `cmp_llm.py`、`run_cmp.sh`：Hailo 上 1.7B 對 4B，紀要與翻譯，同 PC 初篩的輸入（`.cc_scratch/hailo550/cmpdata/`）。
   跑的時候停網頁服務（只量 LLM），每個模型前重啟 hailo-ollama。
+- 只換模型（已在 5.5.0，不重開機）：`bash switch.sh model <模型> [重置門檻 MB] [錄音中模型]`。4B 一定要給門檻（7000）。
+  選項 B（錄音中 1.7B 跑即時翻譯、錄音後 4B 出紀要）：`switch.sh model qwen3:4b 7000 qwen3:1.7b`（`PI5_HAILO_MODEL_LIVE`，7a19018）；
+  回到只用 4B：`switch.sh model qwen3:4b 7000`。
+- 夜間數位 e2e（不出聲）：`night_run.sh <deploy dir> <分鐘> <結果名>`（語系暫設 auto、跑完還原）；`night_fix.sh`／`night_b.sh`
+  ＝部署＋重跑／選項 B 實測（trap 一定回復設定）。都用 `setsid nohup` 啟動、完成訊號 grep 錨定行首。
+- `whisper_ab.py`／`whisper_ab.sh`：Whisper HEF 離線比較（Small vs Medium，en_short／en_long／中文 5 分，WER／cer_num／每片耗時）。
+  要用 5.5.0 的 Python 綁定（`PYTHONPATH=/opt/hailo-550/python`，系統 python3 是 5.3.0）；跑時停 hailo-ollama（Medium 1.4 GB 和 4B 放不下），
+  trap 一定開回來並預熱原本的模型。
 
 ## 下載來源（都已在 PC 核對 sha256）
 - HEF：`https://dev-public.hailo.ai/v5.5.0/blob/<名稱>.hef`＋`.sha256`（Qwen3-4B 5,656,354,387 B、Qwen3-1.7B 2,955,754,430 B、
