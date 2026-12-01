@@ -73,8 +73,9 @@ def finish_stages(s0, s1, glossary):
     from hailo_whisper.engine import fix_meeting_terms
     from summary_utils import tidy_live_transcript
     from transcript_polish import apply_glossary, protected_spans
+    from transcript_translate import fix_mixed_numbers   # meeting_minutes.fix_meeting_terms 的第二步 (12-02)
 
-    s2 = fix_meeting_terms(tidy_live_transcript(s1))
+    s2 = fix_mixed_numbers(fix_meeting_terms(tidy_live_transcript(s1)))
     s3 = apply_glossary(s2, glossary, protected_spans(s2))[0] if glossary else s2
     return {"S0": s0, "S1": s1, "S2": s2, "S3": s3}
 

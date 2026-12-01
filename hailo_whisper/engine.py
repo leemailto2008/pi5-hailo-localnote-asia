@@ -660,7 +660,19 @@ def _not_duration(repl):
     return sub
 
 
+# SenseVoice ITN 把「八月十五日」的「十五」拆成「1日五」：「8月1日五日前」「6月1日四日」「6月2日二日」(12-01 已存 58 份逐字稿 11 處)。
+# 十位 1–3 接「日」再接一個國字個位與「日」才換，合起來超過 31 不換。
+_SPLIT_DAY_RE = re.compile(r"(?<![\d.])(1[0-2]|[1-9])\s*月\s*([1-3])\s*日\s*([一二三四五六七八九])\s*日")
+_CN_UNIT_DIGIT = {c: i for i, c in enumerate("一二三四五六七八九", 1)}
+
+
+def _join_split_day(m: "re.Match") -> str:
+    day = int(m.group(2)) * 10 + _CN_UNIT_DIGIT[m.group(3)]
+    return f"{m.group(1)}月{day}日" if day <= 31 else m.group(0)
+
+
 def _fix_misheard_dates(text: str) -> str:
+    text = _SPLIT_DAY_RE.sub(_join_split_day, text)
     text = _MONTH_MISHEARD_DATE_RE.sub(_not_duration(r"\1月\2日"), text)
     text = _REPEATED_DAY_RE.sub(r"\1月\2日", _DAY_AS_MONTH_RE.sub(r"\1月\2日", text))
     text = _DAY_BEFORE_RE.sub(r"\1月\2日前", text)
