@@ -1148,7 +1148,7 @@ class MeetingJobManager:
                         return
                     if self._cancellation_token.is_set():
                         return
-                    text = compact_notes(text or "", max_len=lim["note_len"]) or                         compact_notes("- " + piece[:120], max_lines=1, max_len=60, keep_transcript=True)
+                    text = compact_notes(text or "", max_len=lim["note_len"], source=piece) or                         compact_notes("- " + piece[:120], max_lines=1, max_len=60, keep_transcript=True)
                     self._premap_lang = lang_now
                     self._premap_notes.append(text)
                     glossed_prefix += seg
@@ -1758,7 +1758,7 @@ class MeetingJobManager:
 
         async def finish(slot: int, text: str, label: str, secs: float) -> None:
             piece = chunks[slot - base]
-            text = compact_notes(text or "", max_len=lim["note_len"])
+            text = compact_notes(text or "", max_len=lim["note_len"], source=piece)
             if not text:   # LLM 失敗：保留原文開頭，避免這段在紀要中消失
                 text = compact_notes("- " + piece[:lim["note_len"] * 3], max_lines=1, max_len=lim["note_len"] + 20, keep_transcript=True)
             slots[slot] = text
@@ -1825,7 +1825,7 @@ class MeetingJobManager:
                 self.status.metrics["llm_backend"] = label = backend.label
                 if plan[slot] is None and backend.is_hailo:
                     self._hailo_pinned = False
-            if not compact_notes(text or "", max_len=lim["note_len"]):
+            if not compact_notes(text or "", max_len=lim["note_len"], source=chunks[slot - base]):
                 print(f"[MeetingMinutes] 第 {slot + 1}/{total} 段 Hailo 同時整理沒有寫出重點，等 CPU")
                 return
             if await claim(slot):
@@ -1889,7 +1889,7 @@ class MeetingJobManager:
                             todo.append(slot)
                     print(f"[MeetingMinutes] CPU 整理那一路停止，第 {slot + 1}/{total} 段交回 Hailo")
                     return
-                if not compact_notes(text or "", max_len=lim["note_len"]):
+                if not compact_notes(text or "", max_len=lim["note_len"], source=chunks[slot - base]):
                     # CPU qwen2.5:3b 遇到跟範例議題無關的內容會只照抄範例標籤：podcast 最後一段重跑 2 次都是
                     # 「- 教育訓練：-／- 客戶訂單：-／- 預算：」(11-16，exp_last_chunk.py)，compact_notes 全部不收 → 原本退回逐字稿原句。
                     # 交回 Hailo 重做（同一段 Hailo 寫得出重點）；CPU 那一路收工，不然從後面拿會又拿到同一段。

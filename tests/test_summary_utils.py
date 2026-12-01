@@ -254,6 +254,21 @@ def test_compact_notes_drops_topic_echoed_as_content():
     assert compact_notes(notes, max_len=120) == "- Kaffee-tee\n- Training: 30 seats on Sept 2\n- 預算\n- 工安：加裝8支警示燈"
 
 
+def test_compact_notes_drops_literal_topic_label():
+    # 12-01 Qwen3-4B 30 分：提示詞的「議題名稱：」被照字面寫出、後面只有議題 → 不收；有內容的拿掉字面標籤後保留
+    notes = "- 議題名稱：客訴處理\n- 議題名稱：出差安排\n- 議題：客訴處理，藍牙耳機客訴18件"
+    assert compact_notes(notes) == "- 客訴處理，藍牙耳機客訴18件"
+
+
+def test_compact_notes_drops_numbers_not_in_source():
+    # 12-01 CPU qwen2.5:3b 30 分：「客戶訂單：200 億」逐字稿沒有 → 整條不收；國字數字、日期、小數量照舊
+    src = "行銷活動攤位費四十五萬元，教育訓練名額二十人，研發部預算三百五十萬元，九月二日開課"
+    notes = "- 萬市活動：45 萬 - 客戶訂單：200 億 - 教育訓練：20 人\n- 預算：研發部350萬元\n- 教育訓練：9月2日開課，名額20人"
+    assert compact_notes(notes, source=src) == "- 預算：研發部350萬元\n- 教育訓練：9月2日開課，名額20人"
+    assert compact_notes(notes).startswith("- 萬市活動")                       # 沒給逐字稿：不檢查
+    assert compact_notes("- 客戶訂單：200 億", source=src, keep_transcript=True) == "- 客戶訂單：200 億"   # 原文備援不檢查
+
+
 def test_assemble_prefers_topic_diversity():
     chunks = ["- 教育訓練：報名22人\n- 預算：80萬", "- 教育訓練：報名28人\n- 客戶訂單：200台", "- 總結：工安加裝警示燈"]
     md = assemble_long_minutes(chunks, max_summary=4, tail_lines=1)

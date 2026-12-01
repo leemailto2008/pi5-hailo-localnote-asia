@@ -1185,6 +1185,25 @@ _EMPTY_NOTE_RE = re.compile(r"[：:]\s*(?:-|—|N/?A|None|(?:無相關|沒有相
 # 照抄逐字稿的口語殘句（「- 教育訓練：溫度啊、關管啊啊這些部分。」11-17 podcast 第七次 CPU 那段，被挑進摘要）：模型寫的重點不會有兩個以上語助詞。
 # 11-16～17 的 9 份逐段重點（測資 4＋podcast 5，共 468 條）只有這 1 條有 ≥ 2 個。LLM 失敗時的原文備援 (keep_transcript=True) 不檢查。
 _FILLER_RE = re.compile(r"[啊呃嗯哎欸喔哦]")
+# 12-01 Qwen3-4B 30 分長會議：提示詞「每行以『- 議題名稱：』開頭」被照字面寫成「- 議題名稱：客訴處理」×4 (只有議題、沒有內容)。
+# 拿掉字面的「議題名稱：」後只剩議題名稱 (< 6 字) 就照舊不收。
+_LITERAL_TOPIC_RE = re.compile(r"^議題(?:名稱)?\s*[：:]\s*")
+# 重點裡大於這個值的數字必須在這段逐字稿裡出現 (12-01 CPU qwen2.5:3b 30 分：「萬市活動：45 萬 - 客戶訂單：200 億 - 教育訓練：20 人 - 公安：」，
+# 逐字稿沒有「200 億」；11-20 另有兩場同樣的句子)；日期、序號、小數量常被模型換寫法，不查。
+# (試過把「 - 」接起來的多條拆開各自檢查：71 場回歸分數不變，但拆出的「萬展覽：45 萬」擠掉別段有用的條目，不採用)
+_GROUND_MIN_VALUE = 31.0
+
+
+def _number_values(text: str) -> List[float]:
+    import transcript_translate as tt     # 延後載入：transcript_translate 也會載入本模組
+    return [v for v in tt.number_values(tt.cn_numerals_to_digits(text or "")) if isinstance(v, (int, float))]
+
+
+def _ungrounded(t: str, source_values: Optional[set]) -> bool:
+    """重點裡有逐字稿這段沒有的數值 (> _GROUND_MIN_VALUE)：寧可少一條，也不要編出的數字進紀要。"""
+    if source_values is None:
+        return False
+    return any(v > _GROUND_MIN_VALUE and v not in source_values for v in _number_values(t))
 
 
 _ECHO_SPLIT_RE = re.compile(r"\s*[:：]\s*")
@@ -1225,14 +1244,19 @@ def _cut_keep_number(t: str, n: int) -> str:
     return re.sub(r"\d[\d,.:]*$", "", t[:n]) or t[:n]
 
 
-def compact_notes(text: str, max_lines: int = 4, max_len: int = 40, keep_transcript: bool = False) -> str:
+def compact_notes(text: str, max_lines: int = 4, max_len: int = 40, keep_transcript: bool = False,
+                  source: Optional[str] = None) -> str:
     """map 階段輸出的確定性收斂：小模型常不守行數/字數規則，且 num_predict 用盡時會留下半句。
     保留前 max_lines 條、每條 <= max_len 字 (盡量切在標點)，去掉亂碼殘句與重複，統一為「- 」條列。
-    這讓 reduce 的輸入與 (照抄時的) 輸出長度都有上限，紀要不會在待辦表中途被截斷。"""
+    這讓 reduce 的輸入與 (照抄時的) 輸出長度都有上限，紀要不會在待辦表中途被截斷。
+    source：這段逐字稿；給了就拿掉數值不在逐字稿裡的重點 (_ungrounded)。"""
     out, seen = [], set()
+    source_values = set(_number_values(source)) if source else None
     for line in (text or "").splitlines():
-        t = _BULLET_RE.sub("", line).strip().replace("\ufffd", "")
+        t = _LITERAL_TOPIC_RE.sub("", _BULLET_RE.sub("", line).strip().replace("\ufffd", ""))
         if t.startswith("#") or t.startswith("|") or len(t) < 6 or _META_RE.match(t) or _EN_META_RE.match(t) or _EMPTY_NOTE_RE.search(t):
+            continue
+        if not keep_transcript and _ungrounded(t, source_values):
             continue
         if not keep_transcript and len(_FILLER_RE.findall(t)) >= 2:
             continue
