@@ -22,11 +22,14 @@ done
 log "deploy: $(echo "$out" | tail -1)"
 TR0=$(curl -s -m 10 $API/api/config/live_translate | python3 -c 'import json,sys; print(json.load(sys.stdin)["target"])')
 LANG0=$(curl -s -m 10 $API/api/config/asr_language | python3 -c 'import json,sys; print(json.load(sys.stdin)["language"])')
+# ASR=whisper：即時稿改用 Whisper (NPU 最忙；錄音結束重置群組會暫停 Whisper 子行程)，跑完還原
+ASR0=$(curl -s -m 10 $API/api/config/live_asr | python3 -c 'import json,sys; print(json.load(sys.stdin).get("engine") or "")')
 restore() {
   bash $L/$NEW/tools/hailo550/switch.sh model qwen3:4b 7000 | tail -1
   for i in $(seq 1 30); do curl -s -m 10 $API/health | grep -q healthy && break; sleep 5; done
   curl -s -m 10 -H "Content-Type: application/json" -X POST -d "{\"target\": \"$TR0\"}" $API/api/config/live_translate > /dev/null
   curl -s -m 10 -H "Content-Type: application/json" -X POST -d "{\"language\": \"$LANG0\"}" $API/api/config/asr_language > /dev/null
+  [ -n "${ASR:-}" ] && [ -n "$ASR0" ] && curl -s -m 10 -H "Content-Type: application/json" -X POST -d "{\"engine\": \"$ASR0\"}" $API/api/config/live_asr > /dev/null
   log "restored: 4B only, translate=$TR0 lang=$LANG0"; echo "NIGHTB DONE $(date +%T)"
 }
 trap restore EXIT
@@ -34,10 +37,11 @@ bash $L/$NEW/tools/hailo550/switch.sh model qwen3:4b 7000 qwen3:1.7b | tail -1
 for i in $(seq 1 30); do curl -s -m 10 $API/health | grep -q healthy && break; sleep 5; done
 curl -s -m 10 -H "Content-Type: application/json" -X POST -d '{"target": "auto"}' $API/api/config/live_translate > /dev/null
 curl -s -m 10 -H "Content-Type: application/json" -X POST -d '{"language": "auto"}' $API/api/config/asr_language > /dev/null
-log "B 設定：$(sudo cat /proc/$(systemctl show -p MainPID --value pi5-dispatcher-api)/environ | tr '\0' '\n' | grep PI5_HAILO_MODEL | tr '\n' ' ') translate=$(curl -s -m 5 $API/api/config/live_translate | head -c 30)"
+[ -n "${ASR:-}" ] && curl -s -m 10 -H "Content-Type: application/json" -X POST -d "{\"engine\": \"$ASR\"}" $API/api/config/live_asr > /dev/null
+log "B 設定：$(sudo cat /proc/$(systemctl show -p MainPID --value pi5-dispatcher-api)/environ | tr '\0' '\n' | grep PI5_HAILO_MODEL | tr '\n' ' ') translate=$(curl -s -m 5 $API/api/config/live_translate | head -c 30) asr=$(curl -s -m 5 $API/api/config/live_asr | head -c 40)"
 for M in ${MINS:-10 30}; do   # MINS="60"：只跑 60 分
   idle || { log "FAIL busy"; exit 1; }
-  R=$O/b_${M}; mkdir -p $R; T0=$(date +%T)
+  R=$O/b_${M}${ASR:+_$ASR}; mkdir -p $R; T0=$(date +%T)
   (cd $L/$NEW/tools/e2e && python3 run_suite.py --minutes $M --no-fail --out $R > $R.log 2>&1)
   J=$(python3 -c "import json;print(json.load(open('$R/e2e_${M}min.json')).get('job') or '')")
   cp /dev/shm/localnote_state/$J.live_tr.json $R/ 2>/dev/null
@@ -49,7 +53,8 @@ except OSError: t={}
 print('B$M', 'summary_s', e.get('summary_latency_s'), 'recap', s.get('recap_recall'), 'topics', s.get('topic_coverage'),
       'live', m.get('hailo_model_live'), 'post', m.get('hailo_model_post'), 'llm', m.get('llm_backend'),
       'tr_p50', t.get('live_tr_lat_p50'), 'tr_p90', t.get('live_tr_lat_p90'), 'tr_done', t.get('live_tr_done'), '/', t.get('live_tr_segments'),
-      'cer_num', e.get('transcript_eval',{}).get('cer_num'))
+      'cer_num', e.get('transcript_eval',{}).get('cer_num'), 'tail', m.get('stt_tail_wait'), 'swap_wait', m.get('hailo_swap_wait_s'),
+      'npu_chunks', e.get('stt_npu_chunks'), 'sv_chunks', e.get('stt_sv_chunks'))
 PY
   journalctl -u pi5-dispatcher-api --since "$T0" --no-pager -o cat | grep -E "Hailo prewarm|預先整理第|段 [0-9]+/|HAILO_TIMEOUT|HTTP 500|Traceback" | tail -10 | cut -c1-140
   journalctl -u hailo-ollama --since "$T0" --no-pager -o cat | grep -E "loading model|\[error\]" | head -6 | cut -c1-140

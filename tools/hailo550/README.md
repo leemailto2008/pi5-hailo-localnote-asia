@@ -27,6 +27,11 @@ Andrew 12-01：「全力做 Qwen3-4B」「早晚都是要上到最新的」。Qw
 - 只換模型（已在 5.5.0，不重開機）：`bash switch.sh model <模型> [重置門檻 MB] [錄音中模型]`。4B 一定要給門檻（7000）。
   選項 B（錄音中 1.7B 跑即時翻譯、錄音後 4B 出紀要）：`switch.sh model qwen3:4b 7000 qwen3:1.7b`（`PI5_HAILO_MODEL_LIVE`，7a19018）；
   回到只用 4B：`switch.sh model qwen3:4b 7000`。
+  換模型的做法 (2fda047)：錄音開始直接要 hailo-ollama 換 1.7B (失敗才重置)；錄音結束**一律先重置群組** (重啟 hailo-ollama、
+  暫停 STT 子行程) 再載 4B (約 74 s)，紀要等它載完 (最多 180 s)。12-02 直接換 1.7B→4B 兩次都在載入途中
+  HAILO_COMMUNICATION_CLOSED，之後 hailo-ollama 每個請求都回「LLM not loaded」(連 1.7B 也是)，重啟 hailo-ollama 才好。
+- 自救 (18aee10)：Hailo 回 500「LLM not loaded」→ 背景重置群組並載回目前的模型，`PI5_NPU_HEAL_MIN_INTERVAL` (預設 300 s) 內最多一次。
+- Whisper-Medium：只有獨占 NPU (`EXCLUSIVE=1 whisper_ab.sh`) 載得起來；共用群組載入 HAILO_COMMUNICATION_CLOSED。
 - 夜間數位 e2e（不出聲）：`night_run.sh <deploy dir> <分鐘> <結果名>`（語系暫設 auto、跑完還原）；`night_fix.sh`／`night_b.sh`
   ＝部署＋重跑／選項 B 實測（trap 一定回復設定）。都用 `setsid nohup` 啟動、完成訊號 grep 錨定行首。
 - `whisper_ab.py`／`whisper_ab.sh`：Whisper HEF 離線比較（Small vs Medium，en_short／en_long／中文 5 分，WER／cer_num／每片耗時）。
