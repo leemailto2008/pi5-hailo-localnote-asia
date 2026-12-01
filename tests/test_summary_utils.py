@@ -1471,5 +1471,11 @@ def test_expand_en_month_abbr_and_party_from_any_action_word():
     tr = "We will release the fix on March 15. And John will reply to Lotus Tech by Wednesday."
     assert expand_en_month_abbr("- Firmware: release Mar 15. Refresher due Aug. 15", tr) == "- Firmware: release March 15. Refresher due Aug. 15"
     assert expand_en_month_abbr("- Budget: Mar figures", tr) == "- Budget: Mar figures"          # 後面不是日期：不動
+    # 星期縮寫 (同場摘要／決議的「John replies Wed」「Sign-up deadline Thu.」)：逐字稿有全名、後面接標點／表格線／行尾才換
+    tr2 = tr + " Names go to Mary by Thursday. Sun Microsystems joins."
+    assert expand_en_month_abbr("- John replies Wed\n- Sign-up deadline Thu.\n| x | John | Wed |", tr2) == \
+        "- John replies Wednesday\n- Sign-up deadline Thursday.\n| x | John | Wednesday |"
+    assert expand_en_month_abbr("- Sun Microsystems deal\n- Wed. meeting\n- demo Fri.", tr2) == \
+        "- Sun Microsystems deal\n- Wed. meeting\n- demo Fri."                              # 不是星期／逐字稿沒有 Friday
     md = "## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| Customer reply | John | Wed |"
     assert "| Lotus Tech reply | John | Wednesday |" in ground_todo_table(md, tr)

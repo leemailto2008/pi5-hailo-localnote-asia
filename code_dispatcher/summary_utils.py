@@ -670,13 +670,22 @@ _EN_MONTH_ABBR = {"jan": "January", "feb": "February", "mar": "March", "apr": "A
 _EN_MONTH_ABBR_RE = re.compile(r"\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.?(?=\s+\d{1,2}(?:st|nd|rd|th)?\b)")
 
 
+# 星期縮寫只認後面接標點、表格線或行尾的 (「by Thu.」「replies Wed」)，「Sun Microsystems」這類不動
+_EN_WEEKDAY_ABBR_RE = re.compile(r"\b(Mon|Tues?|Wed|Thu(?:rs?)?|Fri|Sat|Sun)\b(?=\.?[ \t]*(?:[,;:)|]|$))", re.M)
+
+
 def expand_en_month_abbr(md: str, transcript: str) -> str:
+    """4B 英文紀要愛寫縮寫 (「Mar 15」「by Thu」)：逐字稿有全名才換成全名 (12-02 en_short 的「Mar 15」讓 recap 對不到日期)。"""
     low = (transcript or "").lower()
 
     def sub(m: "re.Match") -> str:
         full = _EN_MONTH_ABBR[m.group(1).lower()]
         return full if full.lower() in low else m.group(0)
-    return _EN_MONTH_ABBR_RE.sub(sub, md or "")
+
+    def sub_day(m: "re.Match") -> str:
+        full = _EN_WEEKDAY_ABBR[m.group(1).lower()]
+        return full if full.lower() in low else m.group(0)
+    return _EN_WEEKDAY_ABBR_RE.sub(sub_day, _EN_MONTH_ABBR_RE.sub(sub, md or ""))
 
 
 _EN_WEEKDAY_ABBR = {"mon": "Monday", "tue": "Tuesday", "tues": "Tuesday", "wed": "Wednesday", "thu": "Thursday",
