@@ -1422,3 +1422,15 @@ def test_merge_body_todos_stable_after_second_pass():
     tr = "。決議教育訓練：許經理1。決議教育訓練：請許經理1.5"
     twice = merge_body_todos(merge_body_todos(md, tr), tr)
     assert merge_body_todos(twice, tr) == twice
+
+
+def test_ground_todo_table_names_generic_party_from_transcript():
+    # 12-01 Qwen3-4B en_short：「Reply to customer」，總結講「John will reply to Lotus Tech by Wednesday」→ 換成名字
+    md = ("## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| Reply to customer | John | Wednesday |\n"
+          "| Send quote to the customer | Mary | Friday |\n| Call the supplier | Kevin | Monday |")
+    tr = ("Lotus Tech wants 200 sample units. And John will reply to Lotus Tech by Wednesday. "
+          "Mary will send the quote to the customer by Friday. Kevin will call Acme Corp on Monday.")
+    rows = [l for l in ground_todo_table(md, tr).splitlines() if l.startswith("| ") and "事項" not in l]
+    assert rows == ["| Reply to Lotus Tech | John | Wednesday |",
+                    "| Send quote to the customer | Mary | Friday |",   # 逐字稿也只說 the customer
+                    "| Call the supplier | Kevin | Monday |"]            # 名字不是接在 to／with／from／for 後面：不猜

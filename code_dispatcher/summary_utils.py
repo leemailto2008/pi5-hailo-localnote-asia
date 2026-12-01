@@ -624,6 +624,43 @@ def _fill_en_owner_from_transcript(md: str, transcript: str) -> str:
     return "\n".join(out)
 
 
+# 待辦事項只寫通稱 (customer／supplier…)，逐字稿裡同一個負責人做同一件事的那句講了對方的名字：換成名字。
+# 12-01 Qwen3-4B en_short 三次都寫「| Reply to customer | John | Wednesday |」，總結是「John will reply to Lotus Tech by Wednesday」。
+_EN_GENERIC_PARTY_RE = re.compile(r"\b(?:the\s+)?(?:customer|client|supplier|vendor|partner)s?\b", re.I)
+_EN_NAMED_PARTY_RE = re.compile(r"\b(?:to|with|from|for)\s+([A-Z][A-Za-z0-9&\-]*(?:\s+[A-Z][A-Za-z0-9&\-]*){0,2})")
+_EN_DATE_WORDS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "march",
+                  "april", "may", "june", "july", "august", "september", "october", "november", "december", "i", "the", "our"}
+
+
+def _name_en_todo_party(md: str, transcript: str) -> str:
+    sents = re.split(r"(?<=[.!?])\s+", transcript or "")
+    out, section = [], None
+    for line in md.splitlines():
+        s = line.strip()
+        if s.startswith("## "):
+            section = s[3:].strip()
+        if section == "待辦" and s.startswith("|") and not _is_sep(s):
+            cols = [c.strip() for c in s.strip("|").split("|")]
+            verb = (re.match(r"[A-Za-z]+", cols[0]) or [""])[0].lower() if cols else ""
+            if (len(cols) >= 3 and len(verb) >= 4 and not _CJK_RE.search(cols[0]) and _EN_GENERIC_PARTY_RE.search(cols[0])
+                    and re.fullmatch(r"[A-Z][a-z]+", cols[1])):
+                names = set()
+                for sent in sents:
+                    if not (re.search(rf"\b{cols[1]}\b", sent) and re.search(rf"\b{verb[:4]}", sent, re.I)):
+                        continue
+                    for m in _EN_NAMED_PARTY_RE.finditer(sent):
+                        words = m.group(1).split()
+                        while words and words[-1].lower() in _EN_DATE_WORDS:
+                            words.pop()
+                        if words and words[0].lower() not in _EN_DATE_WORDS and words[0] != cols[1]:
+                            names.add(" ".join(words))
+                if len(names) == 1:
+                    cols[0] = _EN_GENERIC_PARTY_RE.sub(names.pop(), cols[0], count=1)
+                    line = "| " + " | ".join(cols) + " |"
+        out.append(line)
+    return "\n".join(out)
+
+
 _EN_WEEKDAY_ABBR = {"mon": "Monday", "tue": "Tuesday", "tues": "Tuesday", "wed": "Wednesday", "thu": "Thursday",
                     "thur": "Thursday", "thurs": "Thursday", "fri": "Friday", "sat": "Saturday", "sun": "Sunday"}
 
@@ -743,6 +780,7 @@ def ground_todo_table(md: str, transcript: str) -> str:
         return md
     md = _fill_en_due_from_transcript(_fill_en_owner_from_transcript(_snap_en_todo_cells(_fill_todo_cells(md), transcript), transcript),
                                       transcript)
+    md = _name_en_todo_party(md, transcript)
     tr = _ground_norm(transcript)
     out, section = [], None
     for line in md.splitlines():
