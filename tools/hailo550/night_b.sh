@@ -35,7 +35,7 @@ for i in $(seq 1 30); do curl -s -m 10 $API/health | grep -q healthy && break; s
 curl -s -m 10 -H "Content-Type: application/json" -X POST -d '{"target": "auto"}' $API/api/config/live_translate > /dev/null
 curl -s -m 10 -H "Content-Type: application/json" -X POST -d '{"language": "auto"}' $API/api/config/asr_language > /dev/null
 log "B 設定：$(sudo cat /proc/$(systemctl show -p MainPID --value pi5-dispatcher-api)/environ | tr '\0' '\n' | grep PI5_HAILO_MODEL | tr '\n' ' ') translate=$(curl -s -m 5 $API/api/config/live_translate | head -c 30)"
-for M in 10 30; do
+for M in ${MINS:-10 30}; do   # MINS="60"：只跑 60 分
   idle || { log "FAIL busy"; exit 1; }
   R=$O/b_${M}; mkdir -p $R; T0=$(date +%T)
   (cd $L/$NEW/tools/e2e && python3 run_suite.py --minutes $M --no-fail --out $R > $R.log 2>&1)

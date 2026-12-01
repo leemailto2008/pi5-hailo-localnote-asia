@@ -143,6 +143,29 @@ def reset_now(reason: str, prewarm: Optional[Callable[[], Any]] = None) -> bool:
         _reset_state["running"] = False
 
 
+HEAL_MIN_INTERVAL_SEC = float(os.environ.get("PI5_NPU_HEAL_MIN_INTERVAL", "300"))
+
+
+def heal_not_loaded(reason: str, prewarm: Optional[Callable[[], Any]] = None) -> bool:
+    """hailo-ollama 回「LLM not loaded」(模型載入失敗後就一直這樣，要重啟 hailo-ollama 才好；12-02 .228 兩次) 時在背景重置群組。
+    和其他重置共用旗標；HEAL_MIN_INTERVAL_SEC 內重置過就不再做 (避免一直重啟)。回傳是否啟動。"""
+    with _reset_lock:
+        now = time.monotonic()
+        if _reset_state["running"] or (_reset_state["last_time"] and now - _reset_state["last_time"] < HEAL_MIN_INTERVAL_SEC):
+            return False
+        _reset_state["running"] = True
+        _reset_state["last_time"] = now
+
+    def run() -> None:
+        try:
+            reset_group(reason, prewarm)
+        finally:
+            _reset_state["running"] = False
+
+    threading.Thread(target=run, daemon=True, name="npu-heal").start()
+    return True
+
+
 def maybe_reset(ram_used_mb: Optional[int], npu_busy: bool, llm_idle_sec: Optional[float],
                 prewarm: Optional[Callable[[], Any]] = None, background: bool = True) -> bool:
     """NPU 遙測在閒置時呼叫：共用模式且 NPU RAM >= RESET_MB 時啟動群組重置 (10 分鐘內最多一次)。回傳是否啟動。"""

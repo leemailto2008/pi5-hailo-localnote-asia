@@ -214,6 +214,17 @@ class LLMBackend:
 
 
 HAILO_BACKEND = LLMBackend("hailo", HAILO_URL, HAILO_MODEL, True)
+
+
+def _http_error(backend: "LLMBackend", status: int, body: Any) -> LLMError:
+    """HTTP 錯誤 → LLMError。Hailo 回「LLM not loaded」(模型載入失敗後 hailo-ollama 會一直這樣，12-02 .228 換模型兩次) 時
+    順便在背景重置 NPU 群組 (npu_share.heal_not_loaded：重啟 hailo-ollama、載回目前的模型；5 分鐘內最多一次)。"""
+    text = body if isinstance(body, str) else repr(body)
+    if backend.is_hailo and status == 500 and "LLM not loaded" in text:
+        import npu_share
+        if npu_share.heal_not_loaded(f"{backend.label} 回 LLM not loaded", prewarm_hailo):
+            logger.warning(f"[LLM] {backend.label}：LLM not loaded，背景重置 NPU 群組")
+    return LLMError(f"{backend.label} HTTP {status}: {text[:200]}")
 CPU_BACKEND = LLMBackend("cpu", CPU_URL, CPU_MODEL, False)
 CPU_FALLBACK_BACKEND = LLMBackend("cpu", CPU_URL, CPU_FALLBACK_MODEL, False)
 
@@ -326,7 +337,7 @@ def chat_complete(
             with _hailo_activity(backend.is_hailo, backend.name):
                 resp = requests.post(backend.chat_url, json=payload, timeout=timeout)
                 if resp.status_code != 200:
-                    raise LLMError(f"{backend.label} HTTP {resp.status_code}: {resp.text[:200]}")
+                    raise _http_error(backend, resp.status_code, resp.text)
                 text = extract_token(_check_chunk(resp.json(), backend)).strip()
             return text, backend
         except (requests.RequestException, ValueError, LLMError) as e:
@@ -358,7 +369,7 @@ def iter_chat_stream(
         try:
             with _hailo_activity(backend.is_hailo, backend.name), requests.post(backend.chat_url, json=payload, stream=True, timeout=timeout) as resp:
                 if resp.status_code != 200:
-                    raise LLMError(f"{backend.label} HTTP {resp.status_code}: {resp.text[:200]}")
+                    raise _http_error(backend, resp.status_code, resp.text)
                 for raw in resp.iter_lines():
                     if not raw:
                         continue
@@ -435,7 +446,7 @@ async def achat_complete(
                 async with _hailo_activity(backend.is_hailo, backend.name), httpx.AsyncClient(timeout=timeout) as client:
                     resp = await client.post(backend.chat_url, json=payload)
                     if resp.status_code != 200:
-                        raise LLMError(f"{backend.label} HTTP {resp.status_code}: {resp.text[:200]}")
+                        raise _http_error(backend, resp.status_code, resp.text)
                     # 和 chat_complete 一樣經過 _check_chunk (N4：{"error"} 原本回空字串當成功、非物件 JSON 拋 AttributeError)
                     return extract_token(_check_chunk(resp.json(), backend)).strip(), backend
             except (httpx.HTTPError, ValueError, LLMError) as e:
@@ -480,7 +491,7 @@ async def aiter_chat_stream(
                     async with client.stream("POST", backend.chat_url, json=payload) as resp:
                         if resp.status_code != 200:
                             body = await resp.aread()
-                            raise LLMError(f"{backend.label} HTTP {resp.status_code}: {body[:200]!r}")
+                            raise _http_error(backend, resp.status_code, body)
                         async for line in resp.aiter_lines():
                             line = line.strip()
                             if not line:
