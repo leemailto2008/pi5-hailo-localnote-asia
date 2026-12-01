@@ -91,6 +91,8 @@ main{max-width:1200px;margin:0 auto;padding:18px 20px 56px}
 .recbtn.busy{background:#9aa9b8;border-color:#e3e9ee;box-shadow:none}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(217,83,79,.35)}50%{box-shadow:0 0 0 14px rgba(217,83,79,0)}}
 @media (prefers-reduced-motion:reduce){.recbtn.recording{animation:none}}
+.langbadge{border:1px solid var(--line);border-radius:999px;background:var(--set-bg);color:var(--muted);font:inherit;font-size:12.5px;padding:4px 12px;max-width:100%;cursor:pointer;text-align:center}
+.langbadge.warn{background:var(--busy-soft);border-color:var(--busy);color:var(--busy-fg);font-weight:700;border-radius:10px}
 .hint{color:var(--muted);font-size:13px;text-align:center;max-width:36ch}
 select{background:var(--card);border:1px solid var(--set-line);border-radius:10px;padding:8px 12px;min-height:40px}
 
@@ -239,6 +241,7 @@ window.__lnErrors = []; window.__lnToasts = [];
           </div>
           <div class="recwrap">
             <button class="recbtn" id="recBtn" aria-label="開始錄音"><span id="recLabel">開始錄音</span><small id="recSub"></small></button>
+            <button type="button" class="langbadge" id="langBadge" aria-live="polite" title="點一下到語音語系選單" hidden></button>
             <div class="row">
               <label for="dur">這次錄</label>
               <select id="dur">
@@ -1486,6 +1489,7 @@ function renderProgress(st) {
 async function handleStatusUpdate(st) {
   if (!st) return;
   renderProgress(st);
+  updateLangBadgeJob(st);
   if (st.state !== state) setState(st.state);
 
   // ⚡ 實時更新核心效能與耗時指標
@@ -1811,9 +1815,43 @@ if (!MOCK) loadLiveTranslate();
 
 /* ---------- 語音語系 (2026-11-20)：存在伺服器端，下一場錄音生效 ---------- */
 const asrLangSel = $('asrLangSel');
+/* 錄音按鈕下的語系提示 (2026-12-01)：設定是整台盒子共用，曾停在英文辨識中文會議 (三場全錯)，固定語系要看得很清楚。
+ * 錄音／整理中顯示這一場實際用的語系 (status.metrics.asr_language)；中途改設定只影響下一場。 */
+const langBadge = $('langBadge');
+let asrLangSetting = null, asrLangJob = null;
+function asrLangName(value) {
+  const o = asrLangSel && [...asrLangSel.options].find(x => x.value === value);
+  return o ? o.text : value;
+}
+function renderLangBadge() {
+  if (!langBadge || !asrLangSetting) return;
+  const used = asrLangJob || asrLangSetting;
+  const fixed = used !== 'auto';
+  let text = (asrLangJob ? '本場' : '下一場') + '語音語系：' + asrLangName(used);
+  if (fixed) text = '⚠️ ' + text + (asrLangJob ? '' : '。會議講的不是這個語言，請改成「自動偵測」');
+  else text = '🗣️ ' + text;
+  if (asrLangJob && asrLangJob !== asrLangSetting) text += '（下一場：' + asrLangName(asrLangSetting) + '）';
+  const warn = fixed || (asrLangJob !== null && asrLangSetting !== 'auto');
+  if (langBadge.textContent !== text) langBadge.textContent = text;   // 沒變不重寫，螢幕報讀器才不會每 10 秒念一次
+  langBadge.classList.toggle('warn', warn);
+  langBadge.hidden = false;
+}
+function updateLangBadgeJob(st) {
+  const busy = st && (st.state === 'recording' || st.state === 'processing');
+  asrLangJob = (busy && st.metrics && st.metrics.asr_language) || null;
+  renderLangBadge();
+}
+if (langBadge) {
+  langBadge.addEventListener('click', () => {
+    asrLangSel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    asrLangSel.focus({ preventScroll: true });
+  });
+}
 function renderAsrLanguage(cfg) {
   if (!asrLangSel || !cfg) return;
-  asrLangSel.value = cfg.language;
+  if (document.activeElement !== asrLangSel) asrLangSel.value = cfg.language;   // 選單正在操作時不蓋掉；提示照樣更新
+  asrLangSetting = cfg.language;
+  renderLangBadge();
   const c = (cfg.choices || []).find(x => x.value === cfg.language);
   asrLockedEngine = (c && c.engine) || null;
   renderLiveAsr();   // 引擎按鈕跟著語系：固定的語系顯示固定引擎並停用
@@ -1838,11 +1876,17 @@ if (asrLangSel) {
       toast('🗣️ 下一場錄音的語音語系：' + asrLangSel.options[asrLangSel.selectedIndex].text);
     } catch (e) {
       toast('切換語音語系失敗：' + e.message);
+      asrLangSel.blur();   // 讓重讀的設定能把選單改回來
       loadAsrLanguage();
     }
   });
 }
-if (!MOCK) loadAsrLanguage();
+if (!MOCK) {
+  loadAsrLanguage();
+  const syncAsrLanguage = () => { if (!document.hidden) loadAsrLanguage(); };
+  setInterval(syncAsrLanguage, 10000);
+  document.addEventListener('visibilitychange', syncAsrLanguage);
+}
 
 /* ---------- 核心效能與耗時指標面板 (即時更新 & 手動切換開關，預設隱藏) ---------- */
 const btnToggleMetrics = $('btnToggleMetrics');
