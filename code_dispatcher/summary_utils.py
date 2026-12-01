@@ -1646,6 +1646,21 @@ _EN_TIME_RE = re.compile(r"\b(?:by|before|on|due|until)\s+((?:next\s+)?(?:mon|tu
                          r"|\d{1,2}/\d{1,2}|tomorrow|today|next week|(?:the )?end of (?:the )?(?:week|month))\b", re.I)
 
 
+def _en_base_verb(action: str) -> str:
+    """「owns the testing」→「own the testing」：總結裡第三人稱的動作 (_EN_OWNER_RE 第 3 組) 改原形，和模型寫的待辦 (「Send training names」) 一致。"""
+    m = re.match(r"([a-z]+)(.*)$", action, re.S)
+    if not m:
+        return action
+    w = m.group(1)
+    if re.search(r"[^aeiou]ies$", w):
+        w = w[:-3] + "y"
+    elif re.search(r"(?:ss|sh|ch|x|z|o)es$", w):
+        w = w[:-2]
+    elif w.endswith("s") and not w.endswith("ss"):
+        w = w[:-1]
+    return w + m.group(2)
+
+
 def _todo_parts_en(line: str):
     """英文條目 → (事項, 負責人, 時間) 或 None：要同時有人名 (大寫開頭) 與期限。"""
     mt = _EN_TIME_RE.search(line)
@@ -1656,7 +1671,7 @@ def _todo_parts_en(line: str):
     if owner.split()[0].lower() in ("we", "they", "i", "you", "it", "this", "that", "the", "all", "everyone", "team") \
             or owner.split()[0].lower() in _EN_NOT_NAMES:
         return None
-    action = (mo.group(2) or mo.group(3) or "").replace(mt.group(0), "")
+    action = (mo.group(2) or _en_base_verb(mo.group(3) or "")).replace(mt.group(0), "")
     action = _EN_CLAUSE_SPLIT_RE.split(action)[0].strip()
     if len(action) < 3:      # 「Owner: Mary Chen, due Nov 5, confirm sample capacity」：取沒有負責人與期限的那個子句
         rest = [c.strip() for c in _EN_CLAUSE_SPLIT_COLON_RE.split(line)
@@ -2030,7 +2045,7 @@ def _recap_timeless_todo_en(line: str, topics=()):
     if not owner or owner.split()[0].lower() in ("we", "they", "i", "you", "it", "this", "that", "the", "all", "everyone", "team") \
             or owner.split()[0].lower() in _EN_NOT_NAMES:
         return None
-    action = _EN_CLAUSE_SPLIT_RE.split(mo.group(2) or mo.group(3) or "")[0].strip()
+    action = _EN_CLAUSE_SPLIT_RE.split(mo.group(2) or _en_base_verb(mo.group(3) or ""))[0].strip()
     for t in topics:
         action = re.split(r"\s+" + re.escape(t) + r"\b", action, maxsplit=1, flags=re.I)[0].strip()
     return (_cut_keep_number(action, 40), owner, "-") if len(action) >= 3 else None
@@ -2103,6 +2118,10 @@ def merge_recap_into_minutes(md: str, transcript: str, max_rows: int = 6, max_de
     rows = extract_todos(lines, max_rows=max_rows)
     timeless = [_recap_timeless_todo_en(l, topics) if topics else _recap_timeless_todo(l) for l in lines]
     rows += [f"| {t[0]} | {t[1]} | {t[2]} |" for t in timeless if t][:max(0, max_rows - len(rows))]
+    # 英文總結句首常是議題名稱：「Training names go to Mary by Thursday」的「Training names」被當成「人名＋第三人稱動詞」
+    # (12-02 4B en_long 多出「names go to Mary | Training」)。負責人是議題名稱裡的字就不收。
+    topic_words = {w for t in topics for w in t.lower().split()}
+    rows = [r for r in rows if r.split("|")[2].strip().lower() not in topic_words]
     if rows:
         md = _open_todo_table(md)
     m = _minutes_section(md, "待辦")

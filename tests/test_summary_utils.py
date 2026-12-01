@@ -611,7 +611,7 @@ def test_english_closing_recap_is_split_off_and_kept_verbatim():
     notes = summary_utils.recap_notes(parts[-1])
     assert notes.splitlines()[0] == "- Training: names go to Mary by Thursday" and "thank you" not in notes.lower()
     md = summary_utils.localize_minutes(assemble_long_minutes(["- Training: course on September 2", notes]), "en")
-    assert "| owns the testing | Kevin | March 15th |" in md and "| reply to Lotus Tech | John | Wednesday |" in md
+    assert "| own the testing | Kevin | March 15th |" in md and "| reply to Lotus Tech | John | Wednesday |" in md
     assert "we decided to release the fix" in md.split("## Decisions")[1]
     # 「signed up」不是決議
     assert not summary_utils._DECISION_RE.search("22 people signed up, 8 seats left")
@@ -1101,7 +1101,22 @@ def test_en_recap_owner_without_deadline_gets_a_row():
     md = ("## 摘要\n- Firmware fix on March 15\n\n## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n"
           "| reply to Lotus Tech | John | Wednesday |\n\n## 決議\n- 無\n")
     out = summary_utils.merge_recap_into_minutes(md, tr)
-    assert "| owns the testing | Kevin | - |" in out and out.count("| John |") == 1
+    assert "| own the testing | Kevin | - |" in out and out.count("| John |") == 1
+
+
+def test_en_recap_topic_word_is_not_an_owner():
+    """12-02 4B en_long：總結「Training names go to Mary by Thursday」多出「names go to Mary | Training」。"""
+    tr = ("Okay, let's start. The first topic is training. There is a course on September 2 with 30 seats. "
+          "Please send your names to Mary by Thursday. The second topic is the firmware update for the power supply. "
+          "Kevin will arrange the testing. " * 3 +
+          "Okay to wrap up. Training names go to Mary by Thursday, firmware, we decided to release the fix on March 15 "
+          "after 10 rounds of regression tests. And Kevin owns the testing. That's all for today. Thank you, everyone.")
+    md = ("## 摘要\n- Training: 30 seats\n\n## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n"
+          "| Send training names | Mary | Thursday |\n\n## 決議\n- 無\n")
+    out = summary_utils.merge_recap_into_minutes(md, tr)
+    assert "| Training |" not in out and "| own the testing | Kevin | - |" in out
+    assert [summary_utils._en_base_verb(x) for x in ("owns it", "replies", "finishes", "goes", "plays", "passes")] == \
+        ["own it", "reply", "finish", "go", "play", "pass"]
 
 
 def test_drop_placeholder_items_only_when_section_has_real_items():
