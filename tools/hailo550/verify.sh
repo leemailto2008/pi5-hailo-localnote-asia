@@ -21,7 +21,8 @@ chk "pyhailort" "$py" "$WANT"
 oll=$(tr '\0' '\n' < /proc/$(pgrep -x hailo-ollama | head -1)/cmdline 2>/dev/null | head -1)
 echo "INFO hailo-ollama: $oll ($(curl -s -m 5 http://127.0.0.1:11435/api/version))"
 echo "INFO models: $(curl -s -m 10 http://127.0.0.1:11435/api/tags | python3 -c 'import json,sys; print([m["name"] for m in json.load(sys.stdin)["models"]])' 2>/dev/null)"
-api_env=$(tr '\0' '\n' < /proc/$(systemctl show -p MainPID --value pi5-dispatcher-api)/environ 2>/dev/null | grep -E "^(PYTHONPATH|PI5_WHISPER_HEF|PI5_HAILO_MODEL)=" | tr '\n' ' ')
+# 網頁服務有 CAP_NET_BIND_SERVICE，/proc/<pid>/environ 同使用者也讀不到 (12-01)，要 sudo
+api_env=$(sudo cat /proc/$(systemctl show -p MainPID --value pi5-dispatcher-api)/environ 2>/dev/null | tr '\0' '\n' | grep -E "^(PYTHONPATH|PI5_WHISPER_HEF|PI5_HAILO_MODEL)=" | tr '\n' ' ')
 echo "INFO api env: ${api_env:-（無 drop-in）}"
 h=$(curl -s -m 10 http://127.0.0.1:8000/health)
 chk "api health" "$(echo "$h" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status"))' 2>/dev/null)" "healthy"

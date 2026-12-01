@@ -15,6 +15,7 @@ for m in "$@"; do
   echo "== $m $(date +%T)"
   python3 "$REPO/tools/hailo550/bench_llm.py" --model "$m" --data "$DATA" --escape "$ESC" | tee -a "$OUT.log" | grep "^BENCH" >> "$OUT" \
     || echo "BENCH FAIL $m"
-  echo "mem $m: $(timeout -s INT 3 script -q -c "$CLI monitor" /dev/null 2>/dev/null | grep -ao '[0-9]\+ */ *[0-9]\+ *MB' | tail -1)"
+  # monitor 的記憶體欄是「3200 / 7221」，沒有 MB 字樣 (12-01)
+  echo "mem $m: $(timeout -s INT 3 script -q -c "$CLI monitor" /dev/null 2>/dev/null | grep -ao '[0-9]\+ */ *[0-9]\+' | tail -1)"
 done
 echo "BENCH DONE $(date +%T)"

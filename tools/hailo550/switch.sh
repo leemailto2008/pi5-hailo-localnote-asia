@@ -4,10 +4,14 @@
 #          hailo-ollama 與 pi5-dispatcher-api 加 drop-in（5.5.0 的執行檔、Python 套件、Whisper HEF、模型名稱）。
 #   5.3.0：拿掉上面全部，dkms 換回 5.3.0。
 # 先跑 build_on_pi.sh。錄音或整理中不切換。
-# usage: bash switch.sh 550|530 [LLM 模型，預設 qwen3:1.7b]   之後 sudo reboot，再跑 verify.sh
+# usage: bash switch.sh 550|530|model [LLM 模型，預設 qwen3:1.7b] [閒置 NPU RAM 重置門檻 MB]   之後 sudo reboot，再跑 verify.sh
+#   門檻 (npu_share.RESET_MB，預設 4500) 是照 1.7B＋Whisper 常駐約 3.7 GB 訂的；4B 的 HEF 就 5.7 GB，不改會一直被判成殘留而重置。
+#   4B 一定要給，值＝實測 4B＋Whisper 常駐量＋約 600 MB。
 set -euo pipefail
 TARGET=${1:?550|530}
 MODEL=${2:-qwen3:1.7b}
+RESET_MB=${3:-}
+case "$MODEL" in *4b*) [ -n "$RESET_MB" ] || { echo "SWITCH ABORT: 4B 要給 NPU RAM 重置門檻 (第 3 個參數)"; exit 2; };; esac
 PREFIX=/opt/hailo-550
 KVER=$(uname -r)
 FWU=/lib/firmware/updates/hailo
@@ -53,6 +57,7 @@ Environment=PATH=$PREFIX/bin:/usr/local/bin:/usr/bin:/bin
 Environment=PI5_WHISPER_HEF=$WHISPER_HEF
 Environment=PI5_HAILO_MODEL=$MODEL
 Environment=PI5_HAILO_PROMPT_ESCAPE=0
+${RESET_MB:+Environment=PI5_NPU_SHARED_RESET_MB=$RESET_MB}
 EOF
   ;;
 530)
@@ -60,7 +65,18 @@ EOF
   sudo rm -f $OLL_DROP $API_DROP
   dkms_to 5.3.0 5.5.0
   ;;
-*) echo "usage: switch.sh 550|530 [model]"; exit 2;;
+model)   # 已在 5.5.0：只換 LLM (與重置門檻)，改網頁服務的 drop-in 後重啟服務，不重開機
+  [ -f $API_DROP ] || { echo "SWITCH ABORT: 不在 5.5.0 (沒有 $API_DROP)"; exit 1; }
+  sudo sed -i -e '/^Environment=PI5_HAILO_MODEL=/d' -e '/^Environment=PI5_NPU_SHARED_RESET_MB=/d' $API_DROP
+  echo "Environment=PI5_HAILO_MODEL=$MODEL" | sudo tee -a $API_DROP >/dev/null
+  [ -n "$RESET_MB" ] && echo "Environment=PI5_NPU_SHARED_RESET_MB=$RESET_MB" | sudo tee -a $API_DROP >/dev/null
+  sudo systemctl daemon-reload
+  sudo systemctl restart pi5-dispatcher-api
+  cat $API_DROP
+  echo "SWITCH MODEL $MODEL DONE"
+  exit 0
+  ;;
+*) echo "usage: switch.sh 550|530|model [model] [reset_mb]"; exit 2;;
 esac
 sudo systemctl daemon-reload
 echo "SWITCH $TARGET READY：sudo reboot，開機後跑 verify.sh $TARGET"
