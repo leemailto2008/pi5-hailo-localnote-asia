@@ -39,6 +39,25 @@ logger = logging.getLogger("Pi5LLM")
 HAILO_URL = "http://127.0.0.1:11435"
 # PI5_HAILO_MODEL：換 Hailo 上的模型 (2026-12-01 HailoRT 5.5.0 起可用 qwen3:4b；由 tools/hailo550/switch.sh 的 drop-in 設定)
 HAILO_MODEL = os.environ.get("PI5_HAILO_MODEL", "").strip() or "qwen3:1.7b"
+# PI5_HAILO_MODEL_LIVE：錄音中改用的模型 (12-02，.cc_scratch/hailo550/DESIGN_B.md 選項 B)。例：PI5_HAILO_MODEL=qwen3:4b、
+# LIVE=qwen3:1.7b → 錄音中即時翻譯／預先整理用 1.7B (4B 翻譯 p50 232–606 s 追不上)，錄音結束換回 4B 出紀要
+# (hailo-ollama 換模型 1.7B→4B 約 71 s、4B→1.7B 約 38 s，tools/hailo550/swap_test.sh)。沒設 (預設)＝只用 HAILO_MODEL。
+HAILO_MODEL_LIVE = os.environ.get("PI5_HAILO_MODEL_LIVE", "").strip()
+_hailo_live_phase = False
+
+
+def set_hailo_live_phase(live: bool) -> bool:
+    """錄音開始 (True)／結束 (False) 時呼叫；有設 HAILO_MODEL_LIVE 且模型因此改變時回傳 True (呼叫端再預熱新模型)。"""
+    global _hailo_live_phase
+    if not HAILO_MODEL_LIVE or HAILO_MODEL_LIVE == HAILO_MODEL or live == _hailo_live_phase:
+        return False
+    _hailo_live_phase = live
+    logger.info(f"[LLM] Hailo 模型改用 {hailo_model()} ({'錄音中' if live else '錄音後'})")
+    return True
+
+
+def hailo_model() -> str:
+    return HAILO_MODEL_LIVE if (_hailo_live_phase and HAILO_MODEL_LIVE) else HAILO_MODEL
 CPU_URL = "http://127.0.0.1:11434"
 CPU_MODEL = "qwen2.5:3b-opt"
 CPU_FALLBACK_MODEL = "qwen2.5:3b"
@@ -145,8 +164,13 @@ class LLMBackend:
         return f"{self.base_url}/api/chat"
 
     @property
+    def active_model(self) -> str:
+        """實際送出的模型：Hailo 依錄音階段 (hailo_model)，CPU 固定。"""
+        return hailo_model() if self.is_hailo and self.model == HAILO_MODEL else self.model
+
+    @property
     def label(self) -> str:
-        return f"{'Hailo-10H NPU' if self.is_hailo else 'CPU Ollama'} {self.model}"
+        return f"{'Hailo-10H NPU' if self.is_hailo else 'CPU Ollama'} {self.active_model}"
 
     def build_chat_payload(
         self,
@@ -164,7 +188,7 @@ class LLMBackend:
             clean = _sanitize_for_hailo if HAILO_PROMPT_ESCAPE else (lambda t: _HAILO_CONTROL_RE.sub("", t))
             messages = [{"role": m["role"], "content": clean(m["content"])} for m in messages]
         payload: Dict[str, Any] = {
-            "model": self.model,
+            "model": self.active_model,
             "messages": messages,
             "stream": stream,
             "options": options,
@@ -203,14 +227,14 @@ def _probe_backend(backend: LLMBackend, timeout: float = 1.5) -> bool:
         if resp.status_code != 200:
             return False
         names = {m.get("name", "") for m in resp.json().get("models", [])}
-        return backend.model in names
+        return backend.active_model in names
     except (requests.RequestException, ValueError) as e:
         logger.debug(f"backend {backend.name} probe failed: {e}")
         return False
 
 
 def is_backend_healthy(backend: LLMBackend, force_refresh: bool = False) -> bool:
-    key = f"{backend.base_url}|{backend.model}"
+    key = f"{backend.base_url}|{backend.active_model}"
     now = time.monotonic()
     with _health_lock:
         cached = _health_cache.get(key)

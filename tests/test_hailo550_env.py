@@ -10,7 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _reload(name, monkeypatch, **env):
-    for k in ("PI5_HAILO_MODEL", "PI5_WHISPER_HEF", "PI5_HAILO_PROMPT_ESCAPE"):
+    for k in ("PI5_HAILO_MODEL", "PI5_HAILO_MODEL_LIVE", "PI5_WHISPER_HEF", "PI5_HAILO_PROMPT_ESCAPE"):
         monkeypatch.delenv(k, raising=False)
     for k, v in env.items():
         monkeypatch.setenv(k, v)
@@ -50,3 +50,43 @@ def test_prompt_escape_switch(monkeypatch):
     lb = importlib.import_module("llm_backend")
     assert lb.HAILO_BACKEND.build_chat_payload(msgs, stream=False)["messages"][0]["content"] == "a\nb"
     assert lb.CPU_BACKEND.build_chat_payload(msgs, stream=False)["messages"][0]["content"] == "a\nb\x07"
+
+
+def _model_sent(lb):
+    return lb.HAILO_BACKEND.build_chat_payload([{"role": "user", "content": "hi"}], stream=False)["model"]
+
+
+def test_live_phase_model_switch(monkeypatch):
+    # 選項 B：錄音中用 PI5_HAILO_MODEL_LIVE，錄音後換回 PI5_HAILO_MODEL；CPU 不受影響
+    lb = _reload("llm_backend", monkeypatch, PI5_HAILO_MODEL="qwen3:4b", PI5_HAILO_MODEL_LIVE="qwen3:1.7b")
+    assert _model_sent(lb) == "qwen3:4b"
+    assert lb.set_hailo_live_phase(True) is True
+    assert _model_sent(lb) == "qwen3:1.7b" and lb.HAILO_BACKEND.label.endswith("qwen3:1.7b")
+    assert lb.CPU_BACKEND.active_model == lb.CPU_MODEL
+    assert lb.set_hailo_live_phase(True) is False          # 已經是錄音中：不用再預熱
+    assert lb.set_hailo_live_phase(False) is True and _model_sent(lb) == "qwen3:4b"
+
+
+def test_live_phase_is_noop_without_live_model(monkeypatch):
+    lb = _reload("llm_backend", monkeypatch, PI5_HAILO_MODEL="qwen3:4b")
+    assert lb.set_hailo_live_phase(True) is False and _model_sent(lb) == "qwen3:4b"
+    lb = _reload("llm_backend", monkeypatch, PI5_HAILO_MODEL="qwen3:1.7b", PI5_HAILO_MODEL_LIVE="qwen3:1.7b")
+    assert lb.set_hailo_live_phase(True) is False
+
+
+def test_meeting_switch_prewarms_in_background(monkeypatch):
+    lb = _reload("llm_backend", monkeypatch, PI5_HAILO_MODEL="qwen3:4b", PI5_HAILO_MODEL_LIVE="qwen3:1.7b")
+    import meeting_minutes as mm
+    started = []
+
+    class FakeThread:
+        def __init__(self, target, kwargs, daemon, name):
+            started.append((target, name))
+
+        def start(self):
+            pass
+    monkeypatch.setattr(mm.threading, "Thread", FakeThread)
+    assert mm._switch_hailo_phase(True) == "qwen3:1.7b"
+    assert mm._switch_hailo_phase(True) is None              # 沒換就不預熱
+    assert mm._switch_hailo_phase(False) == "qwen3:4b"
+    assert [n for _, n in started] == ["hailo-swap", "hailo-swap"] and started[0][0] is lb.prewarm_hailo

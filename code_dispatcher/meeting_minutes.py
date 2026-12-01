@@ -158,6 +158,17 @@ def estimate_summary_seconds(chars: int, hierarchical: bool, dual: bool = False)
     return max(25.0, chars * 0.09)
 
 
+def _switch_hailo_phase(live: bool) -> Optional[str]:
+    """選項 B (PI5_HAILO_MODEL_LIVE，見 llm_backend.set_hailo_live_phase)：錄音開始／結束換 Hailo 模型，換了就在背景預熱
+    (hailo-ollama 換模型 38–71 s，和尾端切片、紀要前的準備同時跑)。沒設 LIVE 時不做事，回傳 None。"""
+    import llm_backend
+    if not llm_backend.set_hailo_live_phase(live):
+        return None
+    threading.Thread(target=llm_backend.prewarm_hailo, kwargs={"wait_ready_sec": 30.0, "timeout": 240.0},
+                     daemon=True, name="hailo-swap").start()
+    return llm_backend.hailo_model()
+
+
 def _recording_active() -> bool:
     """任何錄音路徑 (會議錄音、即時口譯串流) 正在錄音。"""
     try:
@@ -1111,6 +1122,8 @@ class MeetingJobManager:
             def _live_npu_shared() -> bool:
                 return live_engine == "whisper" or (lang_guard is not None and lang_guard.foreign_mode())
 
+            if (m := _switch_hailo_phase(True)):
+                self.status.metrics["hailo_model_live"] = m
             self._start_live_translate(job_id, npu_busy=_live_npu_busy, npu_shared=_live_npu_shared)
             chunk_worker_task = asyncio.create_task(_chunk_stt_worker())
             self._chunk_worker_task = chunk_worker_task
@@ -1235,6 +1248,8 @@ class MeetingJobManager:
                 self.notify_status_update()
                 return
             rec_finish_time = time.time()
+            if (m := _switch_hailo_phase(False)):   # 錄音一結束就開始載入紀要用的模型
+                self.status.metrics["hailo_model_post"] = m
             if lang_guard is not None:
                 lang_guard.tail_only = True   # 尾端切片：還不是外語會議就不再載入 Whisper 比對 (見 sv_lang_guard.ForeignLangGuard)
             actual_record_sec = max(1.0, round(rec_finish_time - t0, 1))
@@ -1602,6 +1617,7 @@ class MeetingJobManager:
             self.status.msg = f"處理失敗: {str(e)}"
             self.notify_status_update()
         finally:
+            _switch_hailo_phase(False)   # 提早結束的路徑也換回錄音後的模型 (重新整理紀要才會用它)
             # 任何提早結束的路徑 (取消、找不到麥克風、例外) 都要停掉錄音中預先整理
             if self._premap_task and not self._premap_task.done():
                 self._premap_task.cancel()

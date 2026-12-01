@@ -4,13 +4,15 @@
 #          hailo-ollama 與 pi5-dispatcher-api 加 drop-in（5.5.0 的執行檔、Python 套件、Whisper HEF、模型名稱）。
 #   5.3.0：拿掉上面全部，dkms 換回 5.3.0。
 # 先跑 build_on_pi.sh。錄音或整理中不切換。
-# usage: bash switch.sh 550|530|model [LLM 模型，預設 qwen3:1.7b] [閒置 NPU RAM 重置門檻 MB]   之後 sudo reboot，再跑 verify.sh
+# usage: bash switch.sh 550|530|model [LLM 模型，預設 qwen3:1.7b] [閒置 NPU RAM 重置門檻 MB] [錄音中模型]   之後 sudo reboot，再跑 verify.sh
+#   錄音中模型 (只有 model 模式)：選項 B，例「model qwen3:4b 7000 qwen3:1.7b」＝錄音中 1.7B (即時翻譯)、錄音後 4B (紀要)；不給＝只用一個模型
 #   門檻 (npu_share.RESET_MB，預設 4500) 是照 1.7B＋Whisper 常駐約 3.7 GB 訂的；4B 的 HEF 就 5.7 GB，不改會一直被判成殘留而重置。
 #   4B 一定要給，值＝實測 4B＋Whisper 常駐量＋約 600 MB。
 set -euo pipefail
 TARGET=${1:?550|530}
 MODEL=${2:-qwen3:1.7b}
 RESET_MB=${3:-}
+LIVE=${4:-}
 case "$MODEL" in *4b*) [ -n "$RESET_MB" ] || { echo "SWITCH ABORT: 4B 要給 NPU RAM 重置門檻 (第 3 個參數)"; exit 2; };; esac
 PREFIX=/opt/hailo-550
 KVER=$(uname -r)
@@ -67,15 +69,16 @@ EOF
   ;;
 model)   # 已在 5.5.0：只換 LLM (與重置門檻)，改網頁服務的 drop-in 後重啟服務，不重開機
   [ -f $API_DROP ] || { echo "SWITCH ABORT: 不在 5.5.0 (沒有 $API_DROP)"; exit 1; }
-  sudo sed -i -e '/^Environment=PI5_HAILO_MODEL=/d' -e '/^Environment=PI5_NPU_SHARED_RESET_MB=/d' -e '/^Environment=PI5_WHISPER_TIMEOUT_MIN_S=/d' $API_DROP
+  sudo sed -i -e '/^Environment=PI5_HAILO_MODEL=/d' -e '/^Environment=PI5_HAILO_MODEL_LIVE=/d' -e '/^Environment=PI5_NPU_SHARED_RESET_MB=/d' -e '/^Environment=PI5_WHISPER_TIMEOUT_MIN_S=/d' $API_DROP
   echo "Environment=PI5_HAILO_MODEL=$MODEL" | sudo tee -a $API_DROP >/dev/null
   [ -n "$RESET_MB" ] && echo "Environment=PI5_NPU_SHARED_RESET_MB=$RESET_MB" | sudo tee -a $API_DROP >/dev/null
+  [ -n "$LIVE" ] && echo "Environment=PI5_HAILO_MODEL_LIVE=$LIVE" | sudo tee -a $API_DROP >/dev/null
   # 4B 一次請求占 NPU 好幾分鐘，Whisper 30 s 就逾時丟段落 (12-01)：4B 時等 90 s
   case "$MODEL" in *4b*) echo "Environment=PI5_WHISPER_TIMEOUT_MIN_S=90" | sudo tee -a $API_DROP >/dev/null;; esac
   sudo systemctl daemon-reload
   sudo systemctl restart pi5-dispatcher-api
   cat $API_DROP
-  echo "SWITCH MODEL $MODEL DONE"
+  echo "SWITCH MODEL $MODEL${LIVE:+ (錄音中 $LIVE)} DONE"
   exit 0
   ;;
 *) echo "usage: switch.sh 550|530|model [model] [reset_mb]"; exit 2;;
