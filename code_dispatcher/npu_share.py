@@ -129,6 +129,20 @@ def reset_group(reason: str, prewarm: Optional[Callable[[], Any]] = None) -> boo
     return ok
 
 
+def reset_now(reason: str, prewarm: Optional[Callable[[], Any]] = None) -> bool:
+    """馬上重置 (不看 RAM 門檻、不看間隔)，和 maybe_reset 共用「正在重置」旗標，已有重置在跑就不重複 (回傳 False)。
+    換 Hailo 模型用 (meeting_minutes._swap_hailo_model)。"""
+    with _reset_lock:
+        if _reset_state["running"]:
+            return False
+        _reset_state["running"] = True
+        _reset_state["last_time"] = time.monotonic()
+    try:
+        return reset_group(reason, prewarm)
+    finally:
+        _reset_state["running"] = False
+
+
 def maybe_reset(ram_used_mb: Optional[int], npu_busy: bool, llm_idle_sec: Optional[float],
                 prewarm: Optional[Callable[[], Any]] = None, background: bool = True) -> bool:
     """NPU 遙測在閒置時呼叫：共用模式且 NPU RAM >= RESET_MB 時啟動群組重置 (10 分鐘內最多一次)。回傳是否啟動。"""

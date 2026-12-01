@@ -74,19 +74,37 @@ def test_live_phase_is_noop_without_live_model(monkeypatch):
     assert lb.set_hailo_live_phase(True) is False
 
 
-def test_meeting_switch_prewarms_in_background(monkeypatch):
-    lb = _reload("llm_backend", monkeypatch, PI5_HAILO_MODEL="qwen3:4b", PI5_HAILO_MODEL_LIVE="qwen3:1.7b")
+def test_meeting_switch_runs_swap_in_background(monkeypatch):
+    _reload("llm_backend", monkeypatch, PI5_HAILO_MODEL="qwen3:4b", PI5_HAILO_MODEL_LIVE="qwen3:1.7b")
     import meeting_minutes as mm
     started = []
 
     class FakeThread:
-        def __init__(self, target, kwargs, daemon, name):
-            started.append((target, name))
+        def __init__(self, target, args, daemon, name):
+            started.append((target, args, name))
 
         def start(self):
             pass
     monkeypatch.setattr(mm.threading, "Thread", FakeThread)
-    assert mm._switch_hailo_phase(True) == "qwen3:1.7b"
-    assert mm._switch_hailo_phase(True) is None              # 沒換就不預熱
+    assert mm._switch_hailo_phase(True) == "qwen3:1.7b" and not mm._HAILO_SWAP_DONE.is_set()
+    assert mm._switch_hailo_phase(True) is None              # 沒換就不載入
     assert mm._switch_hailo_phase(False) == "qwen3:4b"
-    assert [n for _, n in started] == ["hailo-swap", "hailo-swap"] and started[0][0] is lb.prewarm_hailo
+    assert [(t, a) for t, a, _ in started] == [(mm._swap_hailo_model, (True,)), (mm._swap_hailo_model, (False,))]
+    mm._HAILO_SWAP_DONE.set()
+
+
+@pytest.mark.parametrize("live, prewarm_ok, expect_reset", [
+    (True, True, False),     # 錄音開始換小模型：直接換成功就不重置 (不暫停即時稿)
+    (True, False, True),     # 直接換失敗才重置
+    (False, True, True),     # 錄音結束換大模型：一律重置後再載入 (12-02 直接換兩次都 HAILO_COMMUNICATION_CLOSED)
+])
+def test_swap_hailo_model_resets_group_when_needed(monkeypatch, live, prewarm_ok, expect_reset):
+    lb = _reload("llm_backend", monkeypatch, PI5_HAILO_MODEL="qwen3:4b", PI5_HAILO_MODEL_LIVE="qwen3:1.7b")
+    import meeting_minutes as mm
+    import npu_share
+    resets = []
+    monkeypatch.setattr(lb, "prewarm_hailo", lambda **kw: prewarm_ok)
+    monkeypatch.setattr(npu_share, "reset_now", lambda reason, prewarm=None: resets.append(reason) or True)
+    mm._HAILO_SWAP_DONE.clear()
+    mm._swap_hailo_model(live)
+    assert bool(resets) is expect_reset and mm._HAILO_SWAP_DONE.is_set()

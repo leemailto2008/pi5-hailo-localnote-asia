@@ -9,8 +9,9 @@ NEW=${1:?deploy dir}; TAR=${2:?tar}; BASE=${3:?base deploy dir}
 log() { echo "[nightb $(date +%T)] $*"; }
 idle() { for i in $(seq 1 180); do curl -s -m 8 $API/api/status | grep -q '"state":"\(done\|idle\|error\)"' && \
          ! curl -s -m 5 $API/api/refine | grep -q '"state":"running"' && return 0; sleep 10; done; return 1; }
-for i in $(seq 1 240); do grep -q "^WAB DONE" $H/whisper_ab.out 2>/dev/null && break; sleep 30; done
-log "WAB: $(grep -c '^WAB DONE' $H/whisper_ab.out)"
+# NO_WAIT=1：不等 Whisper 比較 (12-02 Medium 載入失敗後 NPU 狀態壞掉，重開機後單獨重跑選項 B)
+[ "${NO_WAIT:-0}" = 1 ] || for i in $(seq 1 240); do grep -q "^WAB DONE" $H/whisper_ab.out 2>/dev/null && break; sleep 30; done
+log "WAB: $(grep -c '^WAB DONE' $H/whisper_ab.out 2>/dev/null) NO_WAIT=${NO_WAIT:-0}"
 idle || { log "FAIL busy"; echo "NIGHTB DONE (fail)"; exit 1; }
 rm -rf $L/$NEW && cp -a $L/$BASE $L/$NEW && tar xf $TAR -C $L/$NEW
 for i in $(seq 1 40); do
@@ -50,6 +51,8 @@ print('B$M', 'summary_s', e.get('summary_latency_s'), 'recap', s.get('recap_reca
       'tr_p50', t.get('live_tr_lat_p50'), 'tr_p90', t.get('live_tr_lat_p90'), 'tr_done', t.get('live_tr_done'), '/', t.get('live_tr_segments'),
       'cer_num', e.get('transcript_eval',{}).get('cer_num'))
 PY
-  journalctl -u pi5-dispatcher-api --since "$T0" --no-pager -o cat | grep -E "Hailo 模型改用|Hailo prewarm|預先整理第|HAILO_TIMEOUT|Traceback" | tail -8 | cut -c1-120
+  journalctl -u pi5-dispatcher-api --since "$T0" --no-pager -o cat | grep -E "Hailo prewarm|預先整理第|段 [0-9]+/|HAILO_TIMEOUT|HTTP 500|Traceback" | tail -10 | cut -c1-140
+  journalctl -u hailo-ollama --since "$T0" --no-pager -o cat | grep -E "loading model|\[error\]" | head -6 | cut -c1-140
+  echo "dmesg channel errors: $(sudo dmesg | grep -c 'already enabled')"
   sleep 60
 done

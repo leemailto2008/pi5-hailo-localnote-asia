@@ -158,14 +158,35 @@ def estimate_summary_seconds(chars: int, hierarchical: bool, dual: bool = False)
     return max(25.0, chars * 0.09)
 
 
+_HAILO_SWAP_DONE = threading.Event()   # 換 Hailo 模型 (選項 B) 的背景工作做完；紀要開始前等它
+_HAILO_SWAP_DONE.set()
+HAILO_SWAP_WAIT_SEC = 180.0
+
+
+def _swap_hailo_model(live: bool) -> None:
+    """背景執行緒：載入新的 Hailo 模型。錄音結束 (換回紀要用的大模型) 一律先重置群組 (重啟 hailo-ollama) 再載入：
+    12-02 .228 兩次 1.7B→4B 直接換都在載入途中 HAILO_COMMUNICATION_CLOSED (寫到第 4–7/12 塊)，之後連 1.7B 也載不起來；
+    重啟 hailo-ollama 後 4B 68 s 載入成功。錄音開始 (換小模型) 直接換 (兩次都成功，不暫停即時稿)，失敗才重置。"""
+    import llm_backend
+    import npu_share
+    try:
+        if live and llm_backend.prewarm_hailo(wait_ready_sec=30.0, timeout=240.0):
+            return
+        if not npu_share.reset_now(f"換 Hailo 模型 ({llm_backend.hailo_model()})",
+                                   lambda: llm_backend.prewarm_hailo(wait_ready_sec=60.0, timeout=240.0)):
+            print(f"[MeetingMinutes] 換 Hailo 模型 {llm_backend.hailo_model()}：群組重置沒有完成 (已有重置在跑或重啟失敗)")
+    finally:
+        _HAILO_SWAP_DONE.set()
+
+
 def _switch_hailo_phase(live: bool) -> Optional[str]:
-    """選項 B (PI5_HAILO_MODEL_LIVE，見 llm_backend.set_hailo_live_phase)：錄音開始／結束換 Hailo 模型，換了就在背景預熱
-    (hailo-ollama 換模型 38–71 s，和尾端切片、紀要前的準備同時跑)。沒設 LIVE 時不做事，回傳 None。"""
+    """選項 B (PI5_HAILO_MODEL_LIVE，見 llm_backend.set_hailo_live_phase)：錄音開始／結束換 Hailo 模型，換了就在背景載入
+    (_swap_hailo_model；紀要開始前等 _HAILO_SWAP_DONE)。沒設 LIVE 時不做事，回傳 None。"""
     import llm_backend
     if not llm_backend.set_hailo_live_phase(live):
         return None
-    threading.Thread(target=llm_backend.prewarm_hailo, kwargs={"wait_ready_sec": 30.0, "timeout": 240.0},
-                     daemon=True, name="hailo-swap").start()
+    _HAILO_SWAP_DONE.clear()
+    threading.Thread(target=_swap_hailo_model, args=(live,), daemon=True, name="hailo-swap").start()
     return llm_backend.hailo_model()
 
 
@@ -1510,6 +1531,14 @@ class MeetingJobManager:
             # --- PHASE 3: Summarize (Ollama Meeting Minutes LLM with Token Streaming) ---
             if self._cancellation_token.is_set():
                 return
+            if not _HAILO_SWAP_DONE.is_set():   # 選項 B：錄音結束時開始換的紀要模型還在載入 (重啟 hailo-ollama＋載入約 70 s)
+                self.status.msg = "🔄 正在載入紀要用的模型..."
+                self.notify_status_update()
+                t_swap = time.time()
+                swapped = await asyncio.to_thread(_HAILO_SWAP_DONE.wait, HAILO_SWAP_WAIT_SEC)
+                self.status.metrics["hailo_swap_wait_s"] = round(time.time() - t_swap, 1)
+                if not swapped:
+                    print(f"[MeetingMinutes] 等紀要模型載入超過 {HAILO_SWAP_WAIT_SEC:.0f} s，照常開始 (失敗會退回 CPU)")
 
             self.status.metrics["llm_status"] = "running"
             llm_done_event = asyncio.Event()
