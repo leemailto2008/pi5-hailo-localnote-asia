@@ -90,6 +90,8 @@ SUMMARY_MAP_KEEP_ALIVE_MAX = 1800
 SUMMARY_PREMAP = os.environ.get("PI5_SUMMARY_PREMAP", "1") == "1"
 SUMMARY_PREMAP_LAG = int(os.environ.get("PI5_SUMMARY_PREMAP_LAG", "1000"))     # 尾端保留不預先整理的字數
 SUMMARY_PREMAP_POLL_S = 10.0
+# 沒有辨識到人聲時的逐字稿 (即時切片與母帶轉錄都空)：不送 LLM 出紀要 (2026-12-01 .229 試按出 bug)
+NO_SPEECH_TEXTS = frozenset({"（未能辨識出清晰人聲語音）", "（錄音結束，未能從耳麥中辨識出清晰人聲語音）"})
 
 
 async def stream_map_notes(prompt: str, keep_alive: Optional[int] = None, hailo_only: bool = False, lang: str = "zh"):
@@ -1385,6 +1387,9 @@ class MeetingJobManager:
 
             if not transcript or not transcript.strip():
                 transcript = "（錄音結束，未能從耳麥中辨識出清晰人聲語音）"
+            # 沒有人聲 (12-01 .229 試按、耳麥沒收到聲音)：原本照樣送 LLM，模型對著「未能辨識…」編出「會議決議：財務預算案通過」，
+            # 陷入重複迴圈再換 CPU 重寫，網頁卡在「整理中」好幾分鐘。沒有人聲就不出紀要，只留逐字稿與錄音。
+            no_speech = transcript.strip() in NO_SPEECH_TEXTS
 
             # 精確計算真實尾端等待秒數與全鏈路總耗時 (從按下開始到全稿出爐)
             final_stt_time = time.time()
@@ -1439,13 +1444,18 @@ class MeetingJobManager:
                 print(f"[MeetingMinutes] Notice broadcasting transcript_ready: {b_err}")
 
             # ⚡ 快速調校開關：若開啟 bypass_summary，跳過最後 AI 總結，直出完整逐字稿！
-            if bypass_summary:
-                print(f"[MeetingMinutes] ⚡ 啟用快速調校模式 (Bypass Summary)，跳過 LLM 總結，直接完成！尾端耗時: {stt_tail_wait}s, 總耗時: {total_stt_sec}s")
+            if bypass_summary or no_speech:
+                if no_speech:
+                    print(f"[MeetingMinutes] 沒有辨識到人聲，不產生紀要 (尾端 {stt_tail_wait}s)")
+                    self.status.msg = "🔇 沒有辨識到人聲，沒有產生紀要。可按播放器試聽有沒有錄到聲音。"
+                    self.status.metrics["llm_skipped_reason"] = "no_speech"
+                else:
+                    print(f"[MeetingMinutes] ⚡ 啟用快速調校模式 (Bypass Summary)，跳過 LLM 總結，直接完成！尾端耗時: {stt_tail_wait}s, 總耗時: {total_stt_sec}s")
+                    self.status.msg = f"🎉 逐字稿產出完成！（已啟用調校模式，跳過 AI 總結，尾端整理: {stt_tail_wait}s，總時長: {total_stt_sec}s）"
                 self.status.state = "done"
                 self.status.phase = "done"
                 self.status.progress = 100
                 self.status.eta = 0.0
-                self.status.msg = f"🎉 逐字稿產出完成！（已啟用調校模式，跳過 AI 總結，尾端整理: {stt_tail_wait}s，總時長: {total_stt_sec}s）"
                 self.status.metrics["llm_status"] = "skipped"
                 self.status.metrics["llm_duration"] = 0.0
                 self.status.metrics["total_elapsed"] = total_stt_sec
@@ -1596,6 +1606,8 @@ class MeetingJobManager:
         """Regenerate meeting summary from existing transcript without recording again."""
         if not self.result or not self.result.transcript:
             raise ValueError("目前沒有可重新整理的逐字稿紀錄，請先錄音。")
+        if self.result.transcript.strip() in NO_SPEECH_TEXTS:   # 不然按「重新整理」又會讓模型對著空稿編紀要
+            raise ValueError("這段錄音沒有辨識到人聲，無法整理紀要。")
 
         if self.status.state in ("recording", "processing"):
             raise ValueError("盒子目前正忙碌中，請稍候再試。")

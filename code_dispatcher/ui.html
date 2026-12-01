@@ -2904,7 +2904,11 @@ function renderStreamingMinutes(text) {
 function renderMinutes(r) {
   if (!r) { el.minutes.innerHTML = '<div class="empty">還沒有紀要。</div>'; return; }
   if ((!r.summary || !r.summary.length) && (!r.todos || !r.todos.length) && r.transcript) {
-    el.minutes.innerHTML = '<div style="padding:14px;background:var(--set-bg);border-radius:8px;color:var(--text);font-size:14px;line-height:1.6">⚡ <b>快速調校模式</b>：已跳過 AI 會議總結。<br><span style="color:var(--muted);font-size:13px">完整逐字稿已展開於下方，音訊波形圖已就緒。若需生成總結可隨時點擊下方「重新整理」按鈕。</span></div>';
+    // 沒有辨識到人聲 (後端不出紀要，2026-12-01)：不是快速調校模式，也不要叫人按重新整理
+    const noSpeech = /^（[^）]*未能[^）]*辨識出清晰人聲語音）$/.test((r.transcript || '').trim());
+    el.minutes.innerHTML = noSpeech
+      ? '<div style="padding:14px;background:var(--set-bg);border-radius:8px;color:var(--text);font-size:14px;line-height:1.6">🔇 <b>沒有辨識到人聲</b>，所以沒有產生紀要。<br><span style="color:var(--muted);font-size:13px">可以按上方播放器試聽有沒有錄到聲音，或檢查耳麥麥克風是否靜音。</span></div>'
+      : '<div style="padding:14px;background:var(--set-bg);border-radius:8px;color:var(--text);font-size:14px;line-height:1.6">⚡ <b>快速調校模式</b>：已跳過 AI 會議總結。<br><span style="color:var(--muted);font-size:13px">完整逐字稿已展開於下方，音訊波形圖已就緒。若需生成總結可隨時點擊下方「重新整理」按鈕。</span></div>';
     el.transcriptBox.hidden = false;
     el.transcriptBox.open = true;
     el.transcript.innerText = r.transcript_live || r.transcript;
