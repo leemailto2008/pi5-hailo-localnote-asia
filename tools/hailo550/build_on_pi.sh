@@ -6,6 +6,8 @@
 # 前置：PC 端把三個 repo（v5.5.0）打包成 $SRC/*.tar 放到 Pi（見 README.md）。
 # 會自己下載的：CMake FetchContent 的外部套件（spdlog、protobuf 等）、pip 建 wheel 的 scikit-build-core／pybind11。
 # 系統套件：libssl-dev（hailo-ollama 需要）、dkms（驅動）。
+# .228 網路慢 (約 3 Mbit/s)：外部套件可先在 PC 抓好指定版本的原始碼快照 (prefetch_ext.sh) 放進 external/，
+#   再用 CMAKE_EXTRA="-DFETCHCONTENT_FULLY_DISCONNECTED=ON" 跑，不在 Pi 上 git clone。
 # usage: bash build_on_pi.sh            # 全部
 #        STEPS="hailort python" bash build_on_pi.sh
 set -euo pipefail
@@ -43,7 +45,7 @@ if has hailort; then
   log "hailort configure"
   cmake -S "$SRC/hailort" -B "$BLD/hailort" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PREFIX -DCMAKE_INSTALL_LIBDIR=lib \
-    -DCMAKE_INSTALL_RPATH=$PREFIX/lib -DHAILO_BUILD_EXAMPLES=OFF
+    -DCMAKE_INSTALL_RPATH=$PREFIX/lib -DHAILO_BUILD_EXAMPLES=OFF ${CMAKE_EXTRA:-}
   log "hailort build (-j$JOBS)"
   nice -n 10 cmake --build "$BLD/hailort" -j "$JOBS"
   cmake --install "$BLD/hailort"
@@ -58,14 +60,15 @@ if has python; then
     nice -n 10 python3 -m pip wheel . -w dist --no-deps
   rm -rf $PREFIX/python
   python3 -m pip install --no-deps --target $PREFIX/python --break-system-packages dist/hailort-5.5.0-*.whl
-  PYTHONPATH=$PREFIX/python python3 -c "import hailo_platform, sys; print('pyhailort', hailo_platform.__version__, hailo_platform.__file__)"
+  # 在原始碼目錄裡 import 會拿到目錄下沒有 .so 的原始碼套件 (12-01 第一次跑就這樣失敗)，換到 /tmp 驗證
+  (cd /tmp && PYTHONPATH=$PREFIX/python python3 -c "import hailo_platform; print('pyhailort', hailo_platform.__version__, hailo_platform.__file__)")
 fi
 
 if has ollama; then
   log "hailo-ollama configure"
   cmake -S "$SRC/hailo_model_zoo_genai" -B "$BLD/ollama" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$PREFIX -DCMAKE_INSTALL_PREFIX=$PREFIX \
-    -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_RPATH=$PREFIX/lib
+    -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_RPATH=$PREFIX/lib ${CMAKE_EXTRA:-}
   log "hailo-ollama build"
   nice -n 10 cmake --build "$BLD/ollama" -j "$JOBS"
   cmake --install "$BLD/ollama"
