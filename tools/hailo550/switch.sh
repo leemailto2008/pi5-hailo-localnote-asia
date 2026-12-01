@@ -52,6 +52,7 @@ Environment=PYTHONPATH=$PREFIX/python
 Environment=PATH=$PREFIX/bin:/usr/local/bin:/usr/bin:/bin
 Environment=PI5_WHISPER_HEF=$WHISPER_HEF
 Environment=PI5_HAILO_MODEL=$MODEL
+Environment=PI5_HAILO_PROMPT_ESCAPE=0
 EOF
   ;;
 530)

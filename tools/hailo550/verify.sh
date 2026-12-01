@@ -26,5 +26,11 @@ echo "INFO api env: ${api_env:-（無 drop-in）}"
 h=$(curl -s -m 10 http://127.0.0.1:8000/health)
 chk "api health" "$(echo "$h" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status"))' 2>/dev/null)" "healthy"
 echo "INFO llm_backend: $(echo "$h" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("llm_backend"))' 2>/dev/null)"
+# 換行處理：5.5.0 的 hailo-ollama 自己跳脫 JSON，原始換行要能用 (5.3.0 會 HTTP 500，所以程式預先跳脫，見 llm_backend.HAILO_PROMPT_ESCAPE)
+m=$(echo "$h" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("llm_backend") or "").split()[-1])' 2>/dev/null)
+nl=$(curl -s -m 120 http://127.0.0.1:11435/api/chat -H "Content-Type: application/json" \
+  -d "{\"model\":\"${m:-qwen3:1.7b}\",\"stream\":false,\"think\":false,\"options\":{\"temperature\":0,\"num_predict\":8},\"messages\":[{\"role\":\"user\",\"content\":\"下面的清單有幾行？只回阿拉伯數字。\nA\nB\nC\nD\"}]}" \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("message",{}).get("content","").strip() or d)' 2>&1 | head -c 200)
+echo "INFO raw-newline prompt (預期 4)：$nl"
 if [ $bad = 0 ]; then echo "VERIFY $TARGET PASS"; else echo "VERIFY $TARGET FAIL"; fi
 exit $bad

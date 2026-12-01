@@ -53,6 +53,12 @@ _HEALTH_TTL_SEC = 20.0
 _HAILO_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
+# hailo-ollama 5.5.0 起訊息用 JSON 序列化器 (utils/dto_json.hpp message_to_json_string)，換行會自己跳脫；
+# 這時再預先跳脫，模型看到的是字面的「\n」(反斜線＋n)。兩版 /api/version 都回 0.5.1 分不出來，
+# 由 tools/hailo550/switch.sh 的 drop-in 設 PI5_HAILO_PROMPT_ESCAPE=0 (2026-12-01)。
+HAILO_PROMPT_ESCAPE = os.environ.get("PI5_HAILO_PROMPT_ESCAPE", "1").strip() != "0"
+
+
 def _sanitize_for_hailo(text: str) -> str:
     """Pre-escape text so hailo-ollama's internal JSON prompt rendering does not choke on it."""
     out = text.replace("\\", "\\\\")      # backslash -> literal \\  (re-parsed to a single backslash)
@@ -155,7 +161,8 @@ class LLMBackend:
         if top_p is not None:
             options["top_p"] = top_p
         if self.is_hailo:
-            messages = [{"role": m["role"], "content": _sanitize_for_hailo(m["content"])} for m in messages]
+            clean = _sanitize_for_hailo if HAILO_PROMPT_ESCAPE else (lambda t: _HAILO_CONTROL_RE.sub("", t))
+            messages = [{"role": m["role"], "content": clean(m["content"])} for m in messages]
         payload: Dict[str, Any] = {
             "model": self.model,
             "messages": messages,

@@ -13,7 +13,7 @@ for arm in $ARMS; do
   sudo systemctl restart hailo-ollama
   for i in $(seq 1 30); do curl -s -m 3 http://127.0.0.1:11435/api/version >/dev/null && break; sleep 2; done
   echo "== $arm $(date +%T) ollama $(curl -s -m 3 http://127.0.0.1:11435/api/version)"
-  (cd "$REPO" && PI5_LLM_BACKEND=hailo nice -n 5 python3 tools/hailo550/cmp_llm.py --arm "$arm" --what "$WHAT" --data "$DATA" --out "$OUT" --reps "$REPS") \
+  (cd "$REPO" && PI5_LLM_BACKEND=hailo PI5_HAILO_PROMPT_ESCAPE=${PI5_HAILO_PROMPT_ESCAPE:-1} nice -n 5 python3 tools/hailo550/cmp_llm.py --arm "$arm" --what "$WHAT" --data "$DATA" --out "$OUT" --reps "$REPS") \
     || echo "CMP ARM FAIL $arm"
 done
 echo "CMP DONE $(date +%T)"
