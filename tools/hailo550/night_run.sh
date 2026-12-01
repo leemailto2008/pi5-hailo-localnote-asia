@@ -12,6 +12,6 @@ echo "start $(date +%T) translate=$(curl -s -m 5 $API/api/config/live_translate 
 tail -3 $O.log
 python3 -c "
 import json; e=json.load(open('$O/e2e_${MIN}min.json')); m=e.get('metrics',{}); s=e.get('summary_eval',{}); t=e.get('transcript_eval',{})
-print('summary_s', e.get('summary_latency_s'), 'tail', m.get('stt_tail_wait'), 'recap', s.get('recap_recall'), 'topics', s.get('topic_coverage'), 'sections', s.get('sections_ok'), 'premap', m.get('summary_premap_chunks'), 'cer_num', t.get('cer_num'), 'llm', m.get('llm_backend'))"
+print('summary_s', e.get('summary_latency_s'), 'tail', m.get('stt_tail_wait'), 'recap', s.get('recap_recall'), 'topics', s.get('topic_coverage'), 'sections', s.get('sections_ok'), 'premap', m.get('summary_premap_used'), 'cer_num', t.get('cer_num'), 'llm', m.get('llm_backend'))"
 journalctl -u pi5-dispatcher-api --since "-$((MIN + 15))min" --no-pager -o cat | grep -E "預先整理第|NpuShare|群組重置|Traceback" | tail -14 | cut -c1-120
 echo "RUN DONE $(date +%T)"

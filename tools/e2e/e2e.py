@@ -237,7 +237,10 @@ def run_case(wav, fixture_path, label, bypass_summary=False, out_dir="/tmp", pla
         "minutes": fixture.get("minutes"), "audio_s": round(dur, 1), "total_s": total, "rec_end_s": rec_end, "phases_t": phases,
         "summary_latency_s": m.get("total_latency") if m.get("llm_status") == "done" else None,
         "metrics": {k: m.get(k) for k in ("first_chunk_time", "first_stt_latency", "stt_tail_wait", "stt_chars", "llm_status",
-                                          "llm_backend", "llm_duration", "llm_tokens", "llm_tps", "total_latency", "total_elapsed")},
+                                          "llm_backend", "llm_duration", "llm_tokens", "llm_tps", "total_latency", "total_elapsed",
+                                          # 選項 B (PI5_HAILO_MODEL_LIVE)：錄音中／錄音後的 Hailo 模型、紀要等換模型的秒數；錄音中預先整理用了幾段
+                                          "hailo_model_live", "hailo_model_post", "hailo_swap_wait_s", "summary_premap_used",
+                                          "summary_chunks")},
         "stt_npu_chunks": log.count("Hailo-10H 轉錄完成"), "stt_cpu_chunks": log.count("Zero-Disk Transcribed text"),
         "stt_sv_chunks": log.count("SenseVoice 即時切片："),   # 即時稿選 SenseVoice 時 (11-13)
         "hailo_busy_errors": log.count("HailoWhisper] Hailo-10H runtime initialization failed"),
