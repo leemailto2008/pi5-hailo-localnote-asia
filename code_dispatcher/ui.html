@@ -133,6 +133,8 @@ summary{cursor:pointer;color:var(--muted);font-size:13px;list-style:none;display
 summary::-webkit-details-marker{display:none}
 summary::after{content:"展開 ▾";margin-left:auto}
 details[open] summary::after{content:"收起 ▴"}
+.save-btn{padding:4px 10px;font-size:12px}
+.save-row{margin-top:8px}
 .transcript{white-space:pre-wrap;font-size:14px;color:var(--fg);margin-top:10px;max-height:360px;overflow:auto;line-height:1.7}
 /* 每一區用了哪個 ASR／VAD／LLM（後端依實際執行的路徑回報，2026-11-11） */
 .asr-info{font-size:12.5px;color:var(--muted);line-height:1.6;margin-top:8px;padding:6px 10px;background:var(--set-bg);border:1px solid var(--line);border-radius:8px}
@@ -530,6 +532,7 @@ window.__lnErrors = []; window.__lnToasts = [];
             <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;color:var(--op);font-weight:600;">
               <span>✂️ 局部轉錄結果 (<span id="regionSpan"></span>):</span>
               <span class="spacer"></span>
+              <button type="button" class="btn ghost save-btn" data-save="regionTranscriptText">💾 另存新檔</button>
               <button class="btn ghost" style="padding:2px 6px;font-size:11px;" onclick="closeRegionTranscript()">關閉</button>
             </div>
             <div id="regionTranscriptText" style="color:var(--fg);line-height:1.6;white-space:pre-wrap;"></div>
@@ -543,15 +546,18 @@ window.__lnErrors = []; window.__lnToasts = [];
             <span class="spacer"></span>
             <button class="btn" id="regenBtn" disabled>重新整理</button>
             <button class="btn primary" id="copyBtn" disabled>複製紀要</button>
+            <button type="button" class="btn ghost save-btn" data-save="minutes">💾 另存新檔</button>
           </div>
           <div class="minutes" id="minutes"><div class="empty">還沒有紀要。錄一段會議，約一分鐘後這裡會出現摘要、待辦和決議。</div></div>
           <details id="transcriptBox" hidden>
             <summary>完整逐字稿（ASR 原文，錄音後不再修改）</summary>
             <div class="asr-info" id="transcriptInfo"></div>
+            <div class="row save-row"><span class="spacer"></span><button type="button" class="btn ghost save-btn" data-save="transcript">💾 另存新檔</button></div>
             <div class="transcript" id="transcript"></div>
           </details>
           <details id="liveTrBox" hidden>
             <summary>即時翻譯（錄音中逐段翻，Hailo）</summary>
+            <div class="row save-row"><span class="spacer"></span><button type="button" class="btn ghost save-btn" data-save="liveTr">💾 另存新檔</button></div>
             <div class="transcript" id="liveTr"></div>
           </details>
 
@@ -569,6 +575,7 @@ window.__lnErrors = []; window.__lnToasts = [];
                   <b class="pl-title">① 修同音字與漏字</b>
                   <span class="spacer"></span>
                   <button class="btn" id="polishFixBtn" disabled>修同音字與漏字</button>
+                  <button type="button" class="btn ghost save-btn" data-save="polishFixText">💾 另存新檔</button>
                 </div>
                 <div class="row pl-src" id="polishEngineRow">
                   <b>引擎</b>
@@ -585,6 +592,7 @@ window.__lnErrors = []; window.__lnToasts = [];
                   <b class="pl-title">② 整段重新潤稿</b>
                   <span class="spacer"></span>
                   <button class="btn" id="polishRewriteBtn" disabled>整段重新潤稿</button>
+                  <button type="button" class="btn ghost save-btn" data-save="polishRewriteText">💾 另存新檔</button>
                 </div>
                 <div class="pl-legend"><mark class="pl-rw">改寫／新增</mark><del class="pl-del">刪掉的字</del><span>滑過標色處看原文</span></div>
                 <div class="asr-info" id="polishRewriteInfo"></div>
@@ -599,6 +607,8 @@ window.__lnErrors = []; window.__lnToasts = [];
             <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">
               <div class="row">
                 <button class="btn" id="refineBtn" disabled>重新辨識並分說話人</button>
+                <span class="spacer"></span>
+                <button type="button" class="btn ghost save-btn" data-save="refineText">💾 另存新檔</button>
               </div>
               <div class="asr-info" id="refineInfo"></div>
               <div id="refineStatus" style="font-size:13px;color:var(--muted)"></div>
@@ -619,6 +629,7 @@ window.__lnErrors = []; window.__lnToasts = [];
               </div>
               <label style="font-size:13px;color:var(--muted)"><input type="checkbox" id="trFullChk" checked>
                 連同完整逐字稿一起翻（有高精度逐字稿就用它，保留說話人；長會議要等比較久，翻好的會先顯示）</label>
+              <div class="row"><span class="spacer"></span><button type="button" class="btn ghost save-btn" data-save="enBox">💾 紀要翻譯另存</button><button type="button" class="btn ghost save-btn" data-save="trFullBox">💾 逐字稿翻譯另存</button></div>
               <div class="en" id="enBox">—</div>
               <div id="trFullStatus" style="font-size:13px;color:var(--muted)" hidden></div>
               <div class="en" id="trFullBox" style="max-height:420px;overflow-y:auto" hidden></div>
@@ -2312,6 +2323,7 @@ async function transcribeSelectedRegion() {
     if (box && span && text) {
       span.textContent = `${fmt(currentRegion.start)} ~ ${fmt(currentRegion.end)}`;
       text.textContent = res.transcript || '（所選範圍內未檢測到清晰人聲語音）';
+      box.hidden = false;   // clearPreviousOutputs() 會設 hidden，只改 display 開新錄音後就再也看不到 (2026-12-01)
       box.style.display = 'block';
     }
     toast('局部轉錄完成！');
@@ -2884,6 +2896,58 @@ el.copyBtn.addEventListener('click', async () => {
   }
 });
 
+/* ---------- 各輸出區「另存新檔」 (2026-12-01) ----------
+ * showSaveFilePicker (真正的另存對話框) 只有 https／localhost 能用；盒子是 http，走瀏覽器下載
+ * (瀏覽器開「下載前詢問儲存位置」就會跳出選資料夾)。檔頭加 BOM，Windows 記事本中文才不會亂碼。 */
+const SAVE_ZONES = {
+  minutes: {name: '會議紀要', ext: 'md'}, transcript: {name: '完整逐字稿'}, liveTr: {name: '即時翻譯'},
+  polishFixText: {name: '潤稿_修同音字'}, polishRewriteText: {name: '潤稿_重新潤稿'}, refineText: {name: '高精度逐字稿'},
+  enBox: {name: '紀要翻譯'}, trFullBox: {name: '逐字稿翻譯'}, regionTranscriptText: {name: '局部轉錄'}
+};
+function zoneText(key) {
+  if (key === 'minutes') return el.copyBtn.disabled ? '' : (result?.markdown || '');
+  const node = $(key);
+  if (!node || node.hidden || (key === 'enBox' && !node.dataset.ready)) return '';
+  const copy = node.cloneNode(true);   // 收合中的區塊 innerText 拿不到換行，自己把 <br> 換回換行
+  copy.querySelectorAll('del.pl-del').forEach(n => n.remove());   // 潤稿標示的刪掉的字不進檔案
+  copy.querySelectorAll('br').forEach(n => n.replaceWith('\n'));
+  return copy.textContent.trim();
+}
+function saveFileName(zone, now) {
+  const p = n => String(n).padStart(2, '0');
+  return `LocalNote_${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}_${p(now.getHours())}${p(now.getMinutes())}_${zone.name}.${zone.ext || 'txt'}`;
+}
+async function saveZone(key) {
+  const zone = SAVE_ZONES[key];
+  const text = zone ? zoneText(key) : '';
+  if (!text) { toast('這一區還沒有內容可以存'); return; }
+  const name = saveFileName(zone, new Date());
+  const blob = new Blob(['\ufeff' + text + '\n'], {type: (zone.ext === 'md' ? 'text/markdown' : 'text/plain') + ';charset=utf-8'});
+  if (window.showSaveFilePicker) {
+    try {
+      const handle = await window.showSaveFilePicker({suggestedName: name});
+      const writer = await handle.createWritable();
+      await writer.write(blob);
+      await writer.close();
+      toast('已存檔：' + handle.name);
+      return;
+    } catch (err) {
+      if (err.name === 'AbortError') return;   // 使用者按取消
+      console.warn('showSaveFilePicker failed, fall back to download', err);
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);   // 太早撤銷時手機瀏覽器會下載失敗
+  toast('已下載：' + name);
+}
+document.querySelectorAll('.save-btn').forEach(b => b.addEventListener('click', () => saveZone(b.dataset.save)));
+
 /* ---------- 加分項 ---------- */
 // 紀要跟著逐字稿的語言 (result.lang：zh／en)；翻譯的對象一律是紀要本身，已是目標語言時直接顯示、不呼叫 LLM。
 function minutesLabels(lang) {
@@ -2932,6 +2996,7 @@ async function translateMinutesTo(target, btn) {
   btn.disabled = true;
   let secs = 0;
   const label = target === 'en' ? 'Translating to English' : '翻譯成中文中';
+  delete el.enBox.dataset.ready;
   el.enBox.textContent = `${label}（樹莓派上約需 20~120 秒，已耗時 0s）…`;
   const timer = setInterval(() => {
     secs++;
@@ -2940,6 +3005,7 @@ async function translateMinutesTo(target, btn) {
   try {
     const r = await api(API.translate, { text, to: target }, 300000);   // 逐行翻、數字不符會重翻：紀要約 20–120 秒
     el.enBox.textContent = r.text || '（無翻譯結果）';
+    if (r.text) el.enBox.dataset.ready = '1';
     el.ttsBtn.disabled = false;
   } catch (e) {
     el.enBox.textContent = '翻譯失敗：' + e.message;
