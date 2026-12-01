@@ -1442,3 +1442,9 @@ def test_compact_notes_merges_attribute_only_lines():
         "- 良率95%，負責人黃專員，週三前回報\n- 倉儲管理系統上線"
     assert compact_notes("- 出差：黃專員下月赴首爾\n- 負責人：黃專員\n- 客訴：藍牙耳機客訴18件") == \
         "- 出差：黃專員下月赴首爾，負責人黃專員\n- 客訴：藍牙耳機客訴18件"
+
+
+def test_compact_notes_b30_label_typo_and_short_prev():
+    # 12-02 選項 B 30 分：「譭題名稱：」(錯字) 也是照抄的標籤；模型寫的「萬：8」太短本來就不收，屬性行不併進去讓它留下來
+    assert compact_notes("- 譭題名稱：行銷活動\n- 行銷：展出6款產品，攤位費45萬元") == "- 行銷：展出6款產品，攤位費45萬元"
+    assert "萬：8" not in compact_notes("- 萬：8\n- 時間：3月19日\n- 負責人：報告\n- 預算：研發部350萬元")

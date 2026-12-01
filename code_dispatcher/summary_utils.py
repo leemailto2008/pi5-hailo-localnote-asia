@@ -1225,7 +1225,8 @@ _EMPTY_NOTE_RE = re.compile(r"[：:]\s*(?:-|—|N/?A|None|(?:無相關|沒有相
 _FILLER_RE = re.compile(r"[啊呃嗯哎欸喔哦]")
 # 12-01 Qwen3-4B 30 分長會議：提示詞「每行以『- 議題名稱：』開頭」被照字面寫成「- 議題名稱：客訴處理」×4 (只有議題、沒有內容)。
 # 拿掉字面的「議題名稱：」後只剩議題名稱 (< 6 字) 就照舊不收。
-_LITERAL_TOPIC_RE = re.compile(r"^議題(?:名稱)?\s*[：:]\s*")
+# 12-02 B 30 分 4B 寫成「- 譭題名稱：行銷活動」(錯一個字)：「?題名稱」都算
+_LITERAL_TOPIC_RE = re.compile(r"^(?:議題|[一-鿿]?題名稱)\s*[：:]\s*")
 # 重點寫「億」、這段逐字稿卻沒有「億」也沒有上億的數字：編出來的金額 (12-01 CPU qwen2.5:3b 30 分「萬市活動：45 萬 - 客戶訂單：200 億 -
 # 教育訓練：20 人 - 公安：」，逐字稿講的是「兩百台」；11-20 另有兩場同一句)。只查「億」：逐字稿的國字數字讀不全
 # (「三千五」→3005、「一千兩百」「九成五」讀不到)，逐一比數值會把模型換寫法的正確重點刪掉。
@@ -1248,18 +1249,22 @@ _ATTR_NOTE_RE = re.compile(r"^(負責人|期限|時間|日期|金額|良率|數�
 
 def _merge_attribute_notes(lines: List[str]) -> List[str]:
     out: List[str] = []
+    attr_last = False     # out[-1] 是屬性行併成的：後面的屬性行一律接上
     for line in lines:
         m = _ATTR_NOTE_RE.match(_BULLET_RE.sub("", line).strip())
         if not m:
             out.append(line)
+            attr_last = False
             continue
         value = m.group(2).strip().rstrip("。.")
         piece = value if m.group(1) in ("期限", "時間", "日期") else m.group(1) + value
         prev = _BULLET_RE.sub("", out[-1]).strip() if out else ""
-        if prev and not prev.startswith(("#", "|")):
+        # 模型寫的前一條太短會被 compact_notes 丟掉 (< 6 字，12-02 B 30 分「萬：8」併進後變「萬：8，3月19日，負責人報告」留下來)：不併進去
+        if (attr_last or len(prev) >= 6) and prev and not prev.startswith(("#", "|")):
             out[-1] = out[-1].rstrip().rstrip("。.") + "，" + piece
         else:
             out.append("- " + piece)
+            attr_last = True
     return out
 
 
