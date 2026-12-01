@@ -39,15 +39,17 @@ curl -s -m 10 -H "Content-Type: application/json" -X POST -d '{"target": "auto"}
 curl -s -m 10 -H "Content-Type: application/json" -X POST -d '{"language": "auto"}' $API/api/config/asr_language > /dev/null
 [ -n "${ASR:-}" ] && curl -s -m 10 -H "Content-Type: application/json" -X POST -d "{\"engine\": \"$ASR\"}" $API/api/config/live_asr > /dev/null
 log "B 設定：$(sudo cat /proc/$(systemctl show -p MainPID --value pi5-dispatcher-api)/environ | tr '\0' '\n' | grep PI5_HAILO_MODEL | tr '\n' ' ') translate=$(curl -s -m 5 $API/api/config/live_translate | head -c 30) asr=$(curl -s -m 5 $API/api/config/live_asr | head -c 40)"
-for M in ${MINS:-10 30}; do   # MINS="60"：只跑 60 分
+# MINS="60"：只跑 60 分；EN="en_long"：英文測試會議 (給了 EN 就不跑分鐘數)
+for M in ${EN:-${MINS:-10 30}}; do
+  case $M in en_*) ARGS="--en $M"; F=e2e_$M.json;; *) ARGS="--minutes $M"; F=e2e_${M}min.json;; esac
   idle || { log "FAIL busy"; exit 1; }
   R=$O/b_${M}${ASR:+_$ASR}; mkdir -p $R; T0=$(date +%T)
-  (cd $L/$NEW/tools/e2e && python3 run_suite.py --minutes $M --no-fail --out $R > $R.log 2>&1)
-  J=$(python3 -c "import json;print(json.load(open('$R/e2e_${M}min.json')).get('job') or '')")
+  (cd $L/$NEW/tools/e2e && python3 run_suite.py $ARGS --no-fail --out $R > $R.log 2>&1)
+  J=$(python3 -c "import json;print(json.load(open('$R/$F')).get('job') or '')")
   cp /dev/shm/localnote_state/$J.live_tr.json $R/ 2>/dev/null
   python3 - <<PY
 import json
-e=json.load(open('$R/e2e_${M}min.json')); m=e.get('metrics',{}); s=e.get('summary_eval',{})
+e=json.load(open('$R/$F')); m=e.get('metrics',{}); s=e.get('summary_eval',{})
 try: t=json.load(open('$R/$J.live_tr.json'))
 except OSError: t={}
 print('B$M', 'summary_s', e.get('summary_latency_s'), 'recap', s.get('recap_recall'), 'topics', s.get('topic_coverage'),
