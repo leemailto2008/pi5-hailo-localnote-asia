@@ -220,6 +220,9 @@ def to_internal_sections(md: str) -> str:
     md = _EN_HEADING_RE.sub(head, md)
     md = _EN_TODO_HEADER_RE.sub("| 事項 | 負責人 | 時間 |", md)
     md = re.sub(r"^\|\s*(?:none|n/a)\s*\|", "| 無 |", md, flags=re.I | re.M)
+    # 「- - None」「- - 某事」：雙重項目符號收成一個 (12-01 Qwen3-4B 紀要 12 份有 3 份，1.7B 0 份)；
+    # 不收的話「None」佔位認不得，畫面上留一行「- - None」。「- - -」(分隔線) 不動。
+    md = re.sub(r"^([ \t]*)[-*•][ \t]+(?:[-*•][ \t]+)+(?=[^-*•\s])", r"\1- ", md, flags=re.M)
     return re.sub(r"^(\s*[-*•]\s*)(?:none|n/a)\.?\s*$", r"\1無", md, flags=re.I | re.M)
 
 

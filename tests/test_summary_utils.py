@@ -619,6 +619,15 @@ def test_placeholder_bullet_dropped_when_the_section_has_items():
     assert "## 決議\n- 無" in clean_summary_markdown("## 摘要\n- 預算 80 萬\n\n## 決議\n- 無")      # 只有「無」時保留
 
 
+def test_double_bullet_collapsed_before_placeholder_check():
+    # 12-01 Qwen3-4B：「## Decisions\n- - None\n- Firmware fix…」畫面留下「- - None」
+    md = summary_utils.to_internal_sections("## Summary\n- Budget 800k\n\n## Decisions\n- - None\n- Firmware fix on March 15")
+    out = clean_summary_markdown(md)
+    assert "- - " not in out and "None" not in out and "- 無" not in out and "- Firmware fix on March 15" in out
+    assert summary_utils.to_internal_sections("- - 預算 80 萬\n  * - 子項") == "- 預算 80 萬\n  - 子項"
+    assert summary_utils.to_internal_sections("- - -\n|---|---|") == "- - -\n|---|---|"   # 分隔線、表格線不動
+
+
 def test_years_the_meeting_never_said_are_dropped():
     tr = "There is a course on September 2. Lotus Tech wants 200 units by February 28. The 2026 budget is 800k. 明年9月2日開課"
     md = ("- Training on September 2, 2023, 30 seats\n- Order by Feb 28th, 2024\n- Budget for 2026: 800k\n"
