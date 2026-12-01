@@ -260,13 +260,15 @@ def test_compact_notes_drops_literal_topic_label():
     assert compact_notes(notes) == "- 客訴處理，藍牙耳機客訴18件"
 
 
-def test_compact_notes_drops_numbers_not_in_source():
-    # 12-01 CPU qwen2.5:3b 30 分：「客戶訂單：200 億」逐字稿沒有 → 整條不收；國字數字、日期、小數量照舊
-    src = "行銷活動攤位費四十五萬元，教育訓練名額二十人，研發部預算三百五十萬元，九月二日開課"
-    notes = "- 萬市活動：45 萬 - 客戶訂單：200 億 - 教育訓練：20 人\n- 預算：研發部350萬元\n- 教育訓練：9月2日開課，名額20人"
-    assert compact_notes(notes, source=src) == "- 預算：研發部350萬元\n- 教育訓練：9月2日開課，名額20人"
+def test_compact_notes_drops_yi_not_in_source():
+    # 12-01 CPU qwen2.5:3b 30 分：「客戶訂單：200 億」逐字稿沒有「億」→ 整條不收；國字數字換寫法的重點照舊
+    src = "行銷活動攤位費四十五萬元，客戶要兩百台，研發部預算三千五百萬，一千兩百台九成五良率"
+    notes = "- 萬市活動：45 萬 - 客戶訂單：200 億 - 教育訓練：20 人\n- 預算：研發部3500萬\n- 生產：1200台，良率95%"
+    assert compact_notes(notes, source=src) == "- 預算：研發部3500萬\n- 生產：1200台，良率95%"
     assert compact_notes(notes).startswith("- 萬市活動")                       # 沒給逐字稿：不檢查
     assert compact_notes("- 客戶訂單：200 億", source=src, keep_transcript=True) == "- 客戶訂單：200 億"   # 原文備援不檢查
+    for said in ("營收一點五億", "營收 150000000 元", "營收1.5亿"):           # 逐字稿有講到上億：保留
+        assert compact_notes("- 營收：1.5億元", source=said) == "- 營收：1.5億元"
 
 
 def test_assemble_prefers_topic_diversity():
