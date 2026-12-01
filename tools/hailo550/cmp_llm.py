@@ -26,7 +26,7 @@ import scoring                      # noqa: E402
 import summary_utils as su          # noqa: E402
 import transcript_translate as tt   # noqa: E402
 
-MODELS = {"1.7b": "qwen3:1.7b", "4b": "qwen3:4b"}
+MODELS = {"1.7b": "qwen3:1.7b", "4b": "qwen3:4b", "1.7b530": "qwen3:1.7b-530"}   # 1.7b530：5.3.0 的 HEF 在 5.5.0 上跑
 S2T = opencc.OpenCC("s2t.json")
 CALLS = []          # 這次紀要的每次模型呼叫：{"text", "t0", "t_first", "t_end", "chunks"}
 API = "http://127.0.0.1:8000/api/status"

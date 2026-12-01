@@ -67,9 +67,11 @@ EOF
   ;;
 model)   # 已在 5.5.0：只換 LLM (與重置門檻)，改網頁服務的 drop-in 後重啟服務，不重開機
   [ -f $API_DROP ] || { echo "SWITCH ABORT: 不在 5.5.0 (沒有 $API_DROP)"; exit 1; }
-  sudo sed -i -e '/^Environment=PI5_HAILO_MODEL=/d' -e '/^Environment=PI5_NPU_SHARED_RESET_MB=/d' $API_DROP
+  sudo sed -i -e '/^Environment=PI5_HAILO_MODEL=/d' -e '/^Environment=PI5_NPU_SHARED_RESET_MB=/d' -e '/^Environment=PI5_WHISPER_TIMEOUT_MIN_S=/d' $API_DROP
   echo "Environment=PI5_HAILO_MODEL=$MODEL" | sudo tee -a $API_DROP >/dev/null
   [ -n "$RESET_MB" ] && echo "Environment=PI5_NPU_SHARED_RESET_MB=$RESET_MB" | sudo tee -a $API_DROP >/dev/null
+  # 4B 一次請求占 NPU 好幾分鐘，Whisper 30 s 就逾時丟段落 (12-01)：4B 時等 90 s
+  case "$MODEL" in *4b*) echo "Environment=PI5_WHISPER_TIMEOUT_MIN_S=90" | sudo tee -a $API_DROP >/dev/null;; esac
   sudo systemctl daemon-reload
   sudo systemctl restart pi5-dispatcher-api
   cat $API_DROP

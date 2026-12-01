@@ -119,6 +119,15 @@ def test_dynamic_timeout(genai):
     assert e._s2t.calls[1]["timeout_ms"] == 30000
 
 
+def test_timeout_floor_configurable(genai, monkeypatch):
+    # 12-01 Qwen3-4B 占 NPU 時 Whisper 30 s 就逾時丟段落：PI5_WHISPER_TIMEOUT_MIN_S 拉長下限，長音訊仍照 1.5 倍＋10 s
+    monkeypatch.setattr(eng, "WHISPER_TIMEOUT_MIN_S", 90.0)
+    e = _engine("好")
+    e.transcribe(_speech(2.0), language="zh")
+    e.transcribe(_speech(60.0), language="zh")
+    assert [c["timeout_ms"] for c in e._s2t.calls] == [90000, 100000]
+
+
 # ---------------------------------------------------------------- 音訊載入（bug 3）
 
 def _wav(path, rate, data, width=2, channels=1):

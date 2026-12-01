@@ -25,6 +25,9 @@ logger = logging.getLogger("hailo_whisper.engine")
 #   - auto：中文會議與強制 zh 結果相同；英文句不再被翻成中文 (CER 0.54 → 0)；底噪片段的幻覺 8/10 → 1–2/10。
 WHISPER_LANGUAGE = os.environ.get("PI5_WHISPER_LANGUAGE", "auto").strip().lower() or "auto"
 WHISPER_REPETITION_PENALTY = float(os.environ.get("PI5_WHISPER_REPETITION_PENALTY", "1.1"))
+# 一段辨識最少等幾秒。LLM 換成 Qwen3-4B 時，4B 一次請求就占 NPU 好幾分鐘，Whisper 等超過 30 s 就 HAILO_TIMEOUT：
+# 這段文字丟掉、Whisper 子行程重開還漏約 0.4 GB 裝置記憶體 (12-01 .228 10 分 3 次)。4B 時由 switch.sh 設 90。
+WHISPER_TIMEOUT_MIN_S = float(os.environ.get("PI5_WHISPER_TIMEOUT_MIN_S", "30"))
 # 近乎靜音 (RMS < -55 dBFS) 不送 NPU：
 #   - 合成測試：數位靜音被解碼成「有 有，有」。
 #   - 228 真人藍牙錄音 (10-29)：說話段 RMS 約 -36～-34 dBFS；錄音尾端無人說話段 -75～-60 dBFS，
@@ -1037,9 +1040,9 @@ class HailoWhisperEngine(WhisperEngineInterface):
             lang_code = None if lang == "auto" else lang
             rp = WHISPER_REPETITION_PENALTY if repetition_penalty is None else float(repetition_penalty)
 
-            # Calculate dynamic timeout: minimum 30s, or 1.5x audio duration + 10s
+            # Calculate dynamic timeout: minimum WHISPER_TIMEOUT_MIN_S (30 s), or 1.5x audio duration + 10s
             audio_dur_sec = len(audio_data) / 16000.0
-            calc_timeout_ms = max(30000, int((audio_dur_sec * 1.5 + 10.0) * 1000))
+            calc_timeout_ms = max(int(WHISPER_TIMEOUT_MIN_S * 1000), int((audio_dur_sec * 1.5 + 10.0) * 1000))
 
             gen_kwargs: Dict[str, Any] = {
                 "audio_data": audio_data,
