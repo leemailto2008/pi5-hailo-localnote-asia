@@ -857,7 +857,8 @@ class HailoWhisperEngine(WhisperEngineInterface):
     for sub-300ms chunk processing.
     """
 
-    CANDIDATE_HEF_PATHS = [
+    # PI5_WHISPER_HEF 排第一：HailoRT 5.5.0 用 5.5.0 編譯的 HEF (2026-12-01，tools/hailo550/switch.sh 的 drop-in 設定)
+    CANDIDATE_HEF_PATHS = [p for p in (os.environ.get("PI5_WHISPER_HEF", "").strip(),) if p] + [
         "/home/pi/models/hailo10h/Whisper-Small.hef",
         "/home/pi/models/hailo10h/Whisper-Base.hef",
         "/usr/local/hailo/resources/models/Whisper-Base.hef",

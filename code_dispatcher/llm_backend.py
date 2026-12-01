@@ -37,7 +37,8 @@ from npu_share import SHARED_KEEP_ALIVE, shared_group
 logger = logging.getLogger("Pi5LLM")
 
 HAILO_URL = "http://127.0.0.1:11435"
-HAILO_MODEL = "qwen3:1.7b"
+# PI5_HAILO_MODEL：換 Hailo 上的模型 (2026-12-01 HailoRT 5.5.0 起可用 qwen3:4b；由 tools/hailo550/switch.sh 的 drop-in 設定)
+HAILO_MODEL = os.environ.get("PI5_HAILO_MODEL", "").strip() or "qwen3:1.7b"
 CPU_URL = "http://127.0.0.1:11434"
 CPU_MODEL = "qwen2.5:3b-opt"
 CPU_FALLBACK_MODEL = "qwen2.5:3b"

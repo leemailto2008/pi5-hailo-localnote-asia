@@ -1,0 +1,30 @@
+#!/bin/bash
+# 切換並重開機後檢查：驅動、韌體、HailoRT、hailo-ollama、網頁服務、Whisper HEF、LLM 都是預期版本且能回應。只讀，不改設定。
+# usage: bash verify.sh 550|530
+set -u
+TARGET=${1:?550|530}
+case "$TARGET" in
+550) WANT=5.5.0; CLI=/opt/hailo-550/bin/hailortcli; PYP=/opt/hailo-550/python;;
+530) WANT=5.3.0; CLI=/usr/bin/hailortcli; PYP=;;
+*) echo "usage: verify.sh 550|530"; exit 2;;
+esac
+bad=0
+chk() { if [ "$2" = "$3" ]; then echo "OK   $1: $2"; else echo "FAIL $1: got '$2' want '$3'"; bad=1; fi; }
+
+chk "driver" "$(cat /sys/module/hailo1x_pci/version 2>/dev/null || sudo dkms status hailo1x_pci -k "$(uname -r)" | awk -F'[/,]' '/installed/ {print $2}')" "$WANT"
+dmesg_ver=$(sudo dmesg | grep -o "driver version [0-9.]*" | tail -1 | awk '{print $3}')
+chk "driver(dmesg)" "$dmesg_ver" "$WANT"
+fw=$($CLI fw-control identify 2>/dev/null | awk -F': ' '/Firmware Version/ {print $2}' | awk '{print $1}')
+chk "firmware" "$fw" "$WANT"
+py=$(cd /tmp && PYTHONPATH=$PYP python3 -c 'import hailo_platform; print(hailo_platform.__version__)' 2>/dev/null)
+chk "pyhailort" "$py" "$WANT"
+oll=$(tr '\0' '\n' < /proc/$(pgrep -x hailo-ollama | head -1)/cmdline 2>/dev/null | head -1)
+echo "INFO hailo-ollama: $oll ($(curl -s -m 5 http://127.0.0.1:11435/api/version))"
+echo "INFO models: $(curl -s -m 10 http://127.0.0.1:11435/api/tags | python3 -c 'import json,sys; print([m["name"] for m in json.load(sys.stdin)["models"]])' 2>/dev/null)"
+api_env=$(tr '\0' '\n' < /proc/$(systemctl show -p MainPID --value pi5-dispatcher-api)/environ 2>/dev/null | grep -E "^(PYTHONPATH|PI5_WHISPER_HEF|PI5_HAILO_MODEL)=" | tr '\n' ' ')
+echo "INFO api env: ${api_env:-（無 drop-in）}"
+h=$(curl -s -m 10 http://127.0.0.1:8000/health)
+chk "api health" "$(echo "$h" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status"))' 2>/dev/null)" "healthy"
+echo "INFO llm_backend: $(echo "$h" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("llm_backend"))' 2>/dev/null)"
+if [ $bad = 0 ]; then echo "VERIFY $TARGET PASS"; else echo "VERIFY $TARGET FAIL"; fi
+exit $bad

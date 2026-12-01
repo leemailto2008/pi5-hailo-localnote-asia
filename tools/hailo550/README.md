@@ -1,0 +1,38 @@
+# HailoRT 5.5.0 升級與 Qwen3-4B 評估（.228，2026-12-01 起）
+
+Andrew 12-01：「全力做 Qwen3-4B」「早晚都是要上到最新的」。Qwen3-4B 的 Hailo HEF 要 HailoRT／驅動／韌體／hailo-ollama 都是 5.5.0。
+
+## 現況（.228 實查）
+- 5.3.0：`hailort`、`hailort-pcie-driver`（DKMS `hailo1x_pci/5.3.0`，套件內附 6.15+ 核心修補）、`hailo-gen-ai-model-zoo`（hailo-ollama 0.5.1）、
+  pip `hailort 5.3.0`（/usr/local/lib/python3.13/dist-packages）。原安裝檔在 `/home/pi/hailo530_pkgs/`。
+- Raspberry Pi apt 最新只到 5.1.1；5.5.0 套件只在 Developer Zone（要登入）→ 從 GitHub 原始碼編譯。
+
+## 做法：5.5.0 裝在旁邊，切換靠設定，不覆蓋 5.3.0
+| 元件 | 5.5.0 放哪 | 退回 5.3.0 |
+|---|---|---|
+| libhailort、hailortcli、hailo-ollama | `/opt/hailo-550`（RPATH 指自己的 lib；SONAME 帶版號，不會撞 /usr/lib 的 5.3.0） | 拿掉 drop-in |
+| Python `hailo_platform` | `/opt/hailo-550/python`，網頁服務 drop-in 設 PYTHONPATH | 拿掉 drop-in |
+| 韌體 | `/lib/firmware/updates/hailo/hailo10h`（核心先找 updates；5.5.0 檔名涵蓋 5.3.0 全部檔名，不會混用） | 刪這個資料夾 |
+| 驅動 | DKMS `hailo1x_pci/5.5.0`（`AUTOINSTALL=no`） | `dkms install 5.3.0` |
+| Whisper HEF | `/home/pi/models/hailo10h-550/Whisper-Small.hef`（`PI5_WHISPER_HEF`） | 拿掉 drop-in |
+| LLM | hailo-ollama 5.5.0 自己 pull（`qwen3:1.7b`、`qwen3:4b`）；網頁服務用 `PI5_HAILO_MODEL` 選 | 拿掉 drop-in |
+
+切換：`bash switch.sh 550 [qwen3:1.7b]` → `sudo reboot` → `bash verify.sh 550`。退回：`bash switch.sh 530` → reboot → `verify.sh 530`。
+
+## 檔案
+- `build_on_pi.sh`：編譯與準備（apt 只加 libssl-dev、dkms、ninja-build）。不切換。
+- `switch.sh`、`verify.sh`：見上。
+- `cmp_llm.py`、`run_cmp.sh`：Hailo 上 1.7B 對 4B，紀要與翻譯，同 PC 初篩的輸入（`.cc_scratch/hailo550/cmpdata/`）。
+  跑的時候停網頁服務（只量 LLM），每個模型前重啟 hailo-ollama。
+
+## 下載來源（都已在 PC 核對 sha256）
+- HEF：`https://dev-public.hailo.ai/v5.5.0/blob/<名稱>.hef`＋`.sha256`（Qwen3-4B 5,656,354,387 B、Qwen3-1.7B 2,955,754,430 B、
+  Whisper-Small 408,181,074 B、Gemma4-E2B 3,340,631,699 B）。
+- 韌體：`https://hailo-hailort.s3.eu-west-2.amazonaws.com/Hailo10H/5.5.0/FW/hailo10h_fw.tar.gz`（37,899,283 B）。
+- 原始碼：github.com/hailo-ai/{hailort, hailort-drivers, hailo_model_zoo_genai} tag v5.5.0。
+
+## 驗收順序
+1. 5.3.0 基準：`run_cmp.sh` 只跑 1.7B（同硬體同測資，和 5.5.0 的 1.7B 比）。
+2. 切 5.5.0、1.7B：verify、數位 10 分 SenseVoice／Whisper 分階段 CER、紀要時間、即時翻譯延遲 —— 不能比 5.3.0 差。
+3. 4B：載入時間、首字延遲、tok/s、與 Whisper 共用 NPU、`run_cmp.sh` 品質、10 分 e2e 紀要時間與即時翻譯延遲。
+4. 決定用法（例如 4B 做紀要、1.7B 做即時翻譯），寫進程式前先問 Andrew。
