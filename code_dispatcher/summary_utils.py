@@ -1240,6 +1240,29 @@ def _ungrounded(t: str, source: Optional[str]) -> bool:
     return not any(isinstance(v, (int, float)) and v >= 1e8 for v in tt.number_values(tt.prepare_source(source, "en")))
 
 
+# 12-02 Qwen3-4B 30 分：提示詞「寫出負責人與期限」被寫成獨立的屬性行「- 良率：95%／- 負責人：黃專員／- 期限：週三前回報」，
+# 沒有議題名稱；組紀要時每段先挑第一條，摘要就出現「- 良率：95%」。屬性行併進同段前一條；前面沒有條目就連續幾行併成一條。
+# (已存 74 份長會議逐段重點：1.7B 只有 4 份共 5 行，4B 這一場 7 行)
+_ATTR_NOTE_RE = re.compile(r"^(負責人|期限|時間|日期|金額|良率|數量|人數)\s*[：:]\s*(\S.*)$")
+
+
+def _merge_attribute_notes(lines: List[str]) -> List[str]:
+    out: List[str] = []
+    for line in lines:
+        m = _ATTR_NOTE_RE.match(_BULLET_RE.sub("", line).strip())
+        if not m:
+            out.append(line)
+            continue
+        value = m.group(2).strip().rstrip("。.")
+        piece = value if m.group(1) in ("期限", "時間", "日期") else m.group(1) + value
+        prev = _BULLET_RE.sub("", out[-1]).strip() if out else ""
+        if prev and not prev.startswith(("#", "|")):
+            out[-1] = out[-1].rstrip().rstrip("。.") + "，" + piece
+        else:
+            out.append("- " + piece)
+    return out
+
+
 _ECHO_SPLIT_RE = re.compile(r"\s*[:：]\s*")
 
 
@@ -1285,7 +1308,7 @@ def compact_notes(text: str, max_lines: int = 4, max_len: int = 40, keep_transcr
     這讓 reduce 的輸入與 (照抄時的) 輸出長度都有上限，紀要不會在待辦表中途被截斷。
     source：這段逐字稿；給了就拿掉逐字稿沒講到的「億」(_ungrounded)。"""
     out, seen = [], set()
-    for line in (text or "").splitlines():
+    for line in _merge_attribute_notes((text or "").splitlines()):
         t = _LITERAL_TOPIC_RE.sub("", _BULLET_RE.sub("", line).strip().replace("\ufffd", ""))
         if t.startswith("#") or t.startswith("|") or len(t) < 6 or _META_RE.match(t) or _EN_META_RE.match(t) or _EMPTY_NOTE_RE.search(t):
             continue

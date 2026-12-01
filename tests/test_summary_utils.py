@@ -1434,3 +1434,11 @@ def test_ground_todo_table_names_generic_party_from_transcript():
     assert rows == ["| Reply to Lotus Tech | John | Wednesday |",
                     "| Send quote to the customer | Mary | Friday |",   # 逐字稿也只說 the customer
                     "| Call the supplier | Kevin | Monday |"]            # 名字不是接在 to／with／from／for 後面：不猜
+
+
+def test_compact_notes_merges_attribute_only_lines():
+    # 12-02 Qwen3-4B 30 分：「寫出負責人與期限」寫成獨立的屬性行，沒有議題名稱 → 併進前一條；前面沒有條目就併成一條
+    assert compact_notes("- 良率：95%\n- 負責人：黃專員\n- 期限：週三前回報\n- 倉儲管理系統上線") == \
+        "- 良率95%，負責人黃專員，週三前回報\n- 倉儲管理系統上線"
+    assert compact_notes("- 出差：黃專員下月赴首爾\n- 負責人：黃專員\n- 客訴：藍牙耳機客訴18件") == \
+        "- 出差：黃專員下月赴首爾，負責人黃專員\n- 客訴：藍牙耳機客訴18件"
