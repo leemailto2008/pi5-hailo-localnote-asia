@@ -164,14 +164,13 @@ HAILO_SWAP_WAIT_SEC = 180.0
 
 
 def _swap_hailo_model(live: bool) -> None:
-    """背景執行緒：載入新的 Hailo 模型。錄音結束 (換回紀要用的大模型) 一律先重置群組 (重啟 hailo-ollama) 再載入：
-    12-02 .228 兩次 1.7B→4B 直接換都在載入途中 HAILO_COMMUNICATION_CLOSED (寫到第 4–7/12 塊)，之後連 1.7B 也載不起來；
-    重啟 hailo-ollama 後 4B 68 s 載入成功。錄音開始 (換小模型) 直接換 (兩次都成功，不暫停即時稿)，失敗才重置。"""
+    """背景執行緒：載入新的 Hailo 模型，兩個方向都先重置群組 (重啟 hailo-ollama) 再載入。
+    12-02 .228 直接要 hailo-ollama 換模型：錄音結束 1.7B→4B 0/2 成功 (載入途中 HAILO_COMMUNICATION_CLOSED，之後連 1.7B 也載不起來)、
+    錄音開始 4B→1.7B 6/7 (失敗那次同時語言防護的 Whisper 在載入，先浪費約 20 s 再重置 35 s)；重置後再載入 6/6 成功。
+    重置只在重啟 hailo-ollama 那幾秒暫停 STT 子行程，總時間和直接換成功時差不多 (1.7B 約 38 s、4B 約 74 s)。"""
     import llm_backend
     import npu_share
     try:
-        if live and llm_backend.prewarm_hailo(wait_ready_sec=30.0, timeout=240.0):
-            return
         if not npu_share.reset_now(f"換 Hailo 模型 ({llm_backend.hailo_model()})",
                                    lambda: llm_backend.prewarm_hailo(wait_ready_sec=60.0, timeout=240.0)):
             print(f"[MeetingMinutes] 換 Hailo 模型 {llm_backend.hailo_model()}：群組重置沒有完成 (已有重置在跑或重啟失敗)")

@@ -94,8 +94,7 @@ def test_meeting_switch_runs_swap_in_background(monkeypatch):
 
 
 @pytest.mark.parametrize("live, prewarm_ok, expect_reset", [
-    (True, True, False),     # 錄音開始換小模型：直接換成功就不重置 (不暫停即時稿)
-    (True, False, True),     # 直接換失敗才重置
+    (True, True, True),      # 錄音開始換小模型：也一律重置後再載入 (12-02 直接換 6/7，失敗那次多花約 20 s)
     (False, True, True),     # 錄音結束換大模型：一律重置後再載入 (12-02 直接換兩次都 HAILO_COMMUNICATION_CLOSED)
 ])
 def test_swap_hailo_model_resets_group_when_needed(monkeypatch, live, prewarm_ok, expect_reset):
