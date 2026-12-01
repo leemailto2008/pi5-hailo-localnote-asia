@@ -746,6 +746,30 @@ def collapse_repeats(text: Optional[str]) -> Optional[str]:
     return _DOT_RUN_RE.sub("……", text)
 
 
+# 整句來回重複 (12-01 .229 日文講座會後翻譯：「但「脖子」改善了，卻是「頭部」在改善嗎？這應該是大家所思考的問題吧？」×3，
+# Qwen3-4B 與 qwen2.5:3b 都會)：一個單位超過 20 字、只重複 3 次，_REPEAT_LOOP_RE 收不到。
+# 8–120 字連續出現 3 次以上留一次；被 num_predict 截斷、結尾剩半個重複單位 (至少 4 字) 也拿掉。
+_SENTENCE_LOOP_RE = re.compile(r"(.{8,120}?)\1{2,}", re.S)
+
+
+def collapse_sentence_loops(text: Optional[str]) -> Optional[str]:
+    """postfix 最後一步才收 (收得太早會改變姓名轉拼音後的重複收法，P11 測試)。"""
+    if not text:
+        return text
+    out, pos = [], 0
+    for m in _SENTENCE_LOOP_RE.finditer(text):
+        if not _loop_unit(m):
+            continue
+        unit, end = m.group(1), m.end()
+        out.append(text[pos:m.start()] + unit)
+        rest = text[end:]
+        k = 0
+        while k < len(rest) and k < len(unit) and rest[k] == unit[k]:
+            k += 1
+        pos = end + (k if k >= 4 and end + k == len(text) else 0)
+    return "".join(out) + text[pos:] if out else text
+
+
 # 中翻英憑空編出的鐘點與年份 (11-27 已存的 10,512 段採用譯文裡有 56 段多出原文沒有的數字，多數是這兩種)：
 # 「6月15日晚上」→「15th June at 22:00」(20:00／21:00／23:00／12:13 PM)；「3月21日」→「March 21, 2023」。
 # numbers_ok 只查原文的數值有沒有掉，多出來的擋不到。只在原文完全沒有鐘點／年份時改。
@@ -789,7 +813,7 @@ def postfix(src: str, translation: Optional[str], target: str) -> Optional[str]:
     out = fix_place_names(src, fix_weekdays(fix_common_zh_words(out, target), target), target)
     # 姓名轉成拼音後才變成連續重複 (「Team Lead蔡 Team Lead Cai …」)：最後再收一次 (P11)
     # 拿掉編出的年份後才變成連續重複 (「and March 21」×4)：收重複放在最後 (P30 慢速 fuzz)
-    return collapse_repeats(drop_invented_time(src, collapse_repeats(fix_wrong_place(src, out, target)), target))
+    return collapse_sentence_loops(collapse_repeats(drop_invented_time(src, collapse_repeats(fix_wrong_place(src, out, target)), target)))
 
 
 def unit_ok(src: str, translation: Optional[str], target: str) -> bool:
