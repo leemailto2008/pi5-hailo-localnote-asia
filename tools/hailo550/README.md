@@ -36,6 +36,9 @@ Andrew 12-01：「全力做 Qwen3-4B」「早晚都是要上到最新的」。Qw
   (不加入群組)、`PI5_WHISPER_HEF=Whisper-Medium`、拿掉 `PI5_HAILO_MODEL_LIVE`，重啟 hailo-ollama 與網頁服務 (不重開機)。網頁服務自動判成獨占模式：
   錄音中 Medium 獨占 NPU (載入約 20 s)、不即時翻譯、不預先整理；錄完送 LLM 前放開 Whisper、載入 4B (約 70 s，keep_alive 0 用完即卸)。
   網頁設定區「🧠 NPU 模型」顯示 `Whisper-Medium ↔ qwen3:4b（輪流使用 NPU）`，紀要下方顯示紀要模型。退回：`bash switch.sh npu shared`。
+  e3147ff 起 LLM 用完留 30 分 (`PI5_HAILO_KEEP_ALIVE=1800`)，錄音開始才重啟 hailo-ollama 卸掉 (卸的時候擋住 STT)；f46550b 起語系固定＋SenseVoice
+  的會議不卸 (錄完直接寫紀要，省約 70 s)；4ad591d 起輪流模式啟動不預熱 LLM。af3d8e5：Medium 超過 7 s 的切片切兩半辨識
+  (HailoRT Speech2Text 每 10 s 窗只解一輪，長切片結尾掉字；`PI5_WHISPER_SPLIT_SEC` 可改，0 = 不切)。.228、.229 12-02 都在輪流模式。
 - 夜間數位 e2e（不出聲）：`night_run.sh <deploy dir> <分鐘> <結果名>`（語系暫設 auto、跑完還原）；`night_fix.sh`／`night_b.sh`
   ＝部署＋重跑／選項 B 實測（trap 一定回復設定）。都用 `setsid nohup` 啟動、完成訊號 grep 錨定行首。
 - `whisper_ab.py`／`whisper_ab.sh`：Whisper HEF 離線比較（Small vs Medium，en_short／en_long／中文 5 分，WER／cer_num／每片耗時）。
