@@ -325,7 +325,7 @@ window.__lnErrors = []; window.__lnToasts = [];
                 <option value="off">關閉</option>
               </select>
             </div>
-            <div id="liveTrAltNote" style="display:none;margin-top:2px;padding:0 10px;font-size:12px;color:var(--muted)">輪流使用 NPU：錄音中不即時翻譯（Whisper 獨占 NPU），錄完可翻譯紀要</div>
+            <div id="liveTrAltNote" style="display:none;margin-top:2px;padding:0 10px;font-size:12px;color:var(--muted)">輪流使用 NPU：錄音中不即時翻譯、不預先整理紀要（Whisper 獨占 NPU），錄完可翻譯紀要</div>
             <div class="row" style="margin-top:4px;padding:4px 10px;justify-content:flex-start;align-items:center;">
               <label style="font-size:12.5px;color:var(--muted)" title="即時翻譯和錄音中預先整理紀要共用 Hailo。取消勾選：翻譯較快（中文會議中位數約 26 → 12 秒），但錄音後紀要較慢（約 1 → 2.5 分鐘）；講話很快時翻譯仍會落後">
                 <input type="checkbox" id="liveTrPremap" checked> 翻譯時錄音中先整理紀要（錄音後紀要較快）</label>
@@ -1766,6 +1766,7 @@ function renderNpuInfo(npu) {
   applyNpuModeToLiveTr();
 }
 // 輪流模式選單停用：手機看不到 title，另顯示一行說明 (12-03)；切回共用時還原原本的 title。
+// 「翻譯時錄音中先整理紀要」在輪流模式也沒作用 (預先整理只在共用 NPU 時跑，meeting_minutes shared_group)，一起停用。
 function applyNpuModeToLiveTr() {
   const sel = $('liveTrSel');
   if (!sel) return;
@@ -1775,6 +1776,13 @@ function applyNpuModeToLiveTr() {
   sel.title = alt ? '輪流使用 NPU 時錄音中不能即時翻譯（Whisper 獨占 NPU）' : sel.dataset.title;
   const note = $('liveTrAltNote');
   if (note) note.style.display = alt ? '' : 'none';
+  const pm = $('liveTrPremap'), lab = pm && pm.closest('label');
+  if (pm) pm.disabled = alt;
+  if (lab) {
+    if (lab.dataset.title === undefined) lab.dataset.title = lab.title || '';
+    lab.title = alt ? '輪流使用 NPU 時錄音中不翻譯、也不預先整理紀要（Whisper 獨占 NPU），這個選項沒有作用' : lab.dataset.title;
+    lab.style.opacity = alt ? '0.5' : '';
+  }
 }
 
 async function loadLiveAsr() {
