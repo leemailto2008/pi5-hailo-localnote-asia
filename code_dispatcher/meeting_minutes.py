@@ -189,6 +189,18 @@ def _switch_hailo_phase(live: bool) -> Optional[str]:
     return llm_backend.hailo_model()
 
 
+def _release_llm_for_recording(metrics: Dict[str, Any]) -> None:
+    """輪流模式 (switch.sh npu alt)：錄音開始時在背景卸掉常駐的 LLM，讓 Whisper 開得了 NPU (npu_share.release_llm_for_recording)。"""
+    def run() -> None:
+        try:
+            import npu_share
+            if npu_share.release_llm_for_recording():
+                metrics["npu_llm_released"] = True
+        except Exception as e:
+            print(f"[MeetingMinutes] 錄音開始卸 LLM 失敗: {e}")
+    threading.Thread(target=run, daemon=True, name="npu-release-llm").start()
+
+
 def _recording_active() -> bool:
     """任何錄音路徑 (會議錄音、即時口譯串流) 正在錄音。"""
     try:
@@ -1144,6 +1156,7 @@ class MeetingJobManager:
             def _live_npu_shared() -> bool:
                 return live_engine == "whisper" or (lang_guard is not None and lang_guard.foreign_mode())
 
+            _release_llm_for_recording(self.status.metrics)
             if (m := _switch_hailo_phase(True)):
                 self.status.metrics["hailo_model_live"] = m
             self._start_live_translate(job_id, npu_busy=_live_npu_busy, npu_shared=_live_npu_shared)

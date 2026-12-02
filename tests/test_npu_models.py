@@ -36,3 +36,22 @@ def test_shared_mode_with_option_b(monkeypatch):
     assert npu_share.npu_models()["llm_live"] is None
     monkeypatch.delenv("PI5_WHISPER_HEF")
     assert npu_share.npu_models()["whisper"] == "Whisper"
+
+
+def test_release_llm_only_in_alternate_mode_with_resident_llm(monkeypatch):
+    """輪流模式＋LLM 常駐 (keep_alive > 0)：錄音開始重啟 hailo-ollama 卸掉 LLM；共用模式或用完即卸時不動。"""
+    lb = _lb()
+    restarts = []
+    monkeypatch.setattr(npu_share, "_restart_hailo_ollama", lambda: restarts.append(1))
+    monkeypatch.setitem(npu_share._reset_state, "running", False)
+    monkeypatch.setattr(lb, "HAILO_KEEP_ALIVE", 1800)
+    monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: "HAILO_OLLAMA_SHARED")
+    assert npu_share.release_llm_for_recording() is False and restarts == []
+    monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: None)
+    assert npu_share.release_llm_for_recording() is True and restarts == [1]
+    assert npu_share._reset_state["running"] is False
+    monkeypatch.setattr(lb, "HAILO_KEEP_ALIVE", 0)
+    assert npu_share.release_llm_for_recording() is False and restarts == [1]
+    monkeypatch.setattr(lb, "HAILO_KEEP_ALIVE", 1800)
+    monkeypatch.setitem(npu_share._reset_state, "running", True)       # 正在重置：不重複
+    assert npu_share.release_llm_for_recording() is False and restarts == [1]

@@ -94,11 +94,14 @@ npu)   # 已在 5.5.0：NPU 共用 (shared：Whisper-Small＋LLM 同時常駐) �
     HEF=/home/pi/models/hailo10h-550/Whisper-Medium.hef
     [ -f $HEF ] || { echo "SWITCH ABORT: 缺 $HEF"; exit 1; }
     [ -f $SHARED_DROP ] && sudo mv $SHARED_DROP $SHARED_DROP.off
-    sudo sed -i -e '/^Environment=PI5_HAILO_MODEL_LIVE=/d' $API_DROP ;;
+    # LLM 用完留 30 分 (會後翻譯／潤稿連續請求不必每次重載 4B 約 70 s)；錄音開始時 npu_share.release_llm_for_recording 重啟 hailo-ollama 卸掉
+    sudo sed -i -e '/^Environment=PI5_HAILO_MODEL_LIVE=/d' -e '/^Environment=PI5_HAILO_KEEP_ALIVE=/d' $API_DROP
+    echo "Environment=PI5_HAILO_KEEP_ALIVE=1800" | sudo tee -a $API_DROP >/dev/null ;;
   shared)
     HEF=$WHISPER_HEF
     [ -f $SHARED_DROP.off ] && sudo mv $SHARED_DROP.off $SHARED_DROP
-    [ -f $SHARED_DROP ] || { echo "SWITCH ABORT: 沒有 $SHARED_DROP(.off)"; exit 1; } ;;
+    [ -f $SHARED_DROP ] || { echo "SWITCH ABORT: 沒有 $SHARED_DROP(.off)"; exit 1; }
+    sudo sed -i -e '/^Environment=PI5_HAILO_KEEP_ALIVE=/d' $API_DROP ;;
   *) echo "usage: switch.sh npu alt|shared"; exit 2;;
   esac
   sudo sed -i -e '/^Environment=PI5_WHISPER_HEF=/d' $API_DROP

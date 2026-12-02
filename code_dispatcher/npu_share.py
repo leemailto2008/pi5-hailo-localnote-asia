@@ -156,6 +156,30 @@ def reset_now(reason: str, prewarm: Optional[Callable[[], Any]] = None) -> bool:
         _reset_state["running"] = False
 
 
+def release_llm_for_recording() -> bool:
+    """輪流模式 (hailo-ollama 不在群組，switch.sh npu alt)：錄音開始時卸掉可能還常駐的 LLM，Whisper 才開得了 NPU (12-02)。
+    輪流模式下 LLM 用完會留著 (PI5_HAILO_KEEP_ALIVE，switch.sh npu alt 設 1800 s)：會後翻譯／潤稿這類連續請求才不會
+    每次重載 4B (約 70 s)。卸法＝重啟 hailo-ollama (沒有群組就沒有裝置記憶體殘留的問題)。
+    共用模式、keep_alive 是 0 (用完即卸)、或正在重置時不做。回傳是否重啟。"""
+    import llm_backend
+    if shared_group(force_refresh=True) or llm_backend.HAILO_KEEP_ALIVE <= 0:
+        return False
+    with _reset_lock:
+        if _reset_state["running"]:
+            return False
+        _reset_state["running"] = True
+    t0 = time.time()
+    try:
+        _restart_hailo_ollama()
+        print(f"[NpuShare] 輪流模式：錄音開始，卸掉常駐的 LLM (重啟 hailo-ollama {time.time() - t0:.1f} s)", flush=True)
+        return True
+    except Exception as e:
+        logger.warning(f"[NpuShare] 錄音開始卸 LLM 失敗 (Whisper 可能開不了 NPU)：{type(e).__name__}: {e}")
+        return False
+    finally:
+        _reset_state["running"] = False
+
+
 HEAL_MIN_INTERVAL_SEC = float(os.environ.get("PI5_NPU_HEAL_MIN_INTERVAL", "300"))
 
 
