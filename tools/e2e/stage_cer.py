@@ -26,8 +26,10 @@ import unicodedata
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "..", "code_dispatcher"))
-for _p in ("..", os.path.join("..", "telegram_agent")):   # hailo_whisper 套件、voice_pipeline 用的 config
-    sys.path.append(os.path.join(HERE, "..", _p))
+# hailo_whisper 套件、voice_pipeline 用的 config：放在前面 (12-02 原本 append，Pi 上會先找到部署目錄
+# /home/pi/code_dispatcher/hailo_whisper，重放 Whisper 用的是已部署的引擎、不是這份 repo 的)
+for _i, _p in enumerate(("..", os.path.join("..", "telegram_agent"))):
+    sys.path.insert(2 + _i, os.path.join(HERE, "..", _p))
 
 import scoring  # noqa: E402
 
