@@ -863,6 +863,19 @@ def _due_said_in_other_language(cell: str, transcript: str) -> bool:
     return False
 
 
+_MD_DUE_RE = re.compile(r"^\s*(\d{1,2})\s*/\s*(\d{1,2})\s*(?:前|之前|以前)?\s*$")
+
+
+def _md_due_said(cell: str, transcript: str) -> bool:
+    """期限寫成「8/15」、逐字稿是「8月15日」或「八月十五日」(12-02 日文會議中文紀要：4B 寫 8/15、3/15，被改成「-」)。"""
+    m = _MD_DUE_RE.match(cell or "")
+    if not m:
+        return False
+    import transcript_translate as tt
+    tr = tt.cn_numerals_to_digits(transcript or "")
+    return re.search(rf"(?<!\d){int(m.group(1))}\s*月\s*{int(m.group(2))}\s*[日號号]", tr) is not None
+
+
 def ground_todo_table(md: str, transcript: str) -> str:
     """待辦表每列的負責人、時間欄若在逐字稿中找不到，改成「-」 (多人時只留找得到的人)；事項欄與其他段落不動。
     空的負責人／時間欄先從事項欄補 (_fill_todo_cells)，補上的也一樣要在逐字稿裡找得到。
@@ -891,7 +904,7 @@ def ground_todo_table(md: str, transcript: str) -> str:
                     cols[1] = next((f for f in full if f in transcript), "-")
                 for i in (1, 2):
                     if cols[i] in _TODO_SKIP or _grounded(cols[i], tr, due=i == 2) \
-                            or (i == 2 and _due_said_in_other_language(cols[i], transcript)):
+                            or (i == 2 and (_due_said_in_other_language(cols[i], transcript) or _md_due_said(cols[i], transcript))):
                         continue
                     # 「/」只拆負責人 (吳副理/李協理)：期限欄的「3/15」是日期，拆開會留下逐字稿裡碰巧有的「3」「15」(S19)
                     parts = [x for x in re.split(r"[、,，/]|與|和" if i == 1 else r"[、,，]|與|和", cols[i]) if x.strip()]

@@ -1528,3 +1528,12 @@ def test_english_due_grounded_in_foreign_transcript():
     assert "| Report | John | - |" in out and "| Test | John | - |" in out          # 沒講過的星期／日期照樣拿掉
     assert summary_utils._due_said_in_other_language("Mar 15", "el 15 de marzo")
     assert summary_utils._due_said_in_other_language("March 15", "修正版は3月15日にリリース")
+
+
+def test_month_slash_day_due_grounded_against_written_dates():
+    """12-02 日文會議 (中文紀要)：期限「8/15」「3/15」，逐字稿是「8月15日」「三月十五日」，原本被改成「-」。"""
+    tr = "許經理、8月15日までに安全の再教育を終えてください。修正版は三月十五日にリリースする予定です。"
+    md = ("## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| 再教育 | 許經理 | 8/15 |\n| 修正版 | 許經理 | 3/15前 |\n"
+          "| 其他 | 許經理 | 3/16 |")
+    out = ground_todo_table(md, tr)
+    assert "| 再教育 | 許經理 | 8/15 |" in out and "| 修正版 | 許經理 | 3/15前 |" in out and "| 其他 | 許經理 | - |" in out

@@ -17,9 +17,15 @@ def _rows(md):
     return [l for l in md.splitlines() if l.startswith("|")][2:]
 
 
-@pytest.mark.parametrize("due", ["3/15", "3/15前", "10/7", "3/15-3/20"])
+@pytest.mark.parametrize("due", ["10/7", "3/15-3/20"])
 def test_unspoken_slash_date_is_cleared_not_split(due):
     assert _rows(su.ground_todo_table(H + f"| 完成報到 | 許經理 | {due} |\n", TR)) == ["| 完成報到 | 許經理 | - |"]
+
+
+@pytest.mark.parametrize("due", ["3/15", "3/15前"])
+def test_slash_date_spoken_as_chinese_month_day_kept(due):
+    """12-02：逐字稿講「三月十五日」，期限「3/15」就是講過的那天 (原本當成沒講過清掉；拆成「3」「15」的 bug 照樣不會發生)。"""
+    assert _rows(su.ground_todo_table(H + f"| 完成報到 | 許經理 | {due} |\n", TR)) == [f"| 完成報到 | 許經理 | {due} |"]
 
 
 def test_spoken_slash_date_kept():
