@@ -63,5 +63,5 @@
     ["C", "Commande client : nous avons convenu d'une commande d'essai de 30 unités au nouveau prix, et John répondra à Lotus Tech avant mercredi."],
     ["C", "C'est tout pour aujourd'hui, merci à tous."]
   ],
-  "audio": {"file": "meeting_fr_short.wav", "duration_s": 122.42, "sr": 16000, "tts": "edge-tts", "sha256": "78a563dae34375b4ac478c3f603de2bcc453d01fe9dc5d8417153ad235fd3bc0", "gen": "tools/e2e/gen_fr_audio.py"}
+  "audio": {"file": "meeting_fr_short.wav", "duration_s": 122.42, "sr": 16000, "tts": "edge-tts", "sha256": "78a563dae34375b4ac478c3f603de2bcc453d01fe9dc5d8417153ad235fd3bc0", "gen": "tools/e2e/gen_lang_audio.py"}
 }

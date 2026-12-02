@@ -1,0 +1,219 @@
+{
+ "schema": 1,
+ "title": "Malay test meeting (ms_short，en_short 的馬來文版)",
+ "minutes": 2.5,
+ "lang": "ms",
+ "facts": {
+  "T1訓練-日期": [
+   "2 September"
+  ],
+  "T1訓練-名額": [
+   "30 tempat",
+   "30"
+  ],
+  "T1訓練-已報名": [
+   "22"
+  ],
+  "T1訓練-剩餘": [
+   "8 tempat",
+   "lapan tempat",
+   "8"
+  ],
+  "T1訓練-負責人": [
+   "Mary"
+  ],
+  "T2工安-警示燈": [
+   "lapan lampu",
+   "8 lampu"
+  ],
+  "T2工安-期限": [
+   "15 Ogos"
+  ],
+  "T2工安-負責人": [
+   "David"
+  ],
+  "T3韌體-上線": [
+   "15 Mac"
+  ],
+  "T3韌體-輪數": [
+   "sepuluh pusingan",
+   "10 pusingan"
+  ],
+  "T3韌體-台數": [
+   "100 unit"
+  ],
+  "T3韌體-負責人": [
+   "Kevin"
+  ],
+  "T4訂單-客戶": [
+   "Lotus"
+  ],
+  "T4訂單-數量": [
+   "200"
+  ],
+  "T4訂單-日期": [
+   "28 Februari"
+  ],
+  "T4訂單-折扣": [
+   "6 peratus",
+   "6%"
+  ],
+  "T4訂單-試單": [
+   "30 unit"
+  ],
+  "T4訂單-負責人": [
+   "John"
+  ],
+  "T4訂單-回覆": [
+   "Rabu"
+  ]
+ },
+ "recap_facts": {
+  "R訓練-負責人": [
+   "Mary"
+  ],
+  "R韌體-日期": [
+   "15 Mac",
+   "March 15"
+  ],
+  "R韌體-負責人": [
+   "Kevin"
+  ],
+  "R訂單-客戶": [
+   "Lotus"
+  ],
+  "R訂單-負責人": [
+   "John"
+  ],
+  "R訂單-期限": [
+   "Rabu",
+   "Wednesday"
+  ]
+ },
+ "topic_keywords": [
+  "latihan",
+  "keselamatan",
+  "perisian",
+  "pesanan"
+ ],
+ "n_topics": 4,
+ "voices": {
+  "A": "ms-MY-OsmanNeural",
+  "B": "ms-MY-YasminNeural",
+  "C": "en-US-AvaMultilingualNeural"
+ },
+ "lines": [
+  [
+   "A",
+   "Baiklah, mari kita mulakan mesyuarat mingguan hari ini."
+  ],
+  [
+   "A",
+   "Kita ada beberapa topik untuk dibincangkan."
+  ],
+  [
+   "B",
+   "Topik pertama ialah latihan."
+  ],
+  [
+   "B",
+   "Ada kursus kemahiran pembentangan pada 2 September, dengan 30 tempat."
+  ],
+  [
+   "B",
+   "Setakat ini 22 orang telah mendaftar, jadi tinggal 8 tempat."
+  ],
+  [
+   "B",
+   "Sila hantar nama anda kepada Mary sebelum hari Khamis."
+  ],
+  [
+   "C",
+   "Topik kedua ialah keselamatan."
+  ],
+  [
+   "C",
+   "Minggu lepas berlaku satu kemalangan kecil di barisan pengeluaran tingkat tiga."
+  ],
+  [
+   "C",
+   "Tiada sesiapa yang cedera."
+  ],
+  [
+   "C",
+   "Kami telah memasang lapan lampu amaran, dan semua orang mesti menamatkan latihan ulang kaji keselamatan sebelum 15 Ogos."
+  ],
+  [
+   "C",
+   "David bertanggungjawab untuk perkara itu."
+  ],
+  [
+   "A",
+   "Topik ketiga ialah kemas kini perisian tegar bekalan kuasa."
+  ],
+  [
+   "A",
+   "Masalah yang dilaporkan ialah sambungan Bluetooth terputus."
+  ],
+  [
+   "A",
+   "Versi yang dibaiki dijangka dilancarkan pada 15 Mac."
+  ],
+  [
+   "A",
+   "Kevin akan mengatur ujian, sekurang-kurangnya sepuluh pusingan ujian regresi, dan kami akan menjalankannya pada 100 unit selama tiga hari sebelum pelancaran penuh."
+  ],
+  [
+   "B",
+   "Topik keempat ialah pesanan pelanggan."
+  ],
+  [
+   "B",
+   "Lotus Tech mahu 200 unit sampel bekalan kuasa sebelum 28 Februari."
+  ],
+  [
+   "B",
+   "Mereka rasa harganya terlalu tinggi dan meminta diskaun 6 peratus."
+  ],
+  [
+   "B",
+   "Saya cadangkan kita tandatangani pesanan percubaan 30 unit dahulu dan kekalkan sebut harga baharu."
+  ],
+  [
+   "B",
+   "Semua orang bersetuju."
+  ],
+  [
+   "B",
+   "John akan membalas kepada pelanggan sebelum hari Rabu."
+  ],
+  [
+   "C",
+   "Baiklah, sebagai rumusan."
+  ],
+  [
+   "C",
+   "Latihan: nama dihantar kepada Mary sebelum hari Khamis."
+  ],
+  [
+   "C",
+   "Perisian tegar: kami memutuskan untuk melancarkan pembaikan pada 15 Mac selepas sepuluh pusingan ujian regresi, dan Kevin bertanggungjawab atas ujian."
+  ],
+  [
+   "C",
+   "Pesanan pelanggan: kami bersetuju dengan pesanan percubaan 30 unit pada harga baharu, dan John akan membalas kepada Lotus Tech sebelum hari Rabu."
+  ],
+  [
+   "C",
+   "Itu sahaja untuk hari ini, terima kasih semua."
+  ]
+ ],
+ "audio": {
+  "file": "meeting_ms_short.wav",
+  "sr": 16000,
+  "tts": "edge-tts",
+  "gen": "tools/e2e/gen_lang_audio.py",
+  "duration_s": 147.88,
+  "sha256": "95a1b7aedbac86a417bc7e7d18d91ed85241626b1d787b03c2461ece912b9039"
+ }
+}

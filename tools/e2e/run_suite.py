@@ -37,7 +37,7 @@ def case_specs(minutes, en, fixtures_dir, data_dir):
         with open(fx, encoding="utf-8") as f:
             meta = json.load(f)
         mins = float(meta["minutes"])
-        lang_name = {"en": "英文", "fr": "法文"}.get(meta.get("lang", "en"), meta.get("lang", ""))
+        lang_name = {"en": "英文", "fr": "法文", "ja": "日文", "es": "西班牙文", "ar": "阿拉伯文", "ms": "馬來文"}.get(meta.get("lang", "en"), meta.get("lang", ""))
         specs.append({"label": name, "title": f"{lang_name} {name}", "minutes": mins,
                       "fixture": fx, "wav": os.path.join(data_dir, f"meeting_{name}.wav")})
     return specs
@@ -99,8 +99,8 @@ def write_markdown(path, cases, meta):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--minutes", nargs="+", type=float, default=None, help="數字長度案例；只給 --en 時不預設跑 1 3")
-    ap.add_argument("--en", nargs="+", default=[], choices=["en_short", "en_long", "fr_short"],
-                    help="外語測試會議 (英文 en_short／en_long；法文 fr_short，12-02 en_short 的法文版)")
+    ap.add_argument("--en", nargs="+", default=[], choices=["en_short", "en_long", "fr_short", "ja_short", "es_short", "ar_short", "ms_short"],
+                    help="外語測試會議 (英文 en_short／en_long；12-02 起 en_short 的翻譯版：法 fr_short、日 ja_short、西 es_short、阿 ar_short、馬來 ms_short)")
     ap.add_argument("--data", default=os.environ.get("LN_E2E_DATA", "/home/pi/ln_e2e/data"), help="測試 WAV 目錄")
     ap.add_argument("--fixtures", default=os.path.join(HERE, "fixtures"))
     ap.add_argument("--thresholds", default=os.path.join(HERE, "thresholds.json"))

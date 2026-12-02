@@ -1,5 +1,5 @@
 """外語測試會議 (fixture 帶 voices，例 meeting_fr_short.json)：edge-tts 三個法文聲線逐句合成 → 16 kHz 單聲道 wav (同一人句間 0.5 s、換人 0.9 s)。
-usage: python3 tools/e2e/gen_fr_audio.py <fixture json> <輸出 wav>
+usage: python3 tools/e2e/gen_lang_audio.py <fixture json> <輸出 wav>
 """
 import asyncio
 import json
@@ -18,7 +18,7 @@ voices = fx["voices"]
 
 
 async def synth(text, voice, path):
-    for v in (voice, "fr-FR-DeniseNeural", "fr-FR-HenriNeural"):
+    for v in [voice] + [x for x in voices.values() if x != voice]:   # 限流時改用同一場的其他聲線
         for _ in range(3):
             try:
                 await edge_tts.Communicate(text, v).save(path)
