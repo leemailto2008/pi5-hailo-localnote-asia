@@ -121,6 +121,12 @@ async def startup_event():
     try:
         def prewarm_ollama():
             from llm_backend import prewarm as llm_prewarm
+            from npu_share import npu_models
+            if npu_models().get("mode") == "alternate":
+                # 輪流使用 NPU (switch.sh npu alt)：錄音開始會卸掉 LLM 讓 Whisper 用，預熱沒用；剛重啟就錄音時還得等
+                # hailo-ollama 把載到一半的 4B 停下來 (12-02 .228 約 50–57 s，Whisper 這段時間不能用)。第一次用到才載入。
+                print("[Startup] 輪流使用 NPU：不預熱 LLM，第一次用到時才載入")
+                return
             print("[Startup] Pre-warming LLM backend (Hailo-10H qwen3:1.7b preferred, CPU Ollama fallback)...")
             backend = llm_prewarm()
             if backend is not None:
