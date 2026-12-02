@@ -204,7 +204,11 @@ class LLMBackend:
             if shared_group():
                 payload["keep_alive"] = SHARED_KEEP_ALIVE
             else:
-                payload["keep_alive"] = HAILO_KEEP_ALIVE if hailo_keep_alive is None else int(hailo_keep_alive)
+                ka = HAILO_KEEP_ALIVE if hailo_keep_alive is None else int(hailo_keep_alive)
+                # 輪流模式 (switch.sh npu alt 設 PI5_HAILO_KEEP_ALIVE=1800)：LLM 一律留著，不照呼叫端送 0 (長會議最後一段、
+                # 補送的釋放請求)；錄音開始由 npu_share.release_llm_for_recording 重啟 hailo-ollama 卸掉 (12-02 .228 30 分：
+                # 紀要整理完送 0 卸掉 4B，接著按翻譯又要重載約 70 s)。HAILO_KEEP_ALIVE 0 (舊的獨占模式) 照舊。
+                payload["keep_alive"] = max(ka, HAILO_KEEP_ALIVE)
         else:
             # 2026-10-27：LLM 以 Hailo NPU 為主，CPU Ollama 只是備援。原本 "24h" 讓 qwen2.5:3b 一旦被用到就常駐 2.4 GB
             # 到隔天 (e2e RAM 峰值 4.1 GB、swap +247 MB)；改為用完即卸載。

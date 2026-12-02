@@ -1761,7 +1761,9 @@ class MeetingJobManager:
         補送極短請求立即釋放，讓 STT 能開 VDevice。"""
         self._hailo_pinned = False
         try:
-            from llm_backend import HAILO_BACKEND, build_messages
+            from llm_backend import HAILO_BACKEND, HAILO_KEEP_ALIVE, build_messages
+            if HAILO_KEEP_ALIVE > 0:
+                return      # 輪流模式：LLM 留著給會後翻譯／潤稿，錄音開始才卸 (npu_share.release_llm_for_recording)
             import httpx
             payload = HAILO_BACKEND.build_chat_payload(build_messages("好"), stream=False, num_predict=1, hailo_keep_alive=0)
             async with httpx.AsyncClient(timeout=60.0) as client:

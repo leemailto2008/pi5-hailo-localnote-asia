@@ -59,3 +59,18 @@ def test_release_llm_only_in_alternate_mode_with_resident_llm(monkeypatch):
     monkeypatch.setattr(lb, "HAILO_KEEP_ALIVE", 1800)
     monkeypatch.setitem(npu_share._reset_state, "running", True)       # 正在重置：不重複
     assert npu_share.release_llm_for_recording() is False and restarts == [1]
+
+
+def test_alternate_mode_never_sends_keep_alive_zero(monkeypatch):
+    """輪流模式 (PI5_HAILO_KEEP_ALIVE 1800)：長會議最後一段／補送釋放的 keep_alive 0 改成 1800 (錄音開始才卸)；
+    舊獨占模式 (0) 照呼叫端。12-02 .228 30 分：紀要完送 0 卸掉 4B，接著翻譯要重載約 70 s。"""
+    lb = _lb()
+    monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: None)
+    monkeypatch.setattr(lb, "shared_group", lambda force_refresh=False: None, raising=False)
+    msgs = lb.build_messages("好")
+    monkeypatch.setattr(lb, "HAILO_KEEP_ALIVE", 1800)
+    assert lb.HAILO_BACKEND.build_chat_payload(msgs, stream=False, hailo_keep_alive=0)["keep_alive"] == 1800
+    assert lb.HAILO_BACKEND.build_chat_payload(msgs, stream=False, hailo_keep_alive=3600)["keep_alive"] == 3600
+    monkeypatch.setattr(lb, "HAILO_KEEP_ALIVE", 0)
+    assert lb.HAILO_BACKEND.build_chat_payload(msgs, stream=False, hailo_keep_alive=0)["keep_alive"] == 0
+    assert lb.HAILO_BACKEND.build_chat_payload(msgs, stream=False, hailo_keep_alive=600)["keep_alive"] == 600
