@@ -34,9 +34,17 @@ WHISPER_TIMEOUT_MIN_S = float(os.environ.get("PI5_WHISPER_TIMEOUT_MIN_S", "30"))
 _WHISPER_SPLIT_ENV = os.environ.get("PI5_WHISPER_SPLIT_SEC", "").strip()
 
 
-def whisper_split_sec(model_name: str) -> float:
+# 12-02 同錄音同切點對照 (PI5_WHISPER_SPLIT_SEC=0 vs 7)：中文 3 分 5.65 → 2.26% (有 5 片結尾掉字)、中文 5 分 2.15 → 2.76%、
+# 法文 fr_short 5.52 → 6.54%。切兩半救得回結尾掉字，沒掉字時切點自己帶進一點錯；中文平均變好、法文變差
+# → 語系指定成中日韓以外 (法、英…) 時不切；auto 照中文切。
+_SPLIT_LANGS = ("zh", "yue", "ja", "ko")
+
+
+def whisper_split_sec(model_name: str, language: Optional[str] = None) -> float:
     if _WHISPER_SPLIT_ENV:
         return float(_WHISPER_SPLIT_ENV)
+    if language and language.lower() not in ("auto",) + _SPLIT_LANGS:
+        return 0.0
     return 7.0 if "medium" in (model_name or "").lower() else 0.0
 
 
@@ -1122,7 +1130,7 @@ class HailoWhisperEngine(WhisperEngineInterface):
                     text, code = self._recheck_auto_language(text or "", gen_kwargs)
                 return text or "", code
 
-            split_sec = whisper_split_sec(self.model_name())
+            split_sec = whisper_split_sec(self.model_name(), lang_code)
             if split_sec > 0 and len(audio_data) > split_sec * 16000:
                 # 長切片切兩半各自辨識 (12-02 .228 Whisper-Medium：≥ 8 s 的切片結尾常掉字，「沒有人受」「李協理周」；
                 # 同錄音同切點重跑 3 分：照原樣 cer_num 0.0565、尾端補 0.5 s 靜音 0.1050 (會冒幻覺)、切兩半 0.0226，耗時 139 → 141 s)
