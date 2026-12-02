@@ -989,6 +989,14 @@ class MeetingJobManager:
             self._asr_lang = asr_lang
             self.status.metrics["asr_language"] = asr_lang
             lang_guard = ForeignLangGuard() if asr_lang == "auto" else None
+            # 輪流 NPU 模式 (switch.sh npu alt)：這場會用到 Whisper (即時稿 Whisper，或 auto 的外語比對) 才在錄音開始卸 LLM；
+            # 語系固定且只用 SenseVoice 時常駐的 4B 留著，錄完直接寫紀要 (省約 70 s 載入)。共用模式 release 不做事。
+            llm_released = [False]
+
+            def _ensure_npu_for_whisper() -> None:
+                if not llm_released[0]:
+                    llm_released[0] = True
+                    _release_llm_for_recording(self.status.metrics)
 
             # 即時逐字稿引擎 (2026-11-13)：預設／網頁選 SenseVoice 時用 SenseVoice (sv_worker，CPU 2、3)，網頁選 Whisper 或這台不能用時 Hailo Whisper。
             # 錄音開始、知道收音來源 (rec_stats["source"]) 後決定一次，整場不變；用 SenseVoice 時先載入模型。
@@ -1006,6 +1014,8 @@ class MeetingJobManager:
                                                   sv_available=refine_transcript.check_available() is None)
                     self.status.metrics["live_asr"] = live_engine
                     print(f"[MeetingMinutes] 即時逐字稿引擎：{live_engine}（網頁選 {live_asr_pref}，語系 {asr_lang}，收音 {rec_stats['source']}）")
+                    if live_engine == "whisper":     # 預期 SenseVoice 但這台／藍牙收音改用 Whisper：現在才卸 LLM (卸的時候切片排隊等)
+                        _ensure_npu_for_whisper()
                     if live_engine == "sensevoice":
                         from sv_worker import sv_worker
                         sv_warm_task = asyncio.get_running_loop().create_task(
@@ -1156,7 +1166,8 @@ class MeetingJobManager:
             def _live_npu_shared() -> bool:
                 return live_engine == "whisper" or (lang_guard is not None and lang_guard.foreign_mode())
 
-            _release_llm_for_recording(self.status.metrics)
+            if lang_guard is not None or live_engine_for(live_asr_pref, asr_lang) != "sensevoice":
+                _ensure_npu_for_whisper()
             if (m := _switch_hailo_phase(True)):
                 self.status.metrics["hailo_model_live"] = m
             self._start_live_translate(job_id, npu_busy=_live_npu_busy, npu_shared=_live_npu_shared)
