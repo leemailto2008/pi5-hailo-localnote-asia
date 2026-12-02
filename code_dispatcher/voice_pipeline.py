@@ -735,6 +735,16 @@ def live_asr_engine(pref: str, source: str, sv_on_bt: bool = LIVE_SV_ON_BT, sv_a
     return "sensevoice"
 
 
+def source_kind(source: str) -> str:
+    """網頁進度標題用的收音來源：bluez* 藍牙耳麥、alsa_input.usb-* USB 麥克風 (含 GS3)，其他 (數位直送 null-sink 等) other。"""
+    s = source or ""
+    if s.startswith("bluez"):
+        return "bluetooth"
+    if s.startswith("alsa_input.usb"):
+        return "usb"
+    return "other"
+
+
 # SenseVoice 底噪輸出過濾：規則與量測見 refine_transcript.sv_is_noise（高精度稿補 VAD 漏句時也用同一條）。
 from refine_transcript import SV_NOISE_MAX_CHARS, sv_is_noise  # noqa: E402,F401
 import logging

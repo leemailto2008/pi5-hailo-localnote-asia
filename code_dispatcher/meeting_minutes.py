@@ -32,7 +32,7 @@ if os.path.exists(_agent_dir) and _agent_dir not in sys.path:
 from voice_memory import get_in_memory_cache_dir
 from last_meeting import load_last_meeting, save_last_meeting
 from voice_pipeline import (LIVE_SKIP_PEAK, LIVE_SKIP_RMS, NoMicrophoneError, live_asr_engine, live_slice_is_quiet,
-                            load_live_asr_preference, record_audio_from_mic, slice_bounds, speech_to_text,
+                            load_live_asr_preference, record_audio_from_mic, slice_bounds, source_kind, speech_to_text,
                             speech_to_text_live)
 
 AUDIO_CACHE_DIR = get_in_memory_cache_dir()
@@ -1027,6 +1027,7 @@ class MeetingJobManager:
                     live_engine = live_asr_engine(live_engine_for(live_asr_pref, asr_lang), rec_stats["source"],
                                                   sv_available=refine_transcript.check_available() is None)
                     self.status.metrics["live_asr"] = live_engine
+                    self.status.metrics["record_source"] = source_kind(rec_stats["source"])   # 網頁進度標題 (12-03)
                     print(f"[MeetingMinutes] 即時逐字稿引擎：{live_engine}（網頁選 {live_asr_pref}，語系 {asr_lang}，收音 {rec_stats['source']}）")
                     if live_engine == "whisper":     # 預期 SenseVoice 但這台／藍牙收音改用 Whisper：現在才卸 LLM (卸的時候切片排隊等)
                         _ensure_npu_for_whisper()

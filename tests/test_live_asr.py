@@ -89,3 +89,13 @@ def test_speech_to_text_live_hands_raw_sensevoice_result_to_refine(monkeypatch):
     monkeypatch.setattr(vp, "speech_to_text", lambda a, c=None, info_out=None: "惠斯珀")
     out = {}
     assert vp.speech_to_text_live(audio, "sensevoice", sv_out=out) == "惠斯珀" and out == {}
+
+
+def test_source_kind_for_progress_title():
+    """網頁錄音進度標題 (12-03)：以前不分來源都寫「藍牙收音中」。"""
+    assert vp.source_kind(BT) == "bluetooth"
+    assert vp.source_kind(USB) == "usb"
+    assert vp.source_kind("alsa_input.usb-GS3_GS3_20180508-00.analog-stereo") == "usb"
+    assert vp.source_kind("null_sink.monitor") == "other"   # e2e 數位直送
+    assert vp.source_kind("") == "other"
+    assert vp.source_kind(None) == "other"

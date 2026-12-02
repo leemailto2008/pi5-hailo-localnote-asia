@@ -1428,7 +1428,9 @@ function renderProgress(st) {
   if (st.state === 'recording') {
     p.hidden = false; p.className = 'progress rec';
     if (el.btnFinishEarly) { el.btnFinishEarly.hidden = false; el.btnFinishEarly.disabled = false; }
-    el.pTitle.textContent = '🎙️ 藍牙收音中 (背景同步聽寫中 ⚡)';
+    // 標題照這場的收音來源 (後端 voice_pipeline.source_kind；12-03 以前不分來源都寫藍牙)
+    const src = (st.metrics || {}).record_source;
+    el.pTitle.textContent = `🎙️ ${src === 'bluetooth' ? '藍牙' : src === 'usb' ? 'USB 麥克風' : ''}收音中 (背景同步聽寫中 ⚡)`;
     const recRemain = Math.max(0, (st.total || 90) - (st.elapsed || 0));
     el.pEta.textContent = `已錄 ${fmt(st.elapsed || 0)} · 倒數 ${fmt(recRemain)}`;
     el.pBar.style.width = Math.min(100, 100 * (st.elapsed || 0) / Math.max(1, (st.total || 90))) + '%';
