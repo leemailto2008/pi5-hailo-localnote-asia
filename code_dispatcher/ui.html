@@ -1432,7 +1432,13 @@ function renderProgress(st) {
     const recRemain = Math.max(0, (st.total || 90) - (st.elapsed || 0));
     el.pEta.textContent = `已錄 ${fmt(st.elapsed || 0)} · 倒數 ${fmt(recRemain)}`;
     el.pBar.style.width = Math.min(100, 100 * (st.elapsed || 0) / Math.max(1, (st.total || 90))) + '%';
-    el.pSteps.textContent = 'AI 正邊聽邊切片轉錄，說完可按「立即整理」或等時間到自動收音...';
+    // 輪流 NPU：第一個切片送進來才載入 Whisper (.228 Medium 首字約 24 s，12-02 實測)，這段沒字不是當掉 (12-03)
+    const m = st.metrics || {};
+    const whisperLoading = npuMode === 'alternate' && m.live_asr === 'whisper'
+      && m.first_chunk_time != null && m.first_stt_time == null;
+    el.pSteps.textContent = whisperLoading
+      ? `正在載入 ${npuWhisper}（輪流使用 NPU），聲音照收，載完就出字...`
+      : 'AI 正邊聽邊切片轉錄，說完可按「立即整理」或等時間到自動收音...';
     el.recSub.textContent = `剩 ${fmt(recRemain)}`;
     handledDoneJob = null;
     clearTimeout(doneHideTimer);
@@ -1733,6 +1739,7 @@ function renderLiveAsr(cfg) {
 
 // NPU 上是哪個 Whisper、哪個 LLM、共用還是輪流 (12-02 Andrew：網頁上都要標清是哪一種；後端 npu_share.npu_models)
 let npuMode = null;
+let npuWhisper = 'Whisper';
 function npuWhisperName(cfg) {
   return (cfg && cfg.npu && cfg.npu.whisper) || 'Whisper';
 }
@@ -1740,6 +1747,7 @@ function renderNpuInfo(npu) {
   const row = $('npuInfoRow'), info = $('npuInfo');
   if (!row || !info || !npu) return;
   npuMode = npu.mode;
+  npuWhisper = npu.whisper || 'Whisper';
   let text, title;
   if (npu.mode === 'alternate') {
     text = `${npu.whisper} ↔ ${npu.llm}（輪流使用 NPU）`;
