@@ -415,6 +415,8 @@ class MeetingResult(BaseModel):
     stt_engine: str = ""
     stt_vad: str = ""
     stt_post: str = ""
+    # 紀要用的 LLM (例「Hailo-10H NPU qwen3:4b」，12-02 Andrew：網頁要標清是哪一種)
+    llm_backend: str = ""
 
 
 class JobStatus(BaseModel):
@@ -1624,6 +1626,7 @@ class MeetingJobManager:
                 stt_engine=self.result.stt_engine if self.result else "",
                 stt_vad=self.result.stt_vad if self.result else "",
                 stt_post=self.result.stt_post if self.result else "",
+                llm_backend=str(self.status.metrics.get("llm_backend") or ""),
             )
 
             # --- PHASE 4: Done ---

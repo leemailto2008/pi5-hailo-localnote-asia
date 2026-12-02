@@ -80,6 +80,19 @@ def shared_group(force_refresh: bool = False) -> Optional[str]:
         return _group_cache["value"]
 
 
+def npu_models() -> Dict[str, Any]:
+    """網頁標示用：NPU 上是哪個 Whisper、哪個 LLM，共用還是輪流 (12-02 Andrew「在 web 上都要標清是那一種」)。
+    輪流 (alternate)＝hailo-ollama 沒帶 VDEVICE_GROUP_ID (tools/hailo550/switch.sh npu alt)：錄音中 Whisper 獨占 NPU，
+    錄完放開 Whisper 才載入 LLM；錄音中不即時翻譯、不預先整理。llm_live 是選項 B 錄音中的模型 (只有共用模式會用)。"""
+    import llm_backend
+    hef = os.environ.get("PI5_WHISPER_HEF", "").strip()
+    shared = bool(shared_group())
+    return {"mode": "shared" if shared else "alternate",
+            "whisper": os.path.splitext(os.path.basename(hef))[0] if hef else "Whisper",
+            "llm": llm_backend.HAILO_MODEL,
+            "llm_live": (llm_backend.HAILO_MODEL_LIVE or None) if shared else None}
+
+
 def parse_ram_used_mb(ram_usage: Any) -> Optional[int]:
     """hailortcli monitor 的 RAM 欄位 (例如 '3661/7221' 或 '3661 / 7221 MB') → 已用 MB。"""
     if ram_usage is None:

@@ -32,6 +32,10 @@ Andrew 12-01：「全力做 Qwen3-4B」「早晚都是要上到最新的」。Qw
   HAILO_COMMUNICATION_CLOSED，之後 hailo-ollama 每個請求都回「LLM not loaded」(連 1.7B 也是)，重啟 hailo-ollama 才好。
 - 自救 (18aee10)：Hailo 回 500「LLM not loaded」→ 背景重置群組並載回目前的模型，`PI5_NPU_HEAL_MIN_INTERVAL` (預設 300 s) 內最多一次。
 - Whisper-Medium：只有獨占 NPU (`EXCLUSIVE=1 whisper_ab.sh`) 載得起來；共用群組載入 HAILO_COMMUNICATION_CLOSED。
+- 輪流模式 (12-02 Andrew「先輪流用 NPU，web 上標清是哪一種」)：`bash switch.sh npu alt` → hailo-ollama 的 `10-shared-vdevice.conf` 改名 `.off`
+  (不加入群組)、`PI5_WHISPER_HEF=Whisper-Medium`、拿掉 `PI5_HAILO_MODEL_LIVE`，重啟 hailo-ollama 與網頁服務 (不重開機)。網頁服務自動判成獨占模式：
+  錄音中 Medium 獨占 NPU (載入約 20 s)、不即時翻譯、不預先整理；錄完送 LLM 前放開 Whisper、載入 4B (約 70 s，keep_alive 0 用完即卸)。
+  網頁設定區「🧠 NPU 模型」顯示 `Whisper-Medium ↔ qwen3:4b（輪流使用 NPU）`，紀要下方顯示紀要模型。退回：`bash switch.sh npu shared`。
 - 夜間數位 e2e（不出聲）：`night_run.sh <deploy dir> <分鐘> <結果名>`（語系暫設 auto、跑完還原）；`night_fix.sh`／`night_b.sh`
   ＝部署＋重跑／選項 B 實測（trap 一定回復設定）。都用 `setsid nohup` 啟動、完成訊號 grep 錨定行首。
 - `whisper_ab.py`／`whisper_ab.sh`：Whisper HEF 離線比較（Small vs Medium，en_short／en_long／中文 5 分，WER／cer_num／每片耗時）。

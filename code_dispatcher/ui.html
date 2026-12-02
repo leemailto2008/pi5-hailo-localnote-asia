@@ -293,6 +293,10 @@ window.__lnErrors = []; window.__lnToasts = [];
                 Hailo Whisper
               </button>
             </div>
+            <div class="row" id="npuInfoRow" hidden style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;gap:8px;">
+              <span style="font-size:12.5px;color:var(--muted);white-space:nowrap">🧠 NPU 模型</span>
+              <span id="npuInfo" style="font-size:12.5px;color:var(--fg);text-align:right"></span>
+            </div>
             <div class="row" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;">
               <label for="asrLangSel" style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;" id="asrLangLabel">
                 🗣️ 語音語系
@@ -552,6 +556,7 @@ window.__lnErrors = []; window.__lnToasts = [];
             <button type="button" class="btn ghost save-btn" data-save="minutes">💾 另存新檔</button>
           </div>
           <div class="minutes" id="minutes"><div class="empty">還沒有紀要。錄一段會議，約一分鐘後這裡會出現摘要、待辦和決議。</div></div>
+          <div class="asr-info" id="minutesInfo"></div>
           <details id="transcriptBox" hidden>
             <summary>完整逐字稿（ASR 原文，錄音後不再修改）</summary>
             <div class="asr-info" id="transcriptInfo"></div>
@@ -754,7 +759,7 @@ const el = {
   netPill: $('netPill'), netText: $('netText'), npuPill: $('npuPill'), sysPill: $('sysPill'), btChip: $('btChip'), btText: $('btText'), btDetail: $('btDetail'),
   recBtn: $('recBtn'), recLabel: $('recLabel'), recSub: $('recSub'), dur: $('dur'), hint: $('hint'),
   progress: $('progress'), pTitle: $('pTitle'), pEta: $('pEta'), pBar: $('pBar'), pSteps: $('pSteps'), btnFinishEarly: $('btnFinishEarly'),
-  minutes: $('minutes'), transcriptBox: $('transcriptBox'), transcript: $('transcript'), transcriptInfo: $('transcriptInfo'),
+  minutes: $('minutes'), minutesInfo: $('minutesInfo'), transcriptBox: $('transcriptBox'), transcript: $('transcript'), transcriptInfo: $('transcriptInfo'),
   liveTrBox: $('liveTrBox'), liveTr: $('liveTr'),
   polishBox: $('polishBox'), polishFixBtn: $('polishFixBtn'), polishRewriteBtn: $('polishRewriteBtn'),
   polishFixInfo: $('polishFixInfo'), polishFixStatus: $('polishFixStatus'), polishFixText: $('polishFixText'),
@@ -1580,6 +1585,7 @@ function clearPreviousOutputs() {
   }
   if (el.transcript) el.transcript.innerText = '';
   if (el.transcriptInfo) el.transcriptInfo.innerHTML = '';
+  if (el.minutesInfo) el.minutesInfo.innerHTML = '';
   if (el.liveTrBox) { el.liveTrBox.hidden = true; el.liveTrBox.open = false; }
   if (el.liveTr) el.liveTr.innerText = '';
 
@@ -1705,7 +1711,8 @@ function renderLiveAsr(cfg) {
   const shown = unusable ? 'whisper' : (lock || liveAsr);
   const sv = shown === 'sensevoice';
   btn.className = sv ? 'toggle-btn active' : 'toggle-btn';
-  btn.textContent = sv ? 'SenseVoice（CPU）' : 'Hailo Whisper（NPU）';
+  btn.textContent = sv ? 'SenseVoice（CPU）' : `Hailo ${npuWhisperName(cfg)}（NPU）`;
+  renderNpuInfo(cfg.npu);
   btn.disabled = !!lock || (!sv && !!cfg.sensevoice_unavailable);
   let note = '';
   if (unusable) note = '（這台不能用 SenseVoice，錄音用 Whisper）';
@@ -1721,6 +1728,40 @@ function renderLiveAsr(cfg) {
       : '點擊切換錄音中的即時逐字稿引擎，下一場錄音生效。SenseVoice 較準（用 CPU）；Hailo Whisper 用 NPU、CPU 零占用'
         + (cfg.sensevoice_on_bluetooth ? '' : '。這台設定藍牙收音時仍用 Hailo Whisper');
   }
+}
+
+// NPU 上是哪個 Whisper、哪個 LLM、共用還是輪流 (12-02 Andrew：網頁上都要標清是哪一種；後端 npu_share.npu_models)
+let npuMode = null;
+function npuWhisperName(cfg) {
+  return (cfg && cfg.npu && cfg.npu.whisper) || 'Whisper';
+}
+function renderNpuInfo(npu) {
+  const row = $('npuInfoRow'), info = $('npuInfo');
+  if (!row || !info || !npu) return;
+  npuMode = npu.mode;
+  let text, title;
+  if (npu.mode === 'alternate') {
+    text = `${npu.whisper} ↔ ${npu.llm}（輪流使用 NPU）`;
+    title = `錄音中 ${npu.whisper} 獨占 NPU 出即時稿；錄完放開 Whisper、載入 ${npu.llm} 寫紀要（載入約 1 分鐘）。`
+      + '輪流模式下錄音中不能即時翻譯、不預先整理紀要。';
+  } else if (npu.llm_live) {
+    text = `${npu.whisper}＋${npu.llm_live}（錄音中）→ ${npu.llm}（紀要）`;
+    title = `共用 NPU：錄音中 ${npu.llm_live} 做即時翻譯，錄完換成 ${npu.llm} 寫紀要（換模型約 1 分鐘）`;
+  } else {
+    text = `${npu.whisper}＋${npu.llm}（共用 NPU）`;
+    title = 'Whisper 與 LLM 同時常駐 NPU';
+  }
+  info.textContent = text;
+  row.title = title;
+  row.hidden = false;
+  applyNpuModeToLiveTr();
+}
+function applyNpuModeToLiveTr() {
+  const sel = $('liveTrSel');
+  if (!sel) return;
+  const alt = npuMode === 'alternate';
+  sel.disabled = alt;
+  if (alt) sel.title = '輪流使用 NPU 時錄音中不能即時翻譯（Whisper 獨占 NPU）';
 }
 
 async function loadLiveAsr() {
@@ -2926,6 +2967,7 @@ function renderMinutes(r) {
       ${(r.todos || []).map(t => `<tr><td>${esc(t.item)}</td><td>${esc(t.owner || L.tbd)}</td><td>${esc(t.due || L.tbd)}</td></tr>`).join('') || '<tr><td colspan="3">—</td></tr>'}
     </tbody></table></div>
     <div><h4>${L.decisions}</h4><ul>${(r.decisions || []).map(s => `<li>${esc(s)}</li>`).join('') || '<li>—</li>'}</ul></div>`;
+  if (el.minutesInfo) renderInfo(el.minutesInfo, [['紀要模型', r.llm_backend]]);
   if (r.transcript) {
     el.transcriptBox.hidden = false;
     el.transcriptBox.open = true;

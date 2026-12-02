@@ -8,6 +8,7 @@
 #   錄音中模型 (只有 model 模式)：選項 B，例「model qwen3:4b 7000 qwen3:1.7b」＝錄音中 1.7B (即時翻譯)、錄音後 4B (紀要)；不給＝只用一個模型
 #   門檻 (npu_share.RESET_MB，預設 4500) 是照 1.7B＋Whisper 常駐約 3.7 GB 訂的；4B 的 HEF 就 5.7 GB，不改會一直被判成殘留而重置。
 #   4B 一定要給，值＝實測 4B＋Whisper 常駐量＋約 600 MB。
+# bash switch.sh npu alt|shared：輪流 (Whisper-Medium 錄音中獨占 NPU、錄完載 LLM) 或共用 (Whisper-Small＋LLM 同時常駐)；不重開機
 set -euo pipefail
 TARGET=${1:?550|530}
 MODEL=${2:-qwen3:1.7b}
@@ -81,7 +82,36 @@ model)   # 已在 5.5.0：只換 LLM (與重置門檻)，改網頁服務的 drop
   echo "SWITCH MODEL $MODEL${LIVE:+ (錄音中 $LIVE)} DONE"
   exit 0
   ;;
-*) echo "usage: switch.sh 550|530|model [model] [reset_mb]"; exit 2;;
+npu)   # 已在 5.5.0：NPU 共用 (shared：Whisper-Small＋LLM 同時常駐) 或輪流 (alt：Whisper-Medium 錄音中獨占、錄完再載 LLM)
+  # 12-02 Andrew「先輪流用 NPU」：Medium 只有獨占 NPU 才載得起來 (共用群組 HAILO_COMMUNICATION_CLOSED)，和 4B 也放不下。
+  # 輪流＝hailo-ollama 不帶 VDEVICE_GROUP_ID (10-shared-vdevice.conf 改名 .off) → 網頁服務判定獨占模式：LLM keep_alive 0、
+  # 送 LLM 前先放開 Whisper；錄音中不預先整理、不即時翻譯。選項 B (PI5_HAILO_MODEL_LIVE) 在輪流模式拿掉。
+  # 退回：bash switch.sh npu shared
+  [ -f $API_DROP ] || { echo "SWITCH ABORT: 不在 5.5.0 (沒有 $API_DROP)"; exit 1; }
+  SHARED_DROP=/etc/systemd/system/hailo-ollama.service.d/10-shared-vdevice.conf
+  case "$MODEL" in
+  alt)
+    HEF=/home/pi/models/hailo10h-550/Whisper-Medium.hef
+    [ -f $HEF ] || { echo "SWITCH ABORT: 缺 $HEF"; exit 1; }
+    [ -f $SHARED_DROP ] && sudo mv $SHARED_DROP $SHARED_DROP.off
+    sudo sed -i -e '/^Environment=PI5_HAILO_MODEL_LIVE=/d' $API_DROP ;;
+  shared)
+    HEF=$WHISPER_HEF
+    [ -f $SHARED_DROP.off ] && sudo mv $SHARED_DROP.off $SHARED_DROP
+    [ -f $SHARED_DROP ] || { echo "SWITCH ABORT: 沒有 $SHARED_DROP(.off)"; exit 1; } ;;
+  *) echo "usage: switch.sh npu alt|shared"; exit 2;;
+  esac
+  sudo sed -i -e '/^Environment=PI5_WHISPER_HEF=/d' $API_DROP
+  echo "Environment=PI5_WHISPER_HEF=$HEF" | sudo tee -a $API_DROP >/dev/null
+  sudo systemctl daemon-reload
+  sudo systemctl restart hailo-ollama
+  sudo systemctl restart pi5-dispatcher-api
+  grep -h "GROUP" /etc/systemd/system/hailo-ollama.service.d/*.conf 2>/dev/null || echo "(hailo-ollama 沒有 VDEVICE_GROUP_ID：輪流模式)"
+  cat $API_DROP
+  echo "SWITCH NPU $MODEL DONE"
+  exit 0
+  ;;
+*) echo "usage: switch.sh 550|530|model [model] [reset_mb] [live] ｜ switch.sh npu alt|shared"; exit 2;;
 esac
 sudo systemctl daemon-reload
 echo "SWITCH $TARGET READY：sudo reboot，開機後跑 verify.sh $TARGET"

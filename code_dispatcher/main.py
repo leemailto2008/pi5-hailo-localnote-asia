@@ -397,6 +397,12 @@ def get_system_health() -> Dict[str, Any]:
         llm_backend_label = get_backend().label
     except Exception as e:
         print(f"[Health] llm backend probe failed: {e}")
+    npu: Dict[str, Any] = {}
+    try:
+        from npu_share import npu_models
+        npu = npu_models()
+    except Exception as e:
+        print(f"[Health] npu models probe failed: {e}")
 
     return {
         # redis／RQ 是舊的程式碼審查佇列，LocalNote 錄音、紀要、翻譯都不用 (2026-11-20 使用者同意不再算進健康狀態)；
@@ -405,6 +411,7 @@ def get_system_health() -> Dict[str, Any]:
         "redis_connected": redis_ok,   # 僅供參考 (舊佇列)，不影響 status
         "ollama_running": ollama_ok,
         "llm_backend": llm_backend_label,
+        "npu": npu,
         "available_models_count": len(active_models),
         "cpu_temperature_c": temp_c,
         "ram_available_mb": free_ram_mb,
@@ -1453,8 +1460,9 @@ class LiveAsrRequest(BaseModel):
 def _live_asr_config() -> Dict[str, Any]:
     from voice_pipeline import LIVE_SV_ON_BT, load_live_asr_preference
     import refine_transcript
+    from npu_share import npu_models
     return {"engine": load_live_asr_preference(), "sensevoice_unavailable": refine_transcript.check_available(),
-            "sensevoice_on_bluetooth": LIVE_SV_ON_BT}
+            "sensevoice_on_bluetooth": LIVE_SV_ON_BT, "npu": npu_models()}
 
 
 @app.get("/api/config/live_asr", tags=["Demo UI"])
