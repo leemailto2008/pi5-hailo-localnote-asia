@@ -1153,8 +1153,16 @@ def _recap_notes_en(recap: str, max_lines: int = 6, max_len: int = 160, topics=(
     multi = [n for n in names if " " in n]
     tail_re = re.compile(r"\b(\w+)[\s,]+(?:" + "|".join(re.escape(n) for n in multi) + r")\s*$", re.I) if multi else None
     keep_words = {"the", "a", "an", "on", "for", "to", "of", "with", "about", "our", "this", "that", "new"}
+    # 12-02 Whisper-Medium en_short 連逗號都沒有：「Kevin owns the testing customer order we agreed on a 30 unit trial order
+    # at the new price, and John will reply to Lotus Tech by Wednesday」→ 多字議題名稱後面接 we／I 的新句子前切開，
+    # 一句裡第二個人的交辦 (「, and John will …」) 也切開，不然待辦只抓到 Kevin＋John 的期限，John 那列不見
+    topic_we_re = re.compile(r"\s+(?=(?:" + "|".join(re.escape(n) for n in multi) + r")\s+(?:we|i)\b)", re.I) if multi else None
+    and_owner_re = re.compile(r",\s+and\s+(?=[A-Z][a-z]+\s+will\b)")   # 只認 will：「…March 15th, and Kevin owns…」維持原本一行
     for sent in re.split(r"(?<=[.!?;])\s+", recap or ""):
         pieces = split_re.split(sent) if split_re and len(sent) > 60 else [sent]
+        if topic_we_re:
+            pieces = [q for p in pieces for q in topic_we_re.split(p)]
+        pieces = [q for p in pieces for q in and_owner_re.split(p)]
         for piece in pieces:
             t = _EN_RECAP_FILLER_RE.sub("", piece.strip()).strip(" .,")
             if tail_re:

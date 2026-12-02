@@ -1479,3 +1479,15 @@ def test_expand_en_month_abbr_and_party_from_any_action_word():
         "- Sun Microsystems deal\n- Wed. meeting\n- demo Fri."                              # 不是星期／逐字稿沒有 Friday
     md = "## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| Customer reply | John | Wed |"
     assert "| Lotus Tech reply | John | Wednesday |" in ground_todo_table(md, tr)
+
+
+def test_en_recap_run_on_without_commas_splits_second_owner():
+    """12-02 Whisper-Medium en_short：總結沒逗號，John 的交辦黏在 Kevin 那句後面 → John 那列不見 (recap 缺 R訂單-客戶)。"""
+    recap = ("Okay, to wrap up Training names go to Mary by Thursday firmware. We decided to release the fix on March 15th "
+             "after 10 rounds of regression tests. and Kevin owns the testing customer order we agreed on a 30 unit trial order "
+             "at the new price, and John will reply to Lotus Tech by Wednesday. That's all for today, thank you everyone.")
+    notes = summary_utils._recap_notes_en(recap, topics=["training", "safety", "firmware update", "customer order"])
+    lines = notes.splitlines()
+    assert "- John will reply to Lotus Tech by Wednesday" in lines
+    assert "- customer order we agreed on a 30 unit trial order at the new price" in lines
+    assert "| reply to Lotus Tech | John | Wednesday |" in summary_utils.extract_todos(summary_utils._note_lines(notes))
