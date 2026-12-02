@@ -391,7 +391,7 @@ _CN_UNIT = {"十": 10, "百": 100, "千": 1000}
 # 國字數字後面接量詞／日期才換 (「九月二日」「十輪」「二十二人」)；「一起」「一下」這種一般用詞不動
 # 「百分之」的「百」不是 100 (N5：「百分之30」原本換成「100分之30」，fix_numerals 會把它當成修好的譯文顯示)
 # 「季」：「Q1」常翻成「第一季」(P13)
-_CN_NUM_RE = re.compile(r"[零〇一二兩两三四五六七八九十百千]+(?!(?<=百)分之)(?=[月日號号輪轮人位名台臺個个天週周年次場场小分秒萬万億亿%％倍款件條条家點点組组項项輛辆張张支季])")
+_CN_NUM_RE = re.compile(r"(?<![0-9])[零〇一二兩两三四五六七八九十百千]+(?!(?<=百)分之)(?=[月日號号輪轮人位名台臺個个天週周年次場场小分秒萬万億亿%％倍款件條条家點点組组項项輛辆張张支季])")
 # 逐字念的號碼 (「台北一零一」「三零二室」)：一整串國字數字 (前後不接十百千萬億)，開頭的「零」前面是中文字 (歸零)、結尾的「零」後面是中文字 (零件、零星)
 # 時那個零是旁邊的詞的，先去掉；剩下 3 個字以上、中間有零才換 (P13、P18)
 _CN_DIGIT_RUN_RE = re.compile(r"(?<![十百千萬万億亿])[零〇一二三四五六七八九]{3,}(?![十百千萬万億亿])")
@@ -427,8 +427,14 @@ def _cn_to_int(s: str) -> Optional[int]:
 _CN_PERCENT_RE = re.compile(r"百分之([零〇一二兩两三四五六七八九十百]+)")
 
 
+# 阿拉伯數字＋單位國字 (「2百台」「5千人」)：整個換成數值。12-02 日文測試會議 SenseVoice 寫「2百台」，原本「百」單獨被換成 100，
+# 變成「2100台」(錯的數字)。後面還接國字數字或阿拉伯數字 (「3千5百」) 的不換，_CN_NUM_RE 也不從阿拉伯數字後面開始，照原文留著。
+_DIGIT_UNIT_RE = re.compile(r"(?<![0-9.零〇一二兩两三四五六七八九十百千萬万億亿])([0-9]{1,3})([十百千])(?![零〇一二兩两三四五六七八九十百千萬万億亿0-9])")
+_DIGIT_UNIT_MUL = {"十": 10, "百": 100, "千": 1000}
+
+
 def cn_numerals_to_digits(text: str) -> str:
-    """「九月二日」→「9月2日」、「十輪」→「10輪」、「二十二人」→「22人」、「百分之六」→「6%」。"""
+    """「九月二日」→「9月2日」、「十輪」→「10輪」、「二十二人」→「22人」、「百分之六」→「6%」、「2百台」→「200台」。"""
     def repl(m: "re.Match") -> str:
         if m.group(0) in ("零", "〇"):      # 單獨一個「零」是一般用詞 (「零件」「零售」)，不是數字 0 (P13：「十家零件」→「10家0件」)
             return m.group(0)
@@ -445,7 +451,8 @@ def cn_numerals_to_digits(text: str) -> str:
     def repl_pct(m: "re.Match") -> str:
         v = _cn_to_int(m.group(1))
         return m.group(0) if v is None else f"{v}%"
-    out = _CN_NUM_RE.sub(repl, _CN_PERCENT_RE.sub(repl_pct, text))
+    out = _DIGIT_UNIT_RE.sub(lambda m: str(int(m.group(1)) * _DIGIT_UNIT_MUL[m.group(2)]), text)
+    out = _CN_NUM_RE.sub(repl, _CN_PERCENT_RE.sub(repl_pct, out))
     return _CN_DIGIT_RUN_RE.sub(_digit_run, out)
 
 

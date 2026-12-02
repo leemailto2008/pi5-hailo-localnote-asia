@@ -608,3 +608,11 @@ def test_fix_wrong_place_keeps_english_place_said_in_source():
     assert tt.postfix("新竹廠和 Taipei 101 那邊要對一下", "The plant and Taipei 101 need to check", "en") \
         == "The plant and Taipei 101 need to check"
     assert tt.postfix("新竹的聯華精密", "Lianghua Precision in Taichung", "en") == "Lianghua Precision in Hsinchu"   # 原本的修正照舊
+
+
+def test_digit_with_unit_numeral_not_turned_into_wrong_number():
+    """12-02 日文測試會議 SenseVoice 寫「2百台」：原本「百」單獨換成 100 → 「2100台」。"""
+    assert tt.cn_numerals_to_digits("サンプルを2百台、5千人、3十個") == "サンプルを200台、5000人、30個"
+    assert tt.cn_numerals_to_digits("3千5百台") == "3千5百台"            # 混寫的不猜，照原文
+    assert tt.cn_numerals_to_digits("百台で三日間、二百台") == "100台で3日間、200台"
+    assert tt.cn_numerals_to_digits("1.5千台") == "1.5千台"
