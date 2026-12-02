@@ -96,8 +96,15 @@ def cer_num(ref: str, hyp: str):
 
 
 def fact_hits(text: str, facts: dict) -> dict:
-    t = _fact_norm(text)
-    return {k: any(_fact_norm(v) in t for v in vs) for k, vs in facts.items()}
+    """事實是否出現在 text。另比一份國字數字轉阿拉伯數字的版本 (12-02 日文測試會議：SenseVoice 寫「九月二日」「三十名」，
+    事實是「9月2日」「30名」，原本全算沒抓到)；只會多算命中，不會少。"""
+    hays = [_fact_norm(text)]
+    if cn2an is not None:
+        try:
+            hays.append(_fact_norm(_cn_digits(text or "")))
+        except Exception as e:
+            _log.debug("fact_hits 國字數字轉換略過：%s", e)
+    return {k: any(_fact_norm(v) in t for v in vs for t in hays) for k, vs in facts.items()}
 
 
 def recall(hits: dict) -> float:

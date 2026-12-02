@@ -43,7 +43,7 @@ LANGS = {
         "facts": {
             "T1訓練-日期": ["9月2日"], "T1訓練-名額": ["30名", "30人", "30"], "T1訓練-已報名": ["22"],
             "T1訓練-剩餘": ["8名", "8人"], "T1訓練-負責人": ["メアリー", "メアリ", "Mary"],
-            "T2工安-警示燈": ["8個", "八個"], "T2工安-期限": ["8月15日"], "T2工安-負責人": ["デビッド", "デイビッド", "David"],
+            "T2工安-警示燈": ["8個", "八個"], "T2工安-期限": ["8月15日"], "T2工安-負責人": ["デビッド", "デビット", "デイビッド", "David"],
             "T3韌體-上線": ["3月15日"], "T3韌體-輪數": ["10回"], "T3韌體-台數": ["100台"], "T3韌體-負責人": ["ケビン", "Kevin"],
             "T4訂單-客戶": ["ロータス", "Lotus"], "T4訂單-數量": ["200"], "T4訂單-日期": ["2月28日"],
             "T4訂單-折扣": ["6パーセント", "6%", "6％"], "T4訂單-試單": ["30台"], "T4訂單-負責人": ["ジョン", "John"], "T4訂單-回覆": ["水曜"],
@@ -183,8 +183,18 @@ LANGS = {
     },
 }
 
+# 紀要不一定用會議的語言寫 (12-02：fr／es／ms 的紀要是英文、ja／ar 是中文)：recap 檢查點另收英文與中文紀要的寫法
+RECAP_ANY = {"R訓練-負責人": ["Mary", "Marie", "瑪麗", "瑪莉", "麥莉", "メアリー", "ماري"],
+             "R韌體-日期": ["March 15", "15 March", "15 Mar", "Mar 15", "3月15日", "3/15", "15 mars", "15 de marzo", "15 Mac", "15 مارس", "١٥ مارس"],
+             "R韌體-負責人": ["Kevin", "凱文", "ケビン", "كيفن"],
+             "R訂單-客戶": ["Lotus", "蓮花", "ロータス", "لوتس"],
+             "R訂單-負責人": ["John", "約翰", "ジョン", "جون"],
+             "R訂單-期限": ["Wednesday", "Wed", "週三", "星期三", "水曜", "mercredi", "miércoles", "Rabu", "الأربعاء"]}
+
 for lang, d in LANGS.items():
     assert len(d["lines"]) == len(SPK), lang
+    for k, vs in RECAP_ANY.items():
+        d["recap_facts"][k] = d["recap_facts"].get(k, []) + [v for v in vs if v not in d["recap_facts"].get(k, [])]
     fx = {"schema": 1, "title": d["title"], "minutes": 2.3, "lang": lang, "facts": d["facts"], "recap_facts": d["recap_facts"],
           "topic_keywords": d["topic_keywords"], "n_topics": 4, "voices": d["voices"],
           "lines": [[s, t] for s, t in zip(SPK, d["lines"])],
