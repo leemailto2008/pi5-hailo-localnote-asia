@@ -170,7 +170,11 @@ def release_llm_for_recording() -> bool:
         _reset_state["running"] = True
     t0 = time.time()
     try:
-        _restart_hailo_ollama()
+        # 重啟期間擋住 STT (同 reset_group)：hailo-ollama 正在載入 4B 時停下來要約 1 分鐘 (12-02 .228 56.8 s)，
+        # 這段時間 Whisper 開 NPU 會 HAILO_OUT_OF_PHYSICAL_DEVICES；擋住讓切片排隊等，不要失敗或退回 CPU。
+        from stt_worker import stt_worker
+        with stt_worker.paused():
+            _restart_hailo_ollama()
         print(f"[NpuShare] 輪流模式：錄音開始，卸掉常駐的 LLM (重啟 hailo-ollama {time.time() - t0:.1f} s)", flush=True)
         return True
     except Exception as e:

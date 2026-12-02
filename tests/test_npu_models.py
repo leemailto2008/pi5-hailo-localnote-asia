@@ -43,12 +43,16 @@ def test_release_llm_only_in_alternate_mode_with_resident_llm(monkeypatch):
     lb = _lb()
     restarts = []
     monkeypatch.setattr(npu_share, "_restart_hailo_ollama", lambda: restarts.append(1))
+    import contextlib
+    from stt_worker import stt_worker
+    paused = []
+    monkeypatch.setattr(stt_worker, "paused", lambda: (paused.append(1), contextlib.nullcontext())[1])   # 重啟時擋住 STT
     monkeypatch.setitem(npu_share._reset_state, "running", False)
     monkeypatch.setattr(lb, "HAILO_KEEP_ALIVE", 1800)
     monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: "HAILO_OLLAMA_SHARED")
     assert npu_share.release_llm_for_recording() is False and restarts == []
     monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: None)
-    assert npu_share.release_llm_for_recording() is True and restarts == [1]
+    assert npu_share.release_llm_for_recording() is True and restarts == [1] and paused == [1]
     assert npu_share._reset_state["running"] is False
     monkeypatch.setattr(lb, "HAILO_KEEP_ALIVE", 0)
     assert npu_share.release_llm_for_recording() is False and restarts == [1]
