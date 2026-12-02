@@ -32,7 +32,10 @@ def _convert_keeping_zhichi(text: str, convert) -> str:
 
 # 表示星期的「周」→「週」(Whisper-Medium 寫「周會」「周五」「上周」，台灣用「週」；SenseVoice 經 s2twp 已是「週」)。
 # 「四周」可能是四週也可能是周圍，不動；「周邊、周圍、周到」不在這些搭配裡。
-_TW_WEEK_RE = re.compile(r"周(?=[會報末休一二三四五六日])|(?<=[上下本每這])周")
+_TW_WEEK_RE = re.compile(r"周(?=[會報末休一二三四五六日])|(?<=[上下本每這])周"
+                         # 「可以撐四周」「三周後」「兩周內」：國字數字＋周，前面是「撐」或後面接「後／內／左右」才是幾週
+                         r"|(?<=撐[一二兩三四五六七八九十])周|(?<=撐[一二兩三四五六七八九十]{2})周"
+                         r"|(?<=[一二兩三四五六七八九十])周(?=後|內|左右)")
 
 
 def _taiwan_usage_fixes(text: str) -> str:
@@ -1214,6 +1217,22 @@ def _split_topic_start(clause: str) -> List[str]:
     return [before, after] if len(before) >= 3 else [clause]
 
 
+def _move_trailing_topic(clauses: List[str]) -> List[str]:
+    """「待辦事項是李協理安排回歸測試庫存」＋下一句「決議是下一批…」：STT 漏了「方面」(12-02 Whisper-Medium 10 分)，
+    下一個議題名稱黏在上一句尾巴、待辦變成「安排回歸測試庫存」。上一句以已知議題名稱結尾、下一句以「決議」開頭時，
+    把議題名稱移到下一句前面 (補成「庫存方面」)。"""
+    out = list(clauses)
+    for i in range(len(out) - 1):
+        if not re.match(r"決議\s*(?:是|為)", out[i + 1]):
+            continue
+        for t in _RECAP_TOPICS:
+            if out[i].endswith(t) and len(out[i]) > len(t) + 2:
+                out[i] = out[i][:-len(t)].rstrip(" ,，")
+                out[i + 1] = f"{t}方面，{out[i + 1]}"
+                break
+    return out
+
+
 def recap_notes(recap: str, max_lines: int = 6, max_len: int = 50) -> str:
     """長會議的結尾總結改用逐字稿原句：依逗號／句號切成子句，去掉客套話；遇到「X方面」就換行 (一行一個議題)，
     同一議題內再依序打包成 <= max_len 字的條列。
@@ -1232,6 +1251,7 @@ def recap_notes(recap: str, max_lines: int = 6, max_len: int = 50) -> str:
     clauses = [_RECAP_FILLER_SUB.sub("", c).strip() for c in clauses]
     clauses = [c for c in clauses if len(c) >= 3 and not _RECAP_INTRO_RE.fullmatch(c)]
     clauses = [x for c in clauses for x in _split_topic_start(c)]
+    clauses = _move_trailing_topic(clauses)
     groups: List[List[str]] = []
     for c in clauses:
         # 「X方面」開新的一行；議題名稱被 STT 聽丟時，同一行出現第二個「決議是」也另起一行
@@ -1718,7 +1738,8 @@ def _note_lines(notes: str) -> List[str]:
 
 # 「待辦事項十個部門週四前…」：STT 常漏掉「是」，有「事項」兩字時「是」可省略 (11-02 30 分鐘 e2e)
 # STT 常在「待辦事項」與負責人之間多打標點 (「待辦事項,是蔡組長,負責工安複訓」，95 份裡 11 次)，標點一起吃掉
-_TODO_MARK_RE = re.compile(r"待辦事項\s*[,，、.]?\s*(?:是|為|：|:)?\s*[,，、.]?\s*|待辦\s*(?:是|為|：|:)\s*[,，、.]?\s*")
+# 「待辦事項市李協理…」：SenseVoice 把「是」聽成「市」(12-02 .228 10 分)；「市場部／市政／市區」不算
+_TODO_MARK_RE = re.compile(r"待辦事項\s*[,，、.]?\s*(?:是|為|市(?![場政區])|：|:)?\s*[,，、.]?\s*|待辦\s*(?:是|為|：|:)\s*[,，、.]?\s*")
 _CLAUSE_SPLIT_RE = re.compile(r"[，；;。]|,(?!\d)")          # 不切「1,200」這類數字
 _ACTION_LEAD_RE = re.compile(r"^(?:在|於|要|會|將|請|負責|之前|以前|前|是)+")   # 「劉課長是訂單調貨」
 

@@ -1499,4 +1499,20 @@ def test_taiwan_usage_keeps_shebei_and_week_zhou():
     assert f("上線前先在100台设备上試跑") == "上線前先在100台設備上試跑"
     assert f("100台設備") == "100台設備"
     assert f("今天的周會，周五回報，上周三樓，下周會再安排") == "今天的週會，週五回報，上週三樓，下週會再安排"
-    assert f("撐四周，周邊環境") == "撐四周，周邊環境"          # 四周 (可能是周圍)、周邊 不動
+    assert f("四周都是人，周邊環境") == "四周都是人，周邊環境"   # 單獨的四周 (可能是周圍)、周邊 不動；「撐四周」見下一個測試
+
+
+def test_recap_topic_glued_before_decision_and_shi_misheard():
+    """12-02 .228 10 分：Medium 漏「方面」→「安排回歸測試庫存，決議是…」；SenseVoice「待辦事項市李協理」(是→市)。"""
+    recap = ("最後總結一下韌體方面,決議是韌體修正版10月11日上線。待辦事項是李協理安排回歸測試庫存，決議是下一批3000臺11月5日到貨"
+             "待辦事項是劉課長是訂單調貨，訂單方面,決議是先簽50臺試單。待辦事項是林主任週三前回復華新機電，今天就到這裡,謝謝大家!")
+    notes = summary_utils.recap_notes(recap)
+    assert "安排回歸測試庫存" not in notes and "- 庫存方面，決議是下一批3000臺11月5日到貨" in notes
+    assert summary_utils._TODO_MARK_RE.split("待辦事項市李協理週會報告")[-1] == "李協理週會報告"
+    assert summary_utils._TODO_MARK_RE.split("待辦事項市場部週五前交初稿")[-1].startswith("市場部")
+
+
+def test_taiwan_week_after_chinese_numerals():
+    f = summary_utils.tw_convert(lambda t: t)
+    assert f("大約可以撐四周，三周後交貨，兩周內完成") == "大約可以撐四週，三週後交貨，兩週內完成"
+    assert f("四周都是人，周邊設備") == "四周都是人，周邊設備"
