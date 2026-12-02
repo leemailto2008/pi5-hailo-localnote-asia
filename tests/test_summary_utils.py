@@ -1537,3 +1537,43 @@ def test_month_slash_day_due_grounded_against_written_dates():
           "| 其他 | 許經理 | 3/16 |")
     out = ground_todo_table(md, tr)
     assert "| 再教育 | 許經理 | 8/15 |" in out and "| 修正版 | 許經理 | 3/15前 |" in out and "| 其他 | 許經理 | - |" in out
+
+
+# 12-03 .228 輪流模式 3 分 (Whisper-Medium＋4B)：4B 把日期寫成 M/D、STT 把「決議是替代料」聽成「決議實體代表」
+_TR_4B_MD = ("第一個議題是供應商星光材料的電源精影片交期延到10月10日,比原本晚了7天，替代料已經在驗證目前良率是90，"
+             "請李協理跟對方確認,週五回報，第二個議題是預算，明年品保部的預算是200萬元,其中硬體佔30萬元。"
+             "人力的部分要再增加二位工程師預算表請劉課長在10月7日前送到財務部，"
+             "第三個議題是招募業務部目前缺二個職缺，下週會再安排四場面試,由王經理主持。希望在12月3日前完成報到。"
+             "好,最後總結一下，供應商方面,決議實體代表持續驗證。待辦事項是李協理週五回報星光材料的交期，"
+             "預算方面,決議是品保部明年預算200萬元,待辦事項是劉課長送預算表，今天就到這裡,謝謝大家!")
+
+
+def test_merge_body_todos_slash_date_same_as_written_date():
+    md = ("## 摘要\n- 供應商交期延至10/10，差7天。\n\n## 待辦\n| 事項 | 負責人 | 時間 |\n| --- | --- | --- |\n"
+          "| 劉課長送預算表 | 劉課長 | 10/7前 |\n| 王經理主持面試 | 王經理 | 12/3前 |\n\n## 決議\n- 品保部預算200萬元。\n")
+    out = summary_utils.merge_body_todos(md, _TR_4B_MD)
+    assert "10月7日前" not in out and "12月3日前" not in out      # 同一負責人、同一天：不另補一列
+    owners = [l.split("|")[2].strip() for l in out.splitlines() if l.startswith("| ") and "---" not in l][1:]
+    assert owners.count("劉課長") == 1 and owners.count("王經理") == 1
+
+
+def test_fill_missing_topics_slash_date_counts_as_said():
+    md = ("## 摘要\n- 供應商交期延至10/10，差7天；李協理週五回報。\n- 品保部預算200萬，硬體30萬。\n\n"
+          "## 待辦\n| 事項 | 負責人 | 時間 |\n| --- | --- | --- |\n| 送預算表 | 劉課長 | 10/7前 |\n\n## 決議\n- 品保部預算200萬元。\n")
+    out = summary_utils.fill_missing_topics(md, _TR_4B_MD)
+    assert "電源精影片" not in out           # 供應商那段已寫 (10/10＝10月10日、7天)，不再補原句
+    assert "招募" in out or "面試" in out     # 真的漏掉的議題照補
+
+
+def test_merge_recap_decision_without_shi_not_duplicated():
+    md = ("## 摘要\n- 供應商交期延至10/10。\n\n## 待辦\n| 事項 | 負責人 | 時間 |\n| --- | --- | --- |\n"
+          "| 李協理週五回報交期 | 李協理 | 週五 |\n| 劉課長送預算表 | 劉課長 | 10/7前 |\n\n"
+          "## 決議\n- 供應商實體代表持續驗證。\n- 品保部預算200萬元。\n")
+    out = summary_utils.merge_recap_into_minutes(md, _TR_4B_MD)
+    assert "供應商方面" not in out
+    assert out.count("實體代表持續驗證") == 1
+
+
+def test_slash_dates_to_cn_only_real_month_day():
+    assert summary_utils._slash_dates_to_cn("10/7前、2/3停機、3/15-3/20") == "10月7日前、2月3日停機、3月15日-3月20日"
+    assert summary_utils._slash_dates_to_cn("24/7 值班、13/5、2026/12/3、1.5/2") == "24/7 值班、13/5、2026/12/3、1.5/2"

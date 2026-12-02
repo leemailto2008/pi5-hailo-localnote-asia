@@ -2274,7 +2274,9 @@ def merge_recap_into_minutes(md: str, transcript: str, max_rows: int = 6, max_de
                 if not kept:        # 整條就是表上已有的待辦 (「待辦事項是王經理主持面試」)：不當決議
                     continue
                 d = kept[0]
-                core = _CLAUSE_SPLIT_RE.split(re.split(r"決議\s*(?:是|為|：|:)", d, maxsplit=1)[-1])[0].strip()
+                # 「是」可省：STT 把「決議是替代料」聽成「決議實體代表」時，舊式整句不切、core 變成「供應商方面」，
+                # 已寫在決議段的同一件事又被補一條 (12-03 .228 3 分 4B)
+                core = _CLAUSE_SPLIT_RE.split(re.split(r"決議\s*(?:是|為|：|:)?", d, maxsplit=1)[-1])[0].strip()
                 # 「決議是12日前完成報到待辦事項是王經理主持面」：STT 沒斷句時待辦黏在決議後面，比對只看決議本身
                 core = _TODO_MARK_RE.split(core, 1)[0].strip()
             elif not _CJK_RE.search(line) and (md_ := _DECISION_RE.search(line)):     # 英文總結：「we agreed on …」
@@ -2570,9 +2572,18 @@ def _zh_small_num(t: str) -> int:
     return (_ZH_DIGIT[a] if a else 1) * 10 + (_ZH_DIGIT[b] if b else 0)
 
 
+_MD_SLASH_RE = re.compile(r"(?<![\d/.])(1[0-2]|0?[1-9])/(3[01]|[12]\d|0?[1-9])(?![\d/.])")
+
+
+def _slash_dates_to_cn(text: str) -> str:
+    """「10/7」→「10月7日」：模型 (4B) 常把日期寫成 M/D，逐字稿是「10月7日」；比對前統一 (12-03 .228 3 分 4B：
+    「| 劉課長送預算表 | 劉課長 | 10/7前 |」又被補一列「| 送到財務部 | 劉課長 | 10月7日前 |」，摘要「交期延至10/10」的議題又補一條)。"""
+    return _MD_SLASH_RE.sub(lambda m: f"{int(m.group(1))}月{int(m.group(2))}日", text or "")
+
+
 def _fact_text(text: str) -> str:
-    """比對用：去掉空白與標點、臺／台統一、「十二月三日／百分之九十／十五位」改成阿拉伯數字。"""
-    t = re.sub(r"[\s，,。、：:；;|\-]", "", text or "").replace("台", "臺").replace("％", "%")
+    """比對用：去掉空白與標點、臺／台統一、「10/7」改「10月7日」、「十二月三日／百分之九十／十五位」改成阿拉伯數字。"""
+    t = re.sub(r"[\s，,。、：:；;|\-]", "", _slash_dates_to_cn(text)).replace("台", "臺").replace("％", "%")
     t = re.sub(r"(?<=[萬億千])元", "", t)        # 「200萬元」與「200萬」算同一個數量 (11-05 3 分鐘 e2e：預算那段被重複補了一條)
     t = re.sub(r"百分之([一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九]|\d+)",
                lambda m: f"{m.group(1) if m.group(1).isdigit() else _zh_small_num(m.group(1))}%", t)
@@ -2700,7 +2711,8 @@ def merge_body_todos(md: str, transcript: str, max_rows: int = 10) -> str:
             filled[k] = [c[0], owner, c[2] if c[2] not in _TODO_SKIP else when] + c[3:]
             continue
         same = [c for c in known if c[1] not in _TODO_SKIP and (owner in c[1] or c[1] in owner)
-                and (norm(c[2]) == norm(when) or len(set(norm(item)) & set(norm(c[0]))) >= 2
+                and (_slash_dates_to_cn(norm(c[2])) == _slash_dates_to_cn(norm(when))   # 「10/7前」與「10月7日前」同一天
+                     or len(set(norm(item)) & set(norm(c[0]))) >= 2
                      # 「| 送預算表 | 劉課長 | - |」與「預算表請劉課長在10月7日前送到財務部」：沒寫期限的列與交辦那句有三個字相連
                      or (c[2] in _TODO_SKIP and run(c[0]) >= 3))]
         if same:
