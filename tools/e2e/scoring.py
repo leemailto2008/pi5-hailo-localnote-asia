@@ -101,13 +101,27 @@ def cer_num(ref: str, hyp: str):
     return round(levenshtein(r, h) / max(1, len(r)), 4)
 
 
+# 事實比對另加的數字寫法 (只用在 fact_hits，cer_num 不變)：cn2an 不轉單獨的「百台」，「2百台」也不轉 (12-02 日文測試會議
+# SenseVoice 寫「百台で三日間」「サンプルを2百台」，事實「100台」「200」算沒抓到)。單獨的「千萬」「百萬」不換 (「千萬不要」)。
+_FACT_BARE_UNIT_RE = re.compile(r"(?<![零〇一二兩两三四五六七八九十百千萬万億亿0-9])([百千])(?=[台臺人名個个件位家張张輛辆])")
+_FACT_DIGIT_UNIT_RE = re.compile(r"(?<![0-9.零〇一二兩两三四五六七八九十百千萬万億亿])([0-9]{1,3})([十百千])"
+                                 r"(?![零〇一二兩两三四五六七八九十百千萬万億亿0-9])")
+_FACT_UNIT_MUL = {"十": 10, "百": 100, "千": 1000}
+
+
+def _fact_num_variant(text: str) -> str:
+    t = _FACT_BARE_UNIT_RE.sub(lambda m: "一" + m.group(1), text or "")
+    t = _FACT_DIGIT_UNIT_RE.sub(lambda m: str(int(m.group(1)) * _FACT_UNIT_MUL[m.group(2)]), t)
+    return _cn_digits(t)
+
+
 def fact_hits(text: str, facts: dict) -> dict:
     """事實是否出現在 text。另比一份國字數字轉阿拉伯數字的版本 (12-02 日文測試會議：SenseVoice 寫「九月二日」「三十名」，
     事實是「9月2日」「30名」，原本全算沒抓到)；只會多算命中，不會少。"""
     hays = [_fact_norm(text)]
     if cn2an is not None:
         try:
-            hays.append(_fact_norm(_cn_digits(text or "")))
+            hays += [_fact_norm(_cn_digits(text or "")), _fact_norm(_fact_num_variant(text))]
         except Exception as e:
             _log.debug("fact_hits 國字數字轉換略過：%s", e)
     return {k: any(_fact_norm(v) in t for v in vs for t in hays) for k, vs in facts.items()}

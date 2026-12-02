@@ -130,3 +130,13 @@ def test_arabic_orthographic_variants_not_counted():
     import scoring
     assert scoring.norm("إصدار ٢٠٠ على") == scoring.norm("اصدار 200 علي")
     assert scoring.fact_hits("قبل ١٥ مارس", {"d": ["15 مارس"]}) == {"d": True}
+
+
+def test_fact_hits_bare_and_digit_unit_numerals():
+    """12-02 日文測試會議：「百台で三日間」「2百台」對得到事實「100台」「200」；「千萬不要」不會變成數字。"""
+    import scoring
+    if scoring.cn2an is None:
+        return
+    tr = "全面展開の前に百台で三日間動かします。サンプルを2百台欲しいそうです。"
+    assert scoring.fact_hits(tr, {"a": ["100台"], "b": ["200"]}) == {"a": True, "b": True}
+    assert scoring.fact_hits("千萬不要忘記", {"c": ["1000"]}) == {"c": False}
