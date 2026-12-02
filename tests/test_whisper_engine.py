@@ -766,12 +766,12 @@ def test_medium_long_slice_is_split_in_two(fake_engine, monkeypatch):
     assert len(small._s2t.calls) == 1
 
 
-def test_french_slice_is_not_split(fake_engine, monkeypatch):
+def test_foreign_language_slice_is_also_split(fake_engine, monkeypatch):
     monkeypatch.setattr(eng, "_WHISPER_SPLIT_ENV", "")
-    e = fake_engine(["Le premier sujet est la formation, il y a une formation le 2 septembre."])
+    e = fake_engine(["Hay un curso el 2 de septiembre,", "con 30 plazas."])
     e.hef_path = "Whisper-Medium.hef"
-    e.transcribe(_speech(9.0), language="fr", repetition_penalty=1.1)
-    assert len(e._s2t.calls) == 1
+    r = e.transcribe(_speech(9.0), language="es", repetition_penalty=1.1)
+    assert len(e._s2t.calls) == 2 and r["raw_text"] == "Hay un curso el 2 de septiembre, con 30 plazas."
 
 
 def test_split_joins_english_with_space_and_keeps_detected_language(fake_engine, monkeypatch):
@@ -790,8 +790,8 @@ def test_split_threshold_env_override(monkeypatch):
     assert eng.whisper_split_sec("Whisper-Small") == 6.5
     monkeypatch.setattr(eng, "_WHISPER_SPLIT_ENV", "")
     assert eng.whisper_split_sec("Whisper-Medium") == 7.0 and eng.whisper_split_sec("Whisper-Small") == 0.0
-    # 語系指定中日韓以外不切 (12-02 法文同切點：不切 5.52%、切 6.54%)；auto／zh 照切
-    assert eng.whisper_split_sec("Whisper-Medium", "fr") == 0.0 and eng.whisper_split_sec("Whisper-Medium", "en") == 0.0
+    # 不分語系都切 (12-02 同切點：西 5.65 → 2.57%、馬來 12.69 → 4.58%、阿拉伯 18.97 → 13.36%；法文 5.52 → 6.54% 是例外)
+    assert eng.whisper_split_sec("Whisper-Medium", "fr") == 7.0 and eng.whisper_split_sec("Whisper-Medium", "ar") == 7.0
     assert eng.whisper_split_sec("Whisper-Medium", "zh") == 7.0 and eng.whisper_split_sec("Whisper-Medium", None) == 7.0
     assert eng.whisper_split_sec("Whisper-Medium", "auto") == 7.0
 

@@ -34,17 +34,13 @@ WHISPER_TIMEOUT_MIN_S = float(os.environ.get("PI5_WHISPER_TIMEOUT_MIN_S", "30"))
 _WHISPER_SPLIT_ENV = os.environ.get("PI5_WHISPER_SPLIT_SEC", "").strip()
 
 
-# 12-02 同錄音同切點對照 (PI5_WHISPER_SPLIT_SEC=0 vs 7)：中文 3 分 5.65 → 2.26% (有 5 片結尾掉字)、中文 5 分 2.15 → 2.76%、
-# 法文 fr_short 5.52 → 6.54%。切兩半救得回結尾掉字，沒掉字時切點自己帶進一點錯；中文平均變好、法文變差
-# → 語系指定成中日韓以外 (法、英…) 時不切；auto 照中文切。
-_SPLIT_LANGS = ("zh", "yue", "ja", "ko")
-
-
+# 12-02 同錄音同切點對照 (PI5_WHISPER_SPLIT_SEC=0 vs 7，Medium)：中文 3 分 5.65 → 2.26% (有 5 片結尾掉字)、中文 5 分 2.15 → 2.76%、
+# 法文 5.52 → 6.54%、阿拉伯文 18.97 → 13.36%、馬來文 12.69 → 4.58%、西班牙文 5.65 → 2.57%。六份裡四份大幅變好、兩份小幅變差
+# → 不分語系都切 (16:1x 只看法文一份就改成「中日韓以外不切」(0e9a841)，西／馬來／阿拉伯文反而變差，已改回)。
+# language 參數保留給呼叫端，目前不影響。
 def whisper_split_sec(model_name: str, language: Optional[str] = None) -> float:
     if _WHISPER_SPLIT_ENV:
         return float(_WHISPER_SPLIT_ENV)
-    if language and language.lower() not in ("auto",) + _SPLIT_LANGS:
-        return 0.0
     return 7.0 if "medium" in (model_name or "").lower() else 0.0
 
 
