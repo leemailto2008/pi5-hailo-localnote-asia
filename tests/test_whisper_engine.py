@@ -782,3 +782,12 @@ def test_split_threshold_env_override(monkeypatch):
     assert eng.whisper_split_sec("Whisper-Small") == 6.5
     monkeypatch.setattr(eng, "_WHISPER_SPLIT_ENV", "")
     assert eng.whisper_split_sec("Whisper-Medium") == 7.0 and eng.whisper_split_sec("Whisper-Small") == 0.0
+
+
+def test_whole_phrase_repeat_collapsed_only_for_chinese():
+    """12-02 .228 Medium：5.7 s 切片整句講兩次；英文、短重複、數字不動。"""
+    pp = eng.postprocess_transcript
+    assert pp("第二個議題是新版ERP系統上線第二個議題是新版ERP系統上線", "zh") == pp("第二個議題是新版ERP系統上線", "zh")
+    assert pp("謝謝大家謝謝大家", "zh") == pp("謝謝大家謝謝大家", "zh") and "謝謝大家謝謝大家" in pp("謝謝大家謝謝大家", "zh")
+    en = "The eight products are expected to be shared by five of the five of the members."
+    assert pp(en, "en") == pp(en, "en") and "five of the five of the" in pp(en, "en")

@@ -652,6 +652,8 @@ _SPACED_DATE_RE = re.compile(r"(?<!\d)(1[0-2]|[1-9])\s*月\s*(3[01]|[12]\d|[1-9]
 # 「日前」聽成「之前」：「2月15之前提出」6 處。只認 1–12 月、1–31 日；後面接數量詞 (萬、元、台、次…) 的不動。
 _MONTH_MISHEARD_DATE_RE = re.compile(
     r"(?<![\d.%月\-])(1[0-2]|[1-9])\s*[日於夜\-]\s*(?:\1\s*[日於夜\-]\s*)?(3[01]|[12]\d|[1-9])\s*日")
+_DUP_PHRASE_RE = re.compile(r"([^\s，,。.!！?？、]{2}[^\n]{4,}?)[，,。.\s]*\1")
+_CJK_CHAR_RE = re.compile(r"[一-鿿]")
 _REPEATED_DAY_RE = re.compile(r"(?<![\d.])(1[0-2]|[1-9])\s*月\s*(3[01]|[12]\d|[1-9])\s*[\-日]\s*\2\s*日")
 _DAY_AS_MONTH_RE = re.compile(r"(?<![\d.])(1[0-2]|[1-9])\s*月\s*(3[01]|[12]\d|[1-9])\s*月(?=\s*(?:前|之前|上|開|到))")
 _DAY_BEFORE_RE = re.compile(r"(?<![\d.])(1[0-2]|[1-9])\s*月\s*(3[01]|[12]\d|[1-9])\s*之前")
@@ -788,6 +790,9 @@ def postprocess_transcript(raw_text: str, language: Optional[str] = None) -> str
     final_text = re.sub(r"(，\s*){2,}", "，", final_text)
     # 重複字幻覺只縮文字、不縮數字 (2026-11-23 修正：「分機 1111」被縮成「分機 1」)
     final_text = re.sub(r"\b([^\W\d])\1{3,}\b", r"\1", final_text)
+    # 整句重複幻覺：含 4 個以上中文字、6 字以上的同一段緊接著出現兩次只留一次 (12-02 .228 Medium 5.7 s 切片：
+    # 「第二個議題是新版ERP系統上線第二個議題是新版ERP系統上線」)。.228 已存 1,785 片原始輸出只有這 1 片會改；英文不動。
+    final_text = _DUP_PHRASE_RE.sub(lambda m: m.group(1) if len(_CJK_CHAR_RE.findall(m.group(1))) >= 4 else m.group(0), final_text)
 
     # Clean leading/trailing punctuation artifacts (dashes, commas, dots)
     final_text = re.sub(r"^[\s\-,\.，。]+", "", final_text)
