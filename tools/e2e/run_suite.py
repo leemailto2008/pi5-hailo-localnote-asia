@@ -35,8 +35,10 @@ def case_specs(minutes, en, fixtures_dir, data_dir):
     for name in en:
         fx = os.path.join(fixtures_dir, f"meeting_{name}.json")
         with open(fx, encoding="utf-8") as f:
-            mins = float(json.load(f)["minutes"])
-        specs.append({"label": name, "title": f"英文 {name}", "minutes": mins,
+            meta = json.load(f)
+        mins = float(meta["minutes"])
+        lang_name = {"en": "英文", "fr": "法文"}.get(meta.get("lang", "en"), meta.get("lang", ""))
+        specs.append({"label": name, "title": f"{lang_name} {name}", "minutes": mins,
                       "fixture": fx, "wav": os.path.join(data_dir, f"meeting_{name}.wav")})
     return specs
 
@@ -97,7 +99,8 @@ def write_markdown(path, cases, meta):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--minutes", nargs="+", type=float, default=None, help="數字長度案例；只給 --en 時不預設跑 1 3")
-    ap.add_argument("--en", nargs="+", default=[], choices=["en_short", "en_long"], help="英文測試會議")
+    ap.add_argument("--en", nargs="+", default=[], choices=["en_short", "en_long", "fr_short"],
+                    help="外語測試會議 (英文 en_short／en_long；法文 fr_short，12-02 en_short 的法文版)")
     ap.add_argument("--data", default=os.environ.get("LN_E2E_DATA", "/home/pi/ln_e2e/data"), help="測試 WAV 目錄")
     ap.add_argument("--fixtures", default=os.path.join(HERE, "fixtures"))
     ap.add_argument("--thresholds", default=os.path.join(HERE, "thresholds.json"))
