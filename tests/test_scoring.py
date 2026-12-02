@@ -123,3 +123,10 @@ def test_swap_gate_uses_total_not_growth():
     res = dict(res, swap_max_mb=600)
     checks = {c["check"]: c for c in scoring.evaluate(_result(resources=res), th)}
     assert not checks["swap_max_mb"]["passed"]
+
+
+def test_arabic_orthographic_variants_not_counted():
+    """12-02 ar_short：alef 的 hamza 寫法、ى／ي、東阿拉伯數字不算錯 (阿拉伯文 ASR 評分慣例)。"""
+    import scoring
+    assert scoring.norm("إصدار ٢٠٠ على") == scoring.norm("اصدار 200 علي")
+    assert scoring.fact_hits("قبل ١٥ مارس", {"d": ["15 مارس"]}) == {"d": True}

@@ -31,13 +31,19 @@ def to_tw(text: str) -> str:
     return text or ""
 
 
+# 阿拉伯文評分前的標準化 (阿拉伯文 ASR 評分的慣例，12-02 ar_short)：alef 的 hamza 寫法 (أ إ آ ٱ) 都算 ا、ى 算 ي，
+# 東阿拉伯數字算阿拉伯數字；母音符號 (tashkeel) 本來就因 unicodedata 類別 M 不計。只影響阿拉伯字母，其他語言不變。
+_AR_NORM = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ى": "ي",
+                          **{chr(0x0660 + i): str(i) for i in range(10)}})
+
+
 def norm(text: str) -> str:
-    """CER 用：轉台灣繁體，只留文字與數字。"""
-    return "".join(c for c in to_tw(text) if unicodedata.category(c)[0] in ("L", "N"))
+    """CER 用：轉台灣繁體，只留文字與數字 (阿拉伯文另做 _AR_NORM)。"""
+    return "".join(c for c in to_tw(text).translate(_AR_NORM) if unicodedata.category(c)[0] in ("L", "N"))
 
 
 def _fact_norm(text: str) -> str:
-    t = to_tw(text or "").lower()            # 英文事實不分大小寫；中文不受影響
+    t = to_tw(text or "").translate(_AR_NORM).lower()     # 英文事實不分大小寫；中文不受影響
     return t.replace(" ", "").replace("　", "").replace("臺", "台").replace("％", "%").replace("，", ",")
 
 
