@@ -816,6 +816,53 @@ def _grounded(cell: str, tr_norm: str, due: bool = False) -> bool:
     return bool(core) and core != norm and bool(_DUE_HAS_DATE_RE.search(core)) and core in tr_norm
 
 
+# 英文紀要的星期／月份在其他語言逐字稿裡的寫法 (12-02 外語測試會議：法／西／馬來文會議的紀要是英文，期限「Thursday」「15 Aug」
+# 在逐字稿是「jeudi」「15 août」，對照不到就被改成「-」)。順序：週一～週日、1～12 月。
+_WEEKDAY_I18N = {
+    "fr": "lundi mardi mercredi jeudi vendredi samedi dimanche", "es": "lunes martes miércoles jueves viernes sábado domingo",
+    "ms": "isnin selasa rabu khamis jumaat sabtu ahad", "id": "senin selasa rabu kamis jumat sabtu minggu",
+    "de": "montag dienstag mittwoch donnerstag freitag samstag sonntag", "pt": "segunda terça quarta quinta sexta sábado domingo",
+    "it": "lunedì martedì mercoledì giovedì venerdì sabato domenica",
+    "ar": "الاثنين الثلاثاء الأربعاء الخميس الجمعة السبت الأحد", "ja": "月曜 火曜 水曜 木曜 金曜 土曜 日曜",
+}
+_MONTH_I18N = {
+    "fr": "janvier février mars avril mai juin juillet août septembre octobre novembre décembre",
+    "es": "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre",
+    "ms": "januari februari mac april mei jun julai ogos september oktober november disember",
+    "id": "januari februari maret april mei juni juli agustus september oktober november desember",
+    "de": "januar februar märz april mai juni juli august september oktober november dezember",
+    "pt": "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro",
+    "it": "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre",
+    "ar": "يناير فبراير مارس أبريل مايو يونيو يوليو أغسطس سبتمبر أكتوبر نوفمبر ديسمبر",
+}
+_EN_WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+_EN_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_EN_DUE_DAY_RE = re.compile(r"\b(mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)[a-z]*\b", re.I)
+_EN_DUE_DATE_RE = re.compile(r"\b(?:(\d{1,2})\s+([a-z]{3})[a-z]*\.?|([a-z]{3})[a-z]*\.?\s+(\d{1,2}))\b", re.I)
+
+
+def _due_said_in_other_language(cell: str, transcript: str) -> bool:
+    """英文期限 (「Thursday」「15 Aug」「Mar 15」) 在非英文逐字稿裡用當地語言講過 (jeudi、15 août、3月15日…)。"""
+    if not cell or not re.search(r"[A-Za-z]", cell):
+        return False
+    low = (transcript or "").lower()
+    md = _EN_DUE_DATE_RE.search(cell)
+    if md:
+        day, mon = (md.group(1), md.group(2)) if md.group(1) else (md.group(4), md.group(3))
+        if mon.lower()[:3] not in _EN_MONTHS:
+            return False
+        mi = _EN_MONTHS.index(mon.lower()[:3])
+        names = [v.split()[mi] for v in _MONTH_I18N.values()]
+        pats = [rf"(?<!\d){int(day)}\s*(?:de\s+)?{re.escape(n)}" for n in names] + \
+               [rf"{re.escape(n)}\s*{int(day)}(?!\d)" for n in names] + [rf"(?<!\d){mi + 1}\s*月\s*{int(day)}\s*日"]
+        return any(re.search(p, low) for p in pats)
+    mw = _EN_DUE_DAY_RE.search(cell)
+    if mw:
+        wi = _EN_WEEKDAYS.index(mw.group(1).lower()[:3])
+        return any(v.split()[wi] in low for v in _WEEKDAY_I18N.values())
+    return False
+
+
 def ground_todo_table(md: str, transcript: str) -> str:
     """待辦表每列的負責人、時間欄若在逐字稿中找不到，改成「-」 (多人時只留找得到的人)；事項欄與其他段落不動。
     空的負責人／時間欄先從事項欄補 (_fill_todo_cells)，補上的也一樣要在逐字稿裡找得到。
@@ -843,7 +890,8 @@ def ground_todo_table(md: str, transcript: str) -> str:
                         if mt else []
                     cols[1] = next((f for f in full if f in transcript), "-")
                 for i in (1, 2):
-                    if cols[i] in _TODO_SKIP or _grounded(cols[i], tr, due=i == 2):
+                    if cols[i] in _TODO_SKIP or _grounded(cols[i], tr, due=i == 2) \
+                            or (i == 2 and _due_said_in_other_language(cols[i], transcript)):
                         continue
                     # 「/」只拆負責人 (吳副理/李協理)：期限欄的「3/15」是日期，拆開會留下逐字稿裡碰巧有的「3」「15」(S19)
                     parts = [x for x in re.split(r"[、,，/]|與|和" if i == 1 else r"[、,，]|與|和", cols[i]) if x.strip()]

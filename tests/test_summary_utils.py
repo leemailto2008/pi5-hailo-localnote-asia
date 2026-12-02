@@ -1516,3 +1516,15 @@ def test_taiwan_week_after_chinese_numerals():
     f = summary_utils.tw_convert(lambda t: t)
     assert f("大約可以撐四周，三周後交貨，兩周內完成") == "大約可以撐四週，三週後交貨，兩週內完成"
     assert f("四周都是人，周邊設備") == "四周都是人，周邊設備"
+
+
+def test_english_due_grounded_in_foreign_transcript():
+    """12-02 外語測試會議：法／西／馬來文會議的英文紀要，期限「Thursday」「15 Aug」在逐字稿是 jeudi／15 août，原本被改成「-」。"""
+    tr = "Merci d'envoyer vos noms à Mary avant jeudi. Formation de rappel avant le 15 août. John répondra avant mercredi."
+    md = ("## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| Send names | Mary | Thursday |\n| Safety refresher | Mary | 15 Aug |\n"
+          "| Reply | John | Wed |\n| Report | John | Friday |\n| Test | John | Aug 16 |")
+    out = ground_todo_table(md, tr)
+    assert "| Send names | Mary | Thursday |" in out and "| Safety refresher | Mary | 15 Aug |" in out and "| Reply | John | Wed |" in out
+    assert "| Report | John | - |" in out and "| Test | John | - |" in out          # 沒講過的星期／日期照樣拿掉
+    assert summary_utils._due_said_in_other_language("Mar 15", "el 15 de marzo")
+    assert summary_utils._due_said_in_other_language("March 15", "修正版は3月15日にリリース")
