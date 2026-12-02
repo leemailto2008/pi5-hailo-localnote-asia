@@ -197,6 +197,24 @@ def test_summary_estimate_matches_measured_durations():
     assert 1600 <= mm.estimate_summary_seconds(48627, True) <= 1720
 
 
+def test_summary_estimate_for_4b_and_model_load():
+    """qwen3:4b＋輪流 NPU 模式 (12-01／02 .228 llm_duration)：舊式 3 分約 57 s 就到 96%、實際 170–210 s。"""
+    est = mm.estimate_summary_seconds
+    load = mm.LLM_LOAD_EST_S
+    # 10 分約 2,140 字、3 段＋CPU 兩路：4B 常駐 88–108 s；輪流模式含載入 148–193 s
+    assert 85 <= est(2140, True, dual=True, big_model=True) <= 110
+    assert 145 <= est(2140, True, dual=True, big_model=True, load_s=load) <= 195
+    # 單次整理：日文 742 字 (中文紀要) 140–144 s；法／西／馬來文 (英文紀要) 含載入 141–171 s
+    assert 130 <= est(742, False, big_model=True, lang="zh") <= 160
+    assert 140 <= est(1677, False, big_model=True, lang="en", load_s=load) <= 175
+    # 中文 3 分 Whisper (含載入) 207 s、5 分 Medium (含載入) 202 s
+    assert 195 <= est(630, False, big_model=True, lang="zh", load_s=load) <= 225
+    # 阿拉伯文 1,264 字被當中文分 2 段＋CPU 兩路，含載入 146 s
+    assert 125 <= est(1264, True, dual=True, big_model=True, load_s=load) <= 165
+    # 1.7B 不變
+    assert est(1055, False) == est(1055, False, big_model=False, lang="en")
+
+
 def test_dual_map_and_premap_are_on_by_default():
     """2026-11-16 使用者決定：兩路同時（多約 2 GB，e2e RAM 門檻跟著調）與錄音中預先整理預設開；=0 關閉。"""
     import os

@@ -146,16 +146,38 @@ def cpu_should_take_last(hailo_secs: List[float], cpu_secs: List[float], hailo_e
     return c < remaining + h
 
 
-def estimate_summary_seconds(chars: int, hierarchical: bool, dual: bool = False) -> float:
+LLM_LOAD_EST_S = 70.0   # 輪流 NPU 模式錄完重新載入 qwen3:4b (.228 實測 67–74 s；.229 16 GB 主機較快)
+
+
+def estimate_summary_seconds(chars: int, hierarchical: bool, dual: bool = False, big_model: bool = False,
+                             lang: str = "zh", load_s: float = 0.0) -> float:
     """紀要預估秒數 (進度條用)。舊式 max(25, 字數/1400×16)：5 分 (約 1,050 字) 估 25 s、實際 74–126 s，進度條 25 s 就到 96% 然後停一分多鐘。
     .228 實測 (2026-11-14／15，Hailo qwen3:1.7b 約 4.2 token/s)：單次整理 5 分 (約 1,055 字) 11 份 74–126 s、平均 95 s ≈ 0.09 s／字；
     逐段只用 Hailo (11-14 的 14 場，10／15／30／45／120／240 分)：最小平方 1.0 s＋0.034 s／字，誤差 −24～＋22 s；
-    逐段＋兩路同時 (dual)：10 分 3 段 71 s、30 分 7 段 146–148 s、120 分 24 段 561 s、240 分 46 段 1,138 s ≈ 30 s＋每 1,100 字 24 s。"""
+    逐段＋兩路同時 (dual)：10 分 3 段 71 s、30 分 7 段 146–148 s、120 分 24 段 561 s、240 分 46 段 1,138 s ≈ 30 s＋每 1,100 字 24 s。
+    big_model (qwen3:4b，約 2 token/s)：12-01／02 .228 實測 llm_duration，10 分 3 段＋CPU 兩路 88–108 s (上式 77 s) → ×1.25；
+    單次整理的時間看輸出長度、跟字數關係小：中日文 140–173 s、外語 (英文紀要) 扣掉載入 74–103 s，上式差到 2 倍以上 → 固定值。
+    load_s：要先載入模型 (輪流 NPU 模式，見 _llm_must_load_now)；10 分 3 段含載入 148–193 s、外語單次含載入 141–171 s。
+    12-03 以前進度條只用上式：輪流模式 3 分約 57 s 就到 96%，實際 170–210 s。"""
     if hierarchical and dual:
-        return 30.0 + chars / 1100.0 * 24.0
-    if hierarchical:
-        return max(25.0, chars * 0.034)
-    return max(25.0, chars * 0.09)
+        est = 30.0 + chars / 1100.0 * 24.0
+    elif hierarchical:
+        est = max(25.0, chars * 0.034)
+    else:
+        est = max(25.0, chars * 0.09)
+    if big_model:
+        est = est * 1.25 if hierarchical else (145.0 if lang == "zh" else 95.0)
+    return est + load_s
+
+
+def _hailo_summary_model() -> str:
+    """紀要用的 Hailo 模型名稱 (進度條預估用)；查不到回空字串。"""
+    try:
+        import llm_backend
+        return llm_backend.hailo_model()
+    except Exception as e:
+        print(f"[MeetingMinutes] 查不到 Hailo 模型名稱: {e}")
+        return ""
 
 
 _HAILO_SWAP_DONE = threading.Event()   # 換 Hailo 模型 (選項 B) 的背景工作做完；紀要開始前等它
@@ -1599,8 +1621,12 @@ class MeetingJobManager:
                     print("[MeetingMinutes] 輪流模式要重新載入 LLM：高精度逐字稿等紀要做完再跑")
                 elif not summary_cpu:
                     self._transcript_ready(job_id)
+            llm_load_first = _llm_must_load_now(self.status.metrics)   # 輪流 NPU 模式：錄完要先載入 4B (約 70 s)
+            summary_model = _hailo_summary_model()
             est_total_llm_sec = estimate_summary_seconds(len(transcript.strip()), is_long_hierarchical,
-                                                         dual=SUMMARY_DUAL_MAP and summary_lang == "zh")
+                                                         dual=SUMMARY_DUAL_MAP and summary_lang == "zh",
+                                                         big_model="4b" in summary_model.lower(), lang=summary_lang,
+                                                         load_s=LLM_LOAD_EST_S if llm_load_first else 0.0)
 
             async def _llm_ticker():
                 while not llm_done_event.is_set() and not self._cancellation_token.is_set():
@@ -1610,7 +1636,10 @@ class MeetingJobManager:
                     rem_eta = max(1.0, est_total_llm_sec - elapsed_llm)
                     if not is_long_hierarchical:
                         self.status.progress = pct
-                        self.status.msg = f"🎧 逐字稿已就緒！AI 正在提煉紀要（串流打字中 {int(elapsed_llm)}s）..."
+                        if llm_load_first and not self.status.summary_stream:   # 還沒出第一個字：在載入模型，不是在打字
+                            self.status.msg = f"🔄 正在載入 {summary_model or '紀要模型'} 寫紀要（輪流使用 NPU，約 1 分鐘）{int(elapsed_llm)}s..."
+                        else:
+                            self.status.msg = f"🎧 逐字稿已就緒！AI 正在提煉紀要（串流打字中 {int(elapsed_llm)}s）..."
                     self.status.eta = round(rem_eta, 1)
                     self.status.metrics["llm_elapsed"] = round(elapsed_llm, 1)
                     self.notify_status_update()
