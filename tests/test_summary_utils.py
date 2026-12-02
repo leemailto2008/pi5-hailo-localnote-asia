@@ -1491,3 +1491,12 @@ def test_en_recap_run_on_without_commas_splits_second_owner():
     assert "- John will reply to Lotus Tech by Wednesday" in lines
     assert "- customer order we agreed on a 30 unit trial order at the new price" in lines
     assert "| reply to Lotus Tech | John | Wednesday |" in summary_utils.extract_todos(summary_utils._note_lines(notes))
+
+
+def test_taiwan_usage_keeps_shebei_and_week_zhou():
+    """12-02：s2twp 把「設備／设备」換成「裝置」(會議講的是機台器材)；Whisper-Medium 的「周會」「上周」要寫成「週」。"""
+    f = summary_utils.tw_convert(lambda t: t.replace("设备", "裝置").replace("設備", "裝置"))   # 模擬 s2twp 的詞彙轉換
+    assert f("上線前先在100台设备上試跑") == "上線前先在100台設備上試跑"
+    assert f("100台設備") == "100台設備"
+    assert f("今天的周會，周五回報，上周三樓，下周會再安排") == "今天的週會，週五回報，上週三樓，下週會再安排"
+    assert f("撐四周，周邊環境") == "撐四周，周邊環境"          # 四周 (可能是周圍)、周邊 不動

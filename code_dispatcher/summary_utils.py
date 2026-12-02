@@ -20,15 +20,24 @@ _TW_FIXES = (("熒幕", "螢幕"),)
 
 # s2twp 把「支持」一律換成「支援」，「我支持這個提案」意思就變了 (.228 存的 345 份紀要有 2 份、譯文 8 句)。
 # 「支持」保留原詞；「技術支持」照樣換成「技術支援」。
-_KEEP_ZHICHI_RE = re.compile(r"(?<!技术)(?<!技術)(支持)")
+# s2twp 也把「設備／设备」換成「裝置」(12-02 .228 10 分 SenseVoice、Whisper-Medium 各 3 處；會議講的多半是機台器材，參考稿是「設備」)：
+# 「設備」保留，簡體「设备」只做字轉換。
+_KEEP_ZHICHI_RE = re.compile(r"(?<!技术)(?<!技術)(支持|設備|设备)")
 
 
 def _convert_keeping_zhichi(text: str, convert) -> str:
-    return "".join(p if p == "支持" or not p else convert(p) for p in _KEEP_ZHICHI_RE.split(text))
+    return "".join(("設備" if p == "设备" else p) if p in ("支持", "設備", "设备") or not p else convert(p)
+                   for p in _KEEP_ZHICHI_RE.split(text))
+
+
+# 表示星期的「周」→「週」(Whisper-Medium 寫「周會」「周五」「上周」，台灣用「週」；SenseVoice 經 s2twp 已是「週」)。
+# 「四周」可能是四週也可能是周圍，不動；「周邊、周圍、周到」不在這些搭配裡。
+_TW_WEEK_RE = re.compile(r"周(?=[會報末休一二三四五六日])|(?<=[上下本每這])周")
 
 
 def _taiwan_usage_fixes(text: str) -> str:
     text = _TW_DIGIT_WEEK_RE.sub("週", text)
+    text = _TW_WEEK_RE.sub("週", text)
     for wrong, right in _TW_FIXES:
         text = text.replace(wrong, right)
     return text
@@ -70,6 +79,12 @@ def japanese_spans(text: str) -> list:
     return spans
 
 
+def tw_convert(convert):
+    """OpenCC s2twp 的 convert 加上台灣用字修正 (保留「支持」「設備」、星期的「周」→「週」、螢幕)。
+    to_taiwan_traditional 與 Whisper 引擎 (hailo_whisper.engine.postprocess_transcript) 共用，兩條路結果一致。"""
+    return lambda t: _taiwan_usage_fixes(_convert_keeping_zhichi(t, convert))
+
+
 def convert_keeping_japanese(text: str, convert) -> str:
     """用 convert 做簡轉繁，日文保持原字：整段是日文就整段不動，否則逐句判斷。沒有平假名的文字整段交給 convert (和原本一樣)。"""
     if not _HIRAGANA_RE.search(text or ""):
@@ -92,7 +107,7 @@ def to_taiwan_traditional(text: str) -> str:
     if not _CC:
         return text
     try:
-        return convert_keeping_japanese(text, lambda t: _taiwan_usage_fixes(_convert_keeping_zhichi(t, _CC.convert)))
+        return convert_keeping_japanese(text, tw_convert(_CC.convert))
     except Exception:
         return text
 

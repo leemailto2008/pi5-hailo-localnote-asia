@@ -801,8 +801,9 @@ def postprocess_transcript(raw_text: str, language: Optional[str] = None) -> str
     # Traditional Chinese conversion (Taiwan standard)
     if _OPENCC and final_text and language not in ("ja", "ko"):
         try:
-            from summary_utils import convert_keeping_japanese
-            final_text = convert_keeping_japanese(final_text, _OPENCC.convert)
+            from summary_utils import convert_keeping_japanese, tw_convert
+            # 12-02 起和 SenseVoice／紀要同一套台灣用字修正 (原本只有 s2twp：「設備」變「裝置」、Medium 的「周會」沒轉)
+            final_text = convert_keeping_japanese(final_text, tw_convert(_OPENCC.convert))
         except Exception as cc_err:
             logger.warning(f"[HailoWhisper] OpenCC conversion warning: {cc_err}")
     final_text = fix_meeting_terms(final_text)
