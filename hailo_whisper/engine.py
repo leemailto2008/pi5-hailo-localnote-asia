@@ -13,7 +13,7 @@ import logging
 import re
 import numpy as np
 from abc import ABC, abstractmethod
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Tuple
 
 logger = logging.getLogger("hailo_whisper.engine")
 
@@ -28,6 +28,31 @@ WHISPER_REPETITION_PENALTY = float(os.environ.get("PI5_WHISPER_REPETITION_PENALT
 # 一段辨識最少等幾秒。LLM 換成 Qwen3-4B 時，4B 一次請求就占 NPU 好幾分鐘，Whisper 等超過 30 s 就 HAILO_TIMEOUT：
 # 這段文字丟掉、Whisper 子行程重開還漏約 0.4 GB 裝置記憶體 (12-01 .228 10 分 3 次)。4B 時由 switch.sh 設 90。
 WHISPER_TIMEOUT_MIN_S = float(os.environ.get("PI5_WHISPER_TIMEOUT_MIN_S", "30"))
+# 長切片切兩半辨識的門檻 (秒)：PI5_WHISPER_SPLIT_SEC 有設就照它 (0 = 不切)；沒設時 Whisper-Medium 7 s、其他 HEF 不切。
+# HailoRT 5.5.0 Speech2Text 每 10 s 窗只解一輪 (沒有前文，hailort_server speech2text_server.cpp decoder_loop)，
+# Medium 在 8–9.5 s 講滿的切片常提早結束、結尾掉字 (12-02 .228 3 分 27 片有 5 片)。Small 沒有驗證過，先不動。
+_WHISPER_SPLIT_ENV = os.environ.get("PI5_WHISPER_SPLIT_SEC", "").strip()
+
+
+def whisper_split_sec(model_name: str) -> float:
+    if _WHISPER_SPLIT_ENV:
+        return float(_WHISPER_SPLIT_ENV)
+    return 7.0 if "medium" in (model_name or "").lower() else 0.0
+
+
+def quiet_split_point(audio: "np.ndarray", sr: int = 16000) -> int:
+    """切點：40%–60% 之間能量最低的 0.1 s 窗中央 (盡量切在字與字的停頓)。"""
+    import numpy as np
+    win = sr // 10
+    lo, hi = int(len(audio) * 0.4), int(len(audio) * 0.6)
+    best, best_e = len(audio) // 2, None
+    for i in range(lo, max(lo, hi - win), win // 2):
+        e = float(np.mean(np.square(audio[i:i + win])))
+        if best_e is None or e < best_e:
+            best, best_e = i + win // 2, e
+    return best
+
+
 # 近乎靜音 (RMS < -55 dBFS) 不送 NPU：
 #   - 合成測試：數位靜音被解碼成「有 有，有」。
 #   - 228 真人藍牙錄音 (10-29)：說話段 RMS 約 -36～-34 dBFS；錄音尾端無人說話段 -75～-60 dBFS，
@@ -1077,17 +1102,35 @@ class HailoWhisperEngine(WhisperEngineInterface):
             audio_dur_sec = len(audio_data) / 16000.0
             calc_timeout_ms = max(int(WHISPER_TIMEOUT_MIN_S * 1000), int((audio_dur_sec * 1.5 + 10.0) * 1000))
 
-            gen_kwargs: Dict[str, Any] = {
-                "audio_data": audio_data,
-                "task": Speech2TextTask.TRANSCRIBE,
-                "language": lang_code,
-                "timeout_ms": calc_timeout_ms,
-            }
-            if rp != 1.0:   # HailoRT < 5.2.0 沒有這個參數；1.0 時不傳以維持相容
-                gen_kwargs["repetition_penalty"] = rp
-            raw_text = self._s2t.generate_all_text(**gen_kwargs)
-            if lang_code is None:
-                raw_text, lang_code = self._recheck_auto_language(raw_text or "", gen_kwargs)
+            def generate(audio: Any, code: Optional[str]) -> Tuple[str, Optional[str]]:
+                gen_kwargs: Dict[str, Any] = {
+                    "audio_data": audio,
+                    "task": Speech2TextTask.TRANSCRIBE,
+                    "language": code,
+                    "timeout_ms": calc_timeout_ms,
+                }
+                if rp != 1.0:   # HailoRT < 5.2.0 沒有這個參數；1.0 時不傳以維持相容
+                    gen_kwargs["repetition_penalty"] = rp
+                text = self._s2t.generate_all_text(**gen_kwargs)
+                if code is None:
+                    text, code = self._recheck_auto_language(text or "", gen_kwargs)
+                return text or "", code
+
+            split_sec = whisper_split_sec(self.model_name())
+            if split_sec > 0 and len(audio_data) > split_sec * 16000:
+                # 長切片切兩半各自辨識 (12-02 .228 Whisper-Medium：≥ 8 s 的切片結尾常掉字，「沒有人受」「李協理周」；
+                # 同錄音同切點重跑 3 分：照原樣 cer_num 0.0565、尾端補 0.5 s 靜音 0.1050 (會冒幻覺)、切兩半 0.0226，耗時 139 → 141 s)
+                k = quiet_split_point(audio_data)
+                parts = [p for p in (audio_data[:k], audio_data[k:]) if not (is_near_silent(p) or speech_seconds(p) == 0.0)]
+                texts = []
+                for p in parts:
+                    t, lang_code = generate(p, lang_code)    # 前半自動偵測到的語言，後半照用
+                    texts.append(t)
+                joined = "".join(texts)
+                sep = "" if re.search(r"[぀-ヿ一-鿿가-힯]", joined) else " "   # 中日韓直接接、其他語言空一格
+                raw_text = sep.join(t.strip() for t in texts if t.strip())
+            else:
+                raw_text, lang_code = generate(audio_data, lang_code)
 
             final_text = postprocess_transcript(raw_text or "", lang_code)
 

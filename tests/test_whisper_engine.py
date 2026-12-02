@@ -747,3 +747,38 @@ def test_memory_follows_the_auto_output(fake_engine):
     assert [c["language"] for c in e._s2t.calls] == [None, "zh"] * 3
     e.transcribe(_speech(), language="auto")    # 三片都是日文 → 這場是日文會議，不再重解
     assert e._s2t.calls[-1]["language"] is None and len(e._s2t.calls) == 7
+
+
+def test_medium_long_slice_is_split_in_two(fake_engine, monkeypatch):
+    """12-02 .228 Whisper-Medium：≥ 8 s 的切片結尾掉字 → 超過 7 s 切兩半各自辨識 (Small 不切)。"""
+    monkeypatch.setattr(eng, "_WHISPER_SPLIT_ENV", "")
+    audio = _speech(9.0)
+    audio[int(16000 * 4.6):int(16000 * 4.8)] = 0.0          # 中間的停頓：切點要落在這裡
+    e = fake_engine(["產線發生一起小事故,", "沒有人受傷。"])
+    e.hef_path = "/home/pi/models/hailo10h-550/Whisper-Medium.hef"
+    r = e.transcribe(audio, language="zh", repetition_penalty=1.1)
+    assert len(e._s2t.calls) == 2 and r["raw_text"] == "產線發生一起小事故,沒有人受傷。"
+    first = len(e._s2t.calls[0]["audio_data"])
+    assert int(16000 * 4.6) <= first <= int(16000 * 4.8)
+    small = fake_engine(["一整段"])
+    small.hef_path = "/home/pi/models/hailo10h-550/Whisper-Small.hef"
+    small.transcribe(audio, language="zh", repetition_penalty=1.1)
+    assert len(small._s2t.calls) == 1
+
+
+def test_split_joins_english_with_space_and_keeps_detected_language(fake_engine, monkeypatch):
+    monkeypatch.setattr(eng, "_WHISPER_SPLIT_ENV", "")
+    e = fake_engine(["We need two", "more engineers."])
+    e.hef_path = "Whisper-Medium.hef"
+    r = e.transcribe(_speech(8.0), language="auto", repetition_penalty=1.1)
+    assert r["raw_text"] == "We need two more engineers."
+    assert [c["language"] for c in e._s2t.calls] == [None, None]
+
+
+def test_split_threshold_env_override(monkeypatch):
+    monkeypatch.setattr(eng, "_WHISPER_SPLIT_ENV", "0")
+    assert eng.whisper_split_sec("Whisper-Medium") == 0.0
+    monkeypatch.setattr(eng, "_WHISPER_SPLIT_ENV", "6.5")
+    assert eng.whisper_split_sec("Whisper-Small") == 6.5
+    monkeypatch.setattr(eng, "_WHISPER_SPLIT_ENV", "")
+    assert eng.whisper_split_sec("Whisper-Medium") == 7.0 and eng.whisper_split_sec("Whisper-Small") == 0.0
