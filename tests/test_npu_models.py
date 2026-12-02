@@ -74,3 +74,18 @@ def test_alternate_mode_never_sends_keep_alive_zero(monkeypatch):
     monkeypatch.setattr(lb, "HAILO_KEEP_ALIVE", 0)
     assert lb.HAILO_BACKEND.build_chat_payload(msgs, stream=False, hailo_keep_alive=0)["keep_alive"] == 0
     assert lb.HAILO_BACKEND.build_chat_payload(msgs, stream=False, hailo_keep_alive=600)["keep_alive"] == 600
+
+
+def test_llm_must_load_now_only_in_alternate_mode(monkeypatch):
+    """輪流模式要重載 4B 時高精度稿延後 (12-02 .228：同時跑讓 4B 載入 70 → 185 s)。"""
+    lb = _lb()
+    import importlib as _il
+    mm = _il.import_module("meeting_minutes")
+    monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: None)
+    monkeypatch.setattr(lb, "_hailo_last_activity", 123.0)
+    assert mm._llm_must_load_now({"npu_llm_released": True}) is True
+    assert mm._llm_must_load_now({}) is False                    # 4B 還常駐 (語系固定＋SenseVoice 沒卸)
+    monkeypatch.setattr(lb, "_hailo_last_activity", 0.0)
+    assert mm._llm_must_load_now({}) is True                     # 啟動後還沒用過 (不預熱)
+    monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: "HAILO_OLLAMA_SHARED")
+    assert mm._llm_must_load_now({"npu_llm_released": True}) is False

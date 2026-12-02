@@ -201,6 +201,20 @@ def _release_llm_for_recording(metrics: Dict[str, Any]) -> None:
     threading.Thread(target=run, daemon=True, name="npu-release-llm").start()
 
 
+def _llm_must_load_now(metrics: Dict[str, Any]) -> bool:
+    """輪流 NPU 模式下這場紀要要先載入 LLM：錄音開始卸掉了 (npu_llm_released)，或服務啟動後還沒用過 Hailo LLM (不預熱)。
+    共用模式一律 False。"""
+    try:
+        import llm_backend
+        from npu_share import shared_group
+        if shared_group():
+            return False
+        return bool(metrics.get("npu_llm_released")) or getattr(llm_backend, "_hailo_last_activity", 0.0) == 0.0
+    except Exception as e:
+        print(f"[MeetingMinutes] 查不到 LLM 是否常駐: {e}")
+        return False
+
+
 def _recording_active() -> bool:
     """任何錄音路徑 (會議錄音、即時口譯串流) 正在錄音。"""
     try:
@@ -1578,7 +1592,11 @@ class MeetingJobManager:
                 except Exception as e:  # 查不到就照舊：紀要做完才跑高精度逐字稿
                     print(f"[MeetingMinutes] 無法判斷紀要會不會用 CPU，高精度逐字稿等紀要做完再跑: {e}")
                     summary_cpu = True
-                if not summary_cpu:
+                if not summary_cpu and _llm_must_load_now(self.status.metrics):
+                    # 輪流 NPU 模式要重載 4B (5.6 GB HEF，.228 主機 8 GB 每次從 SD 讀)：高精度稿 (CPU＋記憶體) 同時跑會讓載入
+                    # 70 → 185 s、第一個請求逾時重試 (12-02 .228 3 分紀要 245 → 365 s)。等紀要做完再跑 (_auto_refine)。
+                    print("[MeetingMinutes] 輪流模式要重新載入 LLM：高精度逐字稿等紀要做完再跑")
+                elif not summary_cpu:
                     self._transcript_ready(job_id)
             est_total_llm_sec = estimate_summary_seconds(len(transcript.strip()), is_long_hierarchical,
                                                          dual=SUMMARY_DUAL_MAP and summary_lang == "zh")
