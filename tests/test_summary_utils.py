@@ -142,6 +142,8 @@ def test_en_todo_owner_not_imperative_or_noun():
     assert summary_utils._todo_parts_en("John to respond to Lotus Tech by Wednesday") == ("respond to Lotus Tech", "John", "Wednesday")
     assert summary_utils._todo_parts_en("Kevin owns the firmware testing by March 15") == ("own the firmware testing", "Kevin", "March 15")
     assert summary_utils._todo_parts_en("Mark will send the quote by Friday") == ("send the quote", "Mark", "Friday")
+    # 第三人稱動詞也不是負責人 (12-04 es120 30 分：「Ion: Responds to client before Wednesday」→ 負責人 Responds、事項 client)
+    assert summary_utils._todo_parts_en("Ion: Responds to client before Wednesday.") is None
     # 事項 40 字截在單字邊界 (原本「conduct 10 regression tests o」)
     assert summary_utils._todo_parts_en("Kevin will conduct 10 regression tests on the 100 units by March 15")[0] == \
         "conduct 10 regression tests on the 100"
@@ -156,6 +158,15 @@ def test_drop_same_task_rows_en_same_owner_same_due():
     assert "tests o |" not in out and "rounds and test" not in out
     assert "| respond | John | Wednesday |" in out and "| test the new firmware build | Kevin | Friday |" in out   # 期限不同不動
     assert summary_utils._drop_same_task_rows(out) == out
+
+
+def test_drop_same_task_rows_en_one_word_item_inside_other():
+    # 12-04 es120 30 分：「respond」整個包含在同人同期限的「respond to Lotus Tech」裡
+    md = ("## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| respond to Lotus Tech | John | Wednesday |\n"
+          "| respond | John | Wednesday |\n| respond | Mary | Wednesday |\n| review | John | Wednesday |\n")
+    out = summary_utils._drop_same_task_rows(md)
+    assert "| respond | John | Wednesday |" not in out and "| respond to Lotus Tech | John | Wednesday |" in out
+    assert "| respond | Mary | Wednesday |" in out and "| review | John | Wednesday |" in out   # 別人、別的事不動
 
 
 def test_ensure_sections_marks_truncation_without_inventing():

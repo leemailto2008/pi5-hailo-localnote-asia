@@ -1043,8 +1043,10 @@ def _drop_same_task_rows(md: str) -> str:
             if r2 == r or r2 in drop_en or c2[1] != c[1] or c2[2] in _TODO_SKIP or due(c2[2]) != due(c[2]):
                 continue
             a, b = stems(c[0]), stems(c2[0])
-            if min(len(a), len(b)) >= 2 and len(a & b) >= 0.75 * min(len(a), len(b)) \
-                    and (len(c[0]), -rows.index(r)) < (len(c2[0]), -rows.index(r2)):
+            small = min(len(a), len(b))
+            # 只有一個字根、且整個包含在另一列裡也算同一件事 (12-04 es120 30 分：「| respond | John | Wednesday |」與「| respond to Lotus Tech | John | Wednesday |」)
+            same = small >= 2 and len(a & b) >= 0.75 * small or len(a) == 1 and a < b
+            if same and (len(c[0]), -rows.index(r)) < (len(c2[0]), -rows.index(r2)):
                 drop_en.add(r)
                 break
     core = lambda c: "".join(ch for ch in re.sub(r"[\s，,。、：:|\-]", "", c[0].replace(c[1], "")) if ch not in _TODO_COMMON_CHARS)
@@ -1847,8 +1849,8 @@ def _en_owner_ok(owner: str, mo: "re.Match") -> bool:
     「X will／to …」後面的動作要是小寫開頭的動詞 (「Names to Mary by Thursday」的「Mary」不是動作)。"""
     w = owner.split()[0].lower()
     if w in ("we", "they", "i", "you", "it", "this", "that", "the", "all", "everyone", "team") or w in _EN_NOT_NAMES \
-            or w in _EN_IMPERATIVES or _EN_NOUN_SUFFIX_RE.search(w):
-        return False
+            or w in _EN_IMPERATIVES or _en_base_verb(w) in _EN_IMPERATIVES or _EN_NOUN_SUFFIX_RE.search(w):
+        return False   # 第三人稱也算 (12-04 es120 30 分：「Ion: Responds to client before Wednesday」→ 負責人 Responds、事項 client)
     return not (mo.group(2) and not mo.group(2)[:1].islower())
 
 
