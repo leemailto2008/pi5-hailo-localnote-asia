@@ -134,6 +134,30 @@ def test_compact_notes_english_cuts_at_sentence_or_word():
     assert compact_notes("- 3.5 million budget approved for Q3 and the 2.5 version", max_len=40) == "- 3.5 million budget approved for Q3 and"
 
 
+def test_en_todo_owner_not_imperative_or_noun():
+    # 12-04 es30 4B 紀要：句首祈使動詞／名詞被當成負責人 (「Submit」「Presentation」「Names」)
+    assert summary_utils._todo_parts_en("Submit names to Mary by Thursday") is None
+    assert summary_utils._todo_parts_en("Presentation skills course on September 2 with 30 spots") is None
+    assert summary_utils._todo_parts_en("Names to Mary by Thursday") is None
+    assert summary_utils._todo_parts_en("John to respond to Lotus Tech by Wednesday") == ("respond to Lotus Tech", "John", "Wednesday")
+    assert summary_utils._todo_parts_en("Kevin owns the firmware testing by March 15") == ("own the firmware testing", "Kevin", "March 15")
+    assert summary_utils._todo_parts_en("Mark will send the quote by Friday") == ("send the quote", "Mark", "Friday")
+    # 事項 40 字截在單字邊界 (原本「conduct 10 regression tests o」)
+    assert summary_utils._todo_parts_en("Kevin will conduct 10 regression tests on the 100 units by March 15")[0] == \
+        "conduct 10 regression tests on the 100"
+
+
+def test_drop_same_task_rows_en_same_owner_same_due():
+    md = ("## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| conduct 10 regression tests o | Kevin | March 15 |\n"
+          "| conduct 10 regression tests on 100 units | Kevin | Mar 15 |\n| conduct 10 regression rounds and test | Kevin | March 15 |\n"
+          "| respond | John | Wednesday |\n| test the new firmware build | Kevin | Friday |\n")
+    out = summary_utils._drop_same_task_rows(md)
+    assert "| conduct 10 regression tests on 100 units | Kevin | Mar 15 |" in out
+    assert "tests o |" not in out and "rounds and test" not in out
+    assert "| respond | John | Wednesday |" in out and "| test the new firmware build | Kevin | Friday |" in out   # 期限不同不動
+    assert summary_utils._drop_same_task_rows(out) == out
+
+
 def test_ensure_sections_marks_truncation_without_inventing():
     md = "## 摘要\n- a\n## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| 供應商交期 | 黃專員 | 週五 |\n| 供應商"
     out = ensure_sections(md)

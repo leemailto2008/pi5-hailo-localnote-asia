@@ -1015,6 +1015,20 @@ def _drop_same_task_rows(md: str) -> str:
              and _LATIN_RE.search(c[0]) and c[0] not in _TODO_HEADER_ECHO]
     drop_en = {r for r, c in latin if c[2] in _TODO_SKIP
                and any(c2[1] == c[1] and c2[2] not in _TODO_SKIP and stems(c[0]) & stems(c2[0]) for r2, c2 in latin if r2 != r)}
+    # 英文：同一人、同一期限 (「Mar 15」＝「March 15」)、事項字根重疊達較少那列的 3/4 (至少 2 個) → 只留事項最長的一列
+    # (12-04 es30 4B：「conduct 10 regression tests o」「conduct 10 regression tests on 100 units」「conduct 10 regression rounds and test」)
+    due = lambda x: re.sub(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?", r"\1", x.lower()).replace(" ", "")
+    for r, c in latin:
+        if r in drop_en or c[2] in _TODO_SKIP:
+            continue
+        for r2, c2 in latin:
+            if r2 == r or r2 in drop_en or c2[1] != c[1] or c2[2] in _TODO_SKIP or due(c2[2]) != due(c[2]):
+                continue
+            a, b = stems(c[0]), stems(c2[0])
+            if min(len(a), len(b)) >= 2 and len(a & b) >= 0.75 * min(len(a), len(b)) \
+                    and (len(c[0]), -rows.index(r)) < (len(c2[0]), -rows.index(r2)):
+                drop_en.add(r)
+                break
     core = lambda c: "".join(ch for ch in re.sub(r"[\s，,。、：:|\-]", "", c[0].replace(c[1], "")) if ch not in _TODO_COMMON_CHARS)
     when = lambda c: re.sub(r"[\s前]", "", c[2])
     drop = set(drop_en)
@@ -1795,6 +1809,31 @@ def _en_base_verb(action: str) -> str:
     return w + m.group(2)
 
 
+# 句首的祈使動詞、名詞不是負責人 (12-04 es30 4B 紀要：「Submit names to Mary by Thursday」→ 負責人 Submit、事項「name to Mary」；
+# 「Presentation skills course on September 2」→ 負責人 Presentation；「Names to Mary by Thursday」→ 負責人 Names)。
+# 跟人名同形的 (Will、Mark、Bill、Grant、Chase…) 不放。
+_EN_IMPERATIVES = {
+    "submit", "send", "complete", "conduct", "prepare", "review", "confirm", "provide", "update", "schedule", "contact", "check",
+    "finish", "install", "register", "deliver", "share", "respond", "reply", "follow", "organize", "organise", "test", "present",
+    "propose", "arrange", "book", "collect", "ensure", "finalize", "finalise", "make", "hold", "run", "plan", "draft", "ask",
+    "inform", "notify", "email", "call", "order", "buy", "fix", "repair", "replace", "return", "sign", "approve", "upload", "print",
+    "bring", "attend", "verify", "train", "hire", "interview", "discuss", "decide", "report", "write", "visit", "start",
+    "continue", "keep", "give", "get", "take", "add", "remove", "create", "design", "build", "launch", "release", "publish",
+    "announce", "remind", "track", "monitor", "evaluate", "assess", "analyze", "analyse", "negotiate", "purchase", "pay", "ship",
+    "please", "names", "name", "spots", "units", "tests"}
+_EN_NOUN_SUFFIX_RE = re.compile(r"(?:tion|sion|ment|ness|ship)$")
+
+
+def _en_owner_ok(owner: str, mo: "re.Match") -> bool:
+    """_EN_OWNER_RE 抓到的負責人像不像人：代名詞、日期字、句首祈使動詞／常見名詞 (_EN_IMPERATIVES)、-tion／-ment 這類名詞字尾都不是；
+    「X will／to …」後面的動作要是小寫開頭的動詞 (「Names to Mary by Thursday」的「Mary」不是動作)。"""
+    w = owner.split()[0].lower()
+    if w in ("we", "they", "i", "you", "it", "this", "that", "the", "all", "everyone", "team") or w in _EN_NOT_NAMES \
+            or w in _EN_IMPERATIVES or _EN_NOUN_SUFFIX_RE.search(w):
+        return False
+    return not (mo.group(2) and not mo.group(2)[:1].islower())
+
+
 def _todo_parts_en(line: str):
     """英文條目 → (事項, 負責人, 時間) 或 None：要同時有人名 (大寫開頭) 與期限。"""
     mt = _EN_TIME_RE.search(line)
@@ -1802,8 +1841,7 @@ def _todo_parts_en(line: str):
     if not (mo and mt):
         return None
     owner = mo.group(1) or mo.group(4)
-    if owner.split()[0].lower() in ("we", "they", "i", "you", "it", "this", "that", "the", "all", "everyone", "team") \
-            or owner.split()[0].lower() in _EN_NOT_NAMES:
+    if not _en_owner_ok(owner, mo):
         return None
     action = (mo.group(2) or _en_base_verb(mo.group(3) or "")).replace(mt.group(0), "")
     action = _EN_CLAUSE_SPLIT_RE.split(action)[0].strip()
@@ -1811,7 +1849,7 @@ def _todo_parts_en(line: str):
         rest = [c.strip() for c in _EN_CLAUSE_SPLIT_COLON_RE.split(line)
                 if c.strip() and owner not in c and mt.group(0) not in c and c.strip().lower() not in ("owner", "assigned to")]
         action = rest[-1] if rest else _EN_CLAUSE_SPLIT_COLON_RE.split(line)[0].strip()
-    return _cut_keep_number(action, 40), owner, mt.group(1)
+    return _cut_keep_word(action, 40), owner, mt.group(1)
 
 
 def _note_lines(notes: str) -> List[str]:
@@ -2177,13 +2215,12 @@ def _recap_timeless_todo_en(line: str, topics=()):
         return None
     mo = _EN_OWNER_RE.search(line)
     owner = mo.group(1) if mo else None
-    if not owner or owner.split()[0].lower() in ("we", "they", "i", "you", "it", "this", "that", "the", "all", "everyone", "team") \
-            or owner.split()[0].lower() in _EN_NOT_NAMES:
+    if not owner or not _en_owner_ok(owner, mo):
         return None
     action = _EN_CLAUSE_SPLIT_RE.split(mo.group(2) or _en_base_verb(mo.group(3) or ""))[0].strip()
     for t in topics:
         action = re.split(r"\s+" + re.escape(t) + r"\b", action, maxsplit=1, flags=re.I)[0].strip()
-    return (_cut_keep_number(action, 40), owner, "-") if len(action) >= 3 else None
+    return (_cut_keep_word(action, 40), owner, "-") if len(action) >= 3 else None
 
 
 def _recap_timeless_todo(line: str):
