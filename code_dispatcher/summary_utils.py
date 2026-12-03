@@ -331,7 +331,9 @@ def _drop_label_echo(item: str) -> str:
     return _LABEL_ECHO_RE.sub(rep, item)
 
 
-_EN_DANGLING_END_RE = re.compile(r"[A-Za-z]\s+(?:to|the|a|an|and|or|of|for|with|by|on|in|at|from|that|is|are|will|be)$", re.I)
+# P65 (Mac 審查)：拿掉 on／in／that／is／are／will／be——完整句子也會停在這些字 (「David is responsible for that」
+# en_short 結尾總結、「must be turned on」「will log in」)，4B 的英文條目又常沒有句點，原本整條決議被刪掉
+_EN_DANGLING_END_RE = re.compile(r"[A-Za-z]\s+(?:to|the|a|an|and|or|of|for|with|by|at|from)$", re.I)
 _EN_SENT_END_RE = re.compile(r"[.;!?](?=\s)")
 
 
@@ -1099,6 +1101,10 @@ def _drop_same_task_rows(md: str) -> str:
                 continue
             a, b = stems(c[0]), stems(c2[0])
             small = min(len(a), len(b))
+            # 數字不同就是不同的兩件事 (P65：「warning lights on line 3」與「… line 5」原本合併成一列)
+            na, nb = set(re.findall(r"\d+", c[0])), set(re.findall(r"\d+", c2[0]))
+            if na and nb and not (na <= nb or nb <= na):
+                continue
             # 只有一個字根、且整個包含在另一列裡也算同一件事 (12-04 es120 30 分：「| respond | John | Wednesday |」與「| respond to Lotus Tech | John | Wednesday |」)
             same = small >= 2 and len(a & b) >= 0.75 * small or len(a) == 1 and a < b
             if same and (len(c[0]), -rows.index(r)) < (len(c2[0]), -rows.index(r2)):
@@ -1540,7 +1546,18 @@ def _cut_keep_number(t: str, n: int) -> str:
 def _is_note_cut(t: str, i: int) -> bool:
     """compact_notes 可以切的位置：_CUT_AT 標點，或英文句點 (後面接空白；12-03 外語紀要「…by 15 Aug. David responsibl」
     英文重點沒有全形標點可切，硬切在單字中間)。數字中間的「,」「.」不算。"""
-    return (t[i] in _CUT_AT or (t[i] == "." and t[i + 1:i + 2] == " ")) and not _inside_number(t, i)
+    return (t[i] in _CUT_AT or (t[i] == "." and t[i + 1:i + 2] == " " and not _en_abbr_dot(t, i))) and not _inside_number(t, i)
+
+
+# 縮寫後的句點不是句子結尾 (P65：「for Mr. Lin and Ms. Wu at 450,000」切成「…Mr. Lin and Ms」、「ships Aug. 15」切掉日期)。
+# 稱謂、e.g.／i.e. 一律不切；月份、No.、vs. 後面接數字才不切 (「…refresher by 15 Aug. David responsible.」的 Aug. 是句尾)
+_EN_TITLE_ABBR_RE = re.compile(r"(?<![A-Za-z])(?:Mr|Mrs|Ms|Dr|Prof|St|e\.g|i\.e)$", re.I)
+_EN_NUM_ABBR_RE = re.compile(r"(?<![A-Za-z])(?:No|vs|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)$", re.I)
+
+
+def _en_abbr_dot(t: str, i: int) -> bool:
+    head = t[:i]
+    return bool(_EN_TITLE_ABBR_RE.search(head) or (_EN_NUM_ABBR_RE.search(head) and t[i + 2:i + 3].isdigit()))
 
 
 def _cut_keep_word(t: str, n: int) -> str:
@@ -2125,6 +2142,9 @@ def _en_stems(line: str) -> set:
     return {w[:4].lower() for w in re.findall(r"[^\W\d_]{4,}", line)} - _EN_STEM_STOP | set(re.findall(r"\d+", line))
 
 
+_EN_NEG_RE = re.compile(r"\b(?:not|no|never|cannot|won't|isn't|aren't|wasn't|weren't|didn't|doesn't|don't|postponed?|cancell?ed|delayed|rejected)\b|n't\b", re.I)
+
+
 def _en_near_dup(line: str, kept: List[str]) -> bool:
     """拉丁字母條目和已選的某條字根 (前 4 個字母＋數字) 重疊達較少那條的 7 成、且至少 2 個是字母字根：同一件事換句話說，不再佔摘要名額。
     12-04 es120 西文 30 分：各段重點把「names to Mary by Thursday」寫了 4 種說法，摘要 11 條只有 4 個議題。
@@ -2132,9 +2152,14 @@ def _en_near_dup(line: str, kept: List[str]) -> bool:
     if _CJK_RE.search(line):
         return False
     a = _en_stems(line)
+    neg = bool(_EN_NEG_RE.search(line))
     for k in kept:
         b = set() if _CJK_RE.search(k) else _en_stems(k)
         common = a & b
+        # P65：數字不同 (Q3 500,000／Q4 300,000、200 台 6%／500 台 8%) 或只有一邊有否定 (完成／沒完成、延期) → 不同的事
+        da, db = {x for x in a if x.isdigit()}, {x for x in b if x.isdigit()}
+        if (da and db and not (da <= db or db <= da)) or neg != bool(_EN_NEG_RE.search(k)):
+            continue
         if min(len(a), len(b)) >= 3 and len(common) >= 0.7 * min(len(a), len(b)) and sum(1 for x in common if not x.isdigit()) >= 2:
             return True
     return False

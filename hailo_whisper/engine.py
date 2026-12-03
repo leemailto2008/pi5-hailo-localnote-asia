@@ -844,8 +844,12 @@ _SPECIAL_TOKEN_RE = re.compile(r"<\|[0-9A-Za-z_.]{1,20}\|>")
 # 影片片尾幻覺 (12-04)：切點前半段結尾冒出「Thanks for watching!」「字幕提供 by 余天宇」「字幕君」(Whisper 訓練資料的影片字幕)。
 # FLEURS 1,497 句 34 句有、參考稿 0 句；.228／PC 存下的會議逐字稿只有 1 處 (藍牙中文「韌體更新字幕提供 by 沈玥」)，也是幻覺。
 # 「訂閱」不收：粵語 podcast 真的說「記得要訂閱我嘅 channel」，「訂閱18個議題」是「第18個議題」聽錯。
-_OUTRO_EN_RE = re.compile(r"\s*\b(?:thanks|thank you)(?: so much| very much)? for watching\b[!.。]?", re.I)
-_OUTRO_ZH_RE = re.compile(r"字幕(?:提供者?|製作|制作|君)(?:\s*by\s*[一-鿿]{2,3}|\s+[一-鿿]{2,3}(?=\s*$))?")
+# P65 (Mac 審查)：只在一句的結尾才拿——後面是句末標點、大寫開頭的下一句或結尾；「Thanks for watching the demo」
+# 「字幕製作的費用」「完成字幕製作和配音」是真的講話，不拿 (原本整段挖掉)
+_OUTRO_EN_RE = re.compile(r"\s*\b(?:thanks|thank you)(?: so much| very much)? for watching\b(?:[!.。]|(?=\s+(?-i:[A-Z]))|(?=\s*$))", re.I)
+# 「字幕提供者」「字幕君」不是會議用語，句中也拿 (FLEURS「並在白俄字幕提供者的支持」)
+_OUTRO_ZH_RE = re.compile(r"字幕君|字幕提供者(?:\s*by\s*[一-鿿]{2,3})?"
+                          r"|字幕(?:提供|製作|制作)(?:\s*by\s*[一-鿿]{2,3}|\s+[一-鿿]{2,3}(?=\s*$)|(?=\s*(?:$|[，。,.!！?？])))")
 
 
 def postprocess_transcript(raw_text: str, language: Optional[str] = None) -> str:
