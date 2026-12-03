@@ -38,6 +38,22 @@ def test_repeated_tail_keeps_normal_and_cjk_text():
     assert engine.drop_repeated_tail(cjk) == cjk
 
 
+def test_boost_quiet_speech_only_when_vad_hears_speech(monkeypatch):
+    import numpy as np
+    t = np.arange(16000 * 3) / 16000.0
+    quiet = (10 ** (-60 / 20) * np.sqrt(2) * np.sin(2 * np.pi * 220 * t)).astype(np.float32)   # RMS −60 dBFS
+    monkeypatch.setattr(engine, "speech_seconds", lambda a, sr=16000: 2.5)
+    out = engine.boost_quiet_speech(quiet)
+    assert abs(float(np.max(np.abs(out))) - engine.QUIET_TARGET_PEAK) < 1e-3 and not engine.is_near_silent(out)
+    loud = quiet * 100                                   # −20 dBFS：不動
+    assert engine.boost_quiet_speech(loud) is loud
+    floor = quiet * 10 ** (-15 / 20)                     # −75 dBFS：低於下限不動 (照舊擋)
+    assert engine.boost_quiet_speech(floor) is floor
+    for vad in (0.0, None):                              # VAD 判沒語音、VAD 不能用：不動 (照舊擋)
+        monkeypatch.setattr(engine, "speech_seconds", lambda a, sr=16000, v=vad: v)
+        assert engine.boost_quiet_speech(quiet) is quiet
+
+
 def test_video_outro_hallucinations_removed():
     # 12-04：切點前半段結尾的影片片尾幻覺 (FLEURS 34 句；.228 實錄 4 片)
     assert engine.postprocess_transcript("The reported problem is Thanks for watching! Bluetooth disconnection.") == \

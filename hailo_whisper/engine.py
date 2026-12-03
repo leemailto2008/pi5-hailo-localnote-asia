@@ -98,6 +98,24 @@ def is_near_silent(audio: "np.ndarray") -> bool:
     return audio.size == 0 or float(np.sqrt(np.mean(np.square(audio, dtype=np.float64)))) < SILENCE_RMS
 
 
+# 小聲的真話 (12-04)：FLEURS en 200 句有 126 句錄得很小聲 (RMS 中位數約 −62 dBFS)，被上面的 −55 門檻擋成空白。
+# RMS 在 [−70, −55) dBFS 且 Silero VAD 判有語音時放大到峰值 0.5 再辨識：這 126 句 WER 100% (空白) → 10.63%
+# (不放大、只放寬門檻 11.73%：_trim_leading_silence 的 −46 dBFS 會剪掉小聲句首)。.228 藍牙實錄 40 場只有 4 片落在這區間且 VAD 有語音，
+# 都是小聲的真話；尾端底噪 VAD 判 0，照舊擋。VAD 不能用 (None) 時照舊擋。
+QUIET_FLOOR_RMS = 10 ** (-70 / 20)
+QUIET_TARGET_PEAK = 0.5
+
+
+def boost_quiet_speech(audio: "np.ndarray") -> "np.ndarray":
+    if audio is None or audio.size < 1600:
+        return audio
+    rms = float(np.sqrt(np.mean(np.square(audio, dtype=np.float64))))
+    if not (QUIET_FLOOR_RMS <= rms < SILENCE_RMS) or not speech_seconds(audio):
+        return audio
+    peak = float(np.max(np.abs(audio)))
+    return (audio * (QUIET_TARGET_PEAK / peak)).astype(np.float32) if peak > 0 else audio
+
+
 def needs_zh_retry(text: str) -> bool:
     return bool(text) and _UNEXPECTED_SCRIPT_RE.search(text) is not None
 
@@ -1152,7 +1170,8 @@ class HailoWhisperEngine(WhisperEngineInterface):
         try:
             audio_data = self._load_audio_to_pcm_float(audio_path)
             if audio_data is not None:
-                audio_data = self._trim_leading_silence(audio_data)
+                # 小聲的真話先放大再剪開頭靜音 (剪的門檻 −46 dBFS，小聲句首會被剪掉)
+                audio_data = self._trim_leading_silence(boost_quiet_speech(audio_data))
 
             if (audio_data is None or len(audio_data) < 1600 or is_near_silent(audio_data)
                     or speech_seconds(audio_data) == 0.0):

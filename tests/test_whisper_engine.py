@@ -79,7 +79,22 @@ def test_near_silence_skips_the_npu(fake_engine):
     r = e.transcribe(np.zeros(16000 * 8, np.float32), language="auto")
     assert r["text"] == "" and e._s2t.calls == []
     quiet = (np.random.default_rng(1).standard_normal(16000 * 6) * 10 ** (-62 / 20)).astype(np.float32)   # 錄音尾端底噪
-    assert e.transcribe(quiet, language="auto")["text"] == "" and e._s2t.calls == []
+    monkeypatch_vad = eng.speech_seconds
+    eng.speech_seconds = lambda audio, sr=16000: 0.0      # 底噪：VAD 判沒有語音 → 照舊不送 (12-04 起 −70～−55 dBFS 由 VAD 決定)
+    try:
+        assert e.transcribe(quiet, language="auto")["text"] == "" and e._s2t.calls == []
+    finally:
+        eng.speech_seconds = monkeypatch_vad
+    floor = quiet * 10 ** (-15 / 20)                        # −77 dBFS：低於下限，VAD 說有語音也不送
+    assert e.transcribe(floor, language="auto")["text"] == "" and e._s2t.calls == []
+
+
+def test_quiet_speech_vad_yes_is_boosted_and_sent(fake_engine):
+    # 12-04 FLEURS en 126 句小聲錄音 (−62 dBFS) 原本被 −55 門檻擋成空白；VAD 判有語音時放大到峰值 0.5 再送
+    e = fake_engine(["hello"])
+    quiet = (_speech(3.0) * 10 ** (-62 / 20) / 0.2 * np.sqrt(2)).astype(np.float32)
+    assert e.transcribe(quiet, language="auto")["text"] == "hello" and len(e._s2t.calls) == 1
+    assert abs(float(np.max(np.abs(e._s2t.calls[0]["audio_data"]))) - eng.QUIET_TARGET_PEAK) < 0.01
 
 
 def test_quiet_speech_still_goes_to_the_npu(fake_engine):
