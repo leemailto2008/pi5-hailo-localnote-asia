@@ -1276,6 +1276,9 @@ def _recap_notes_en(recap: str, max_lines: int = 6, max_len: int = 160, topics=(
     # 一句裡第二個人的交辦 (「, and John will …」) 也切開，不然待辦只抓到 Kevin＋John 的期限，John 那列不見
     topic_we_re = re.compile(r"\s+(?=(?:" + "|".join(re.escape(n) for n in multi) + r")\s+(?:we|i)\b)", re.I) if multi else None
     and_owner_re = re.compile(r",\s+and\s+(?=[A-Z][a-z]+\s+will\b)")   # 只認 will：「…March 15th, and Kevin owns…」維持原本一行
+    # 句首是議題名稱、後面接逗號或 we／I：寫成「Firmware: We decided…」(12-04 .228 en_short 決議段補的是「firmware, We decided…」
+    # 「customer order we agreed on…」)；句首多出的連接詞 (STT 在「and」前斷句：「and Kevin owns the testing」) 拿掉
+    label_re = re.compile(r"^(" + "|".join(re.escape(n) for n in names) + r")(?:\s*,\s*|\s+(?=(?:we|i)\b))", re.I) if names else None
     for sent in re.split(r"(?<=[.!?;])\s+", recap or ""):
         pieces = split_re.split(sent) if split_re and len(sent) > 60 else [sent]
         if topic_we_re:
@@ -1285,6 +1288,9 @@ def _recap_notes_en(recap: str, max_lines: int = 6, max_len: int = 160, topics=(
             t = _EN_RECAP_FILLER_RE.sub("", piece.strip()).strip(" .,")
             if tail_re:
                 t = tail_re.sub(lambda m: m.group(0) if m.group(1).lower() in keep_words else m.group(1), t).strip(" ,")
+            t = re.sub(r"^(?:and|but|so|then)\s+", "", t, flags=re.I)
+            if label_re and (lm := label_re.match(t)) and len(t) > lm.end() + 8:
+                t = lm.group(1)[:1].upper() + lm.group(1)[1:] + ": " + t[lm.end():]
             if len(t) > max_len:
                 t = t[:max_len].rsplit(" ", 1)[0].rstrip(" ,")
             if len(t) >= 8:

@@ -1183,8 +1183,8 @@ def test_en_recap_run_on_sentence_split_at_topics():
              "We agreed on a 30-unit trial order at the new price. That's all for today.")
     notes = summary_utils._recap_notes_en(recap, topics=["training", "firmware update", "customer order"])
     assert notes.splitlines()[:2] == ["- training names go to mary by thursday",
-                                      "- firmware we decided to release the fix on march 15th after 10 rounds of regression tests, "
-                                      "and Kevin owns the testing"]
+                                      "- Firmware: we decided to release the fix on march 15th after 10 rounds of regression tests, "
+                                      "and Kevin owns the testing"]   # 12-04 起句首議題名稱寫成標籤
     assert summary_utils._recap_notes_en("We agreed on the customer order with a longer explanation than sixty characters here.",
                                          topics=["customer order"]).endswith("customer order with a longer explanation than sixty characters here")
     long = summary_utils._recap_notes_en("We decided " + "very " * 40 + "carefully.", max_len=50)
@@ -1538,7 +1538,7 @@ def test_en_recap_run_on_without_commas_splits_second_owner():
     notes = summary_utils._recap_notes_en(recap, topics=["training", "safety", "firmware update", "customer order"])
     lines = notes.splitlines()
     assert "- John will reply to Lotus Tech by Wednesday" in lines
-    assert "- customer order we agreed on a 30 unit trial order at the new price" in lines
+    assert "- Customer order: we agreed on a 30 unit trial order at the new price" in lines   # 12-04 起句首議題名稱寫成標籤
     assert "| reply to Lotus Tech | John | Wednesday |" in summary_utils.extract_todos(summary_utils._note_lines(notes))
 
 
@@ -1662,3 +1662,15 @@ def test_en_near_dup_summary_lines():
     assert not summary_utils._en_near_dup("Agreed to find new job after 2000-2001 year", ["Agreed to complete 2000-2001 year review"])
     assert not summary_utils._en_near_dup("Lotus Tech requests 200 units with 6% discount.", kept)
     assert not summary_utils._en_near_dup("交給王經理 8 spots names Mary Thursday", kept)
+
+
+def test_en_recap_lines_topic_label_and_leading_conjunction():
+    # 12-04 .228 en_short：STT 在議題名稱後斷句，決議段補成「firmware, We decided…」「customer order we agreed on…」
+    recap = ("Okay, to wrap up. Training, names go to Mary by Thursday. firmware, We decided to release the fix on March 15th "
+             "after 10 rounds of regression tests. and Kevin owns the testing customer order we agreed on a 30 unit trial order "
+             "at the new price, and John will reply to Lotus Tech by Wednesday. That's all for today, thank you everyone.")
+    out = summary_utils._recap_notes_en(recap, topics=["training", "safety", "firmware update", "customer order"]).splitlines()
+    assert "- Firmware: We decided to release the fix on March 15th after 10 rounds of regression tests" in out
+    assert "- Customer order: we agreed on a 30 unit trial order at the new price" in out
+    assert "- Kevin owns the testing" in out and "- Training: names go to Mary by Thursday" in out
+    assert "- John will reply to Lotus Tech by Wednesday" in out
