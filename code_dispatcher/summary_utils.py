@@ -22,11 +22,16 @@ _TW_FIXES = (("熒幕", "螢幕"),)
 # 「支持」保留原詞；「技術支持」照樣換成「技術支援」。
 # s2twp 也把「設備／设备」換成「裝置」(12-02 .228 10 分 SenseVoice、Whisper-Medium 各 3 處；會議講的多半是機台器材，參考稿是「設備」)：
 # 「設備」保留，簡體「设备」只做字轉換。
-_KEEP_ZHICHI_RE = re.compile(r"(?<!技术)(?<!技術)(支持|設備|设备)")
+# 12-03 FLEURS 中文 200 句 (Whisper 論文同一份測試集)：服務後處理讓 34 句變差、0 句變好，s2twp 把台灣也用的詞換掉：
+# 「發表了聲明→宣告」「比賽項目→專案」「通過了法案→透過」「法律程序→程式」(繁體輸入也會換)。台灣人講「通過」「透過」、
+# 「程序」「程式」、「項目」「專案」發音不同，辨識出前者就是講前者，一律保留原詞 (簡體只做字轉換)。
+_KEEP_WORDS = {"支持": "支持", "設備": "設備", "设备": "設備", "聲明": "聲明", "声明": "聲明", "項目": "項目", "项目": "項目",
+               "通過": "通過", "通过": "通過", "程序": "程序"}
+_KEEP_ZHICHI_RE = re.compile(r"(?<!技术)(?<!技術)(" + "|".join(_KEEP_WORDS) + ")")
 
 
 def _convert_keeping_zhichi(text: str, convert) -> str:
-    return "".join(("設備" if p == "设备" else p) if p in ("支持", "設備", "设备") or not p else convert(p)
+    return "".join(_KEEP_WORDS.get(p, p) if p in _KEEP_WORDS or not p else convert(p)
                    for p in _KEEP_ZHICHI_RE.split(text))
 
 
