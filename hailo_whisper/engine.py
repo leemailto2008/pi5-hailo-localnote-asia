@@ -104,6 +104,9 @@ def is_near_silent(audio: "np.ndarray") -> bool:
 # 都是小聲的真話；尾端底噪 VAD 判 0，照舊擋。VAD 不能用 (None) 時照舊擋。
 QUIET_FLOOR_RMS = 10 ** (-70 / 20)
 QUIET_TARGET_PEAK = 0.5
+# P67 R2b 預設開 (12-04 PC 實錄)：片內 VAD 語音不到 3 成 (別桌一兩句、遠處廣播) 不放大。.228 藍牙實錄小聲真話 4 片佔 0.53–0.57、
+# FLEURS 小聲 126 句 200 片都放行 (0 改變)。PI5_WHISPER_QUIET_MIN_SPEECH_RATIO=0 關。
+QUIET_MIN_SPEECH_RATIO = 0.3
 
 
 def _env_float(name: str) -> Optional[float]:
@@ -116,9 +119,9 @@ def _env_float(name: str) -> Optional[float]:
 
 
 def quiet_boost_gain_db(audio: "np.ndarray") -> Optional[float]:
-    """boost_quiet_speech 會放大多少 dB (None＝不放大)。P67 選項 (預設都沒設＝254c4da 行為)：
-    PI5_WHISPER_QUIET_MAX_GAIN_DB：增益上限 (例 24)；放大後仍低於靜音門檻的照舊被擋 (遠處／別桌的聲音)；
-    PI5_WHISPER_QUIET_MIN_SPEECH_RATIO：VAD 語音秒數佔片長的比例下限 (例 0.3)，不到就不放大。"""
+    """boost_quiet_speech 會放大多少 dB (None＝不放大)。P67 選項：
+    PI5_WHISPER_QUIET_MAX_GAIN_DB：增益上限 (例 24；預設沒有上限)；放大後仍低於靜音門檻的照舊被擋 (遠處／別桌的聲音)；
+    PI5_WHISPER_QUIET_MIN_SPEECH_RATIO：VAD 語音秒數佔片長的比例下限 (預設 QUIET_MIN_SPEECH_RATIO 0.3，0 關)，不到就不放大。"""
     if audio is None or audio.size < 1600:
         return None
     rms = float(np.sqrt(np.mean(np.square(audio, dtype=np.float64))))
@@ -128,7 +131,8 @@ def quiet_boost_gain_db(audio: "np.ndarray") -> Optional[float]:
     if not sp:
         return None
     ratio = _env_float("PI5_WHISPER_QUIET_MIN_SPEECH_RATIO")
-    if ratio is not None and sp / (audio.size / 16000) < ratio:
+    ratio = QUIET_MIN_SPEECH_RATIO if ratio is None else ratio
+    if ratio > 0 and sp / (audio.size / 16000) < ratio:
         return None
     peak = float(np.max(np.abs(audio)))
     if peak <= 0:

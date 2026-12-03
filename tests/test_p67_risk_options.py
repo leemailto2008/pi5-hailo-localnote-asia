@@ -79,11 +79,15 @@ def test_boost_gain_cap(monkeypatch):
 
 
 def test_boost_speech_ratio(monkeypatch):
-    monkeypatch.setenv("PI5_WHISPER_QUIET_MIN_SPEECH_RATIO", "0.3")
     a = _quiet(0.001, seconds=4.0)
-    monkeypatch.setattr(eg, "speech_seconds", lambda x: 0.8)       # 0.2 < 0.3：零星語音 (別桌)
+    monkeypatch.setattr(eg, "speech_seconds", lambda x: 0.8)       # 0.2 < 0.3：零星語音 (別桌)；12-04 起預設就開
+    assert eg.quiet_boost_gain_db(a) is None
+    monkeypatch.setenv("PI5_WHISPER_QUIET_MIN_SPEECH_RATIO", "0.3")
     assert eg.quiet_boost_gain_db(a) is None
     monkeypatch.setattr(eg, "speech_seconds", lambda x: 2.0)       # 0.5
+    assert eg.quiet_boost_gain_db(a) is not None
+    monkeypatch.setattr(eg, "speech_seconds", lambda x: 0.8)
+    monkeypatch.setenv("PI5_WHISPER_QUIET_MIN_SPEECH_RATIO", "0")  # 關掉：零星語音也放大 (254c4da 行為)
     assert eg.quiet_boost_gain_db(a) is not None
 
 
@@ -104,7 +108,10 @@ def _owner(name):
     return r[1] if r else None
 
 
-def test_owner_default_unchanged():
+def test_owner_default_names_on(monkeypatch):
+    """12-04 起 R3a 預設開 (.228 紀要條目 25,763 行 0 改變)；設 0 回到 254c4da 行為。"""
+    assert _owner("Clement") == "Clement" and _owner("Ness") == "Ness" and _owner("Payment") is None and _owner("Kevin") == "Kevin"
+    monkeypatch.setenv("PI5_SUMMARY_EN_OWNER_NAMES", "0")
     assert _owner("Clement") is None and _owner("Ness") is None and _owner("Payment") is None and _owner("Kevin") == "Kevin"
 
 

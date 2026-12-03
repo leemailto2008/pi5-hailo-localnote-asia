@@ -1961,8 +1961,9 @@ _EN_IMPERATIVES = {
 _EN_NOUN_SUFFIX_RE = re.compile(r"(?:tion|sion|ment|ness|ship)$")
 
 
-# P67 風險 3 選項 (預設都沒設＝254c4da)：名詞字尾 (-tion／-ment／-ness…) 會擋掉 Clement、Ness 這類人名
-# PI5_SUMMARY_EN_OWNER_NAMES：逗號分隔的人名白名單 (加上內建幾個)，設了就開；「X will／to 小寫動作」而且不是常見名詞的也算人名
+# P67 風險 3 選項：名詞字尾 (-tion／-ment／-ness…) 會擋掉 Clement、Ness 這類人名
+# PI5_SUMMARY_EN_OWNER_NAMES：逗號分隔的人名白名單 (加上內建幾個)；沒設＝只用內建 (預設開)、設 0 關；
+# 「X will／to 小寫動作」而且不是常見名詞的也算人名
 # PI5_SUMMARY_EN_NOUN_SUFFIX_MINLEN：名詞字尾規則只用在這麼長 (含) 以上的字 (例 8：Clement 7 字放行、Management 擋)
 _EN_SUFFIX_NAMES = {"clement", "ness", "inness", "guinness", "fairness"}
 _EN_SUFFIX_COMMON_NOUNS = {
@@ -1980,8 +1981,9 @@ def _en_suffix_noun(w: str, mo: "re.Match", owner: str) -> bool:
     minlen = os.environ.get("PI5_SUMMARY_EN_NOUN_SUFFIX_MINLEN", "").strip()
     if minlen.isdigit() and len(w) < int(minlen):
         return False
-    names = os.environ.get("PI5_SUMMARY_EN_OWNER_NAMES")
-    if names is not None:
+    # R3a 預設開 (12-04 PC 實錄：.228 紀要條目 25,763 行 0 改變；救回 Clement／Ness)；PI5_SUMMARY_EN_OWNER_NAMES=0 關
+    names = os.environ.get("PI5_SUMMARY_EN_OWNER_NAMES", "")
+    if names.strip() != "0":
         allow = _EN_SUFFIX_NAMES | {x.strip().lower() for x in names.split(",") if x.strip()}
         if w in allow:
             return False

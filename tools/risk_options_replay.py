@@ -52,6 +52,8 @@ OPTIONS = {
     "R4": ("摘要：核心名詞不同不算重複", {"PI5_SUMMARY_EN_NEAR_DUP_CORE": "1"}),
 }
 ALL_ENV = sorted({k for _d, env in OPTIONS.values() for k in env})
+# 12-04 PC 實錄量完後 R2b、R3a 改成預設開：基準要明確關掉它們，每個選項才仍是「和全關比」
+ALL_OFF = {"PI5_WHISPER_QUIET_MIN_SPEECH_RATIO": "0", "PI5_SUMMARY_EN_OWNER_NAMES": "0"}
 
 
 @contextlib.contextmanager
@@ -59,6 +61,7 @@ def option_env(env):
     saved = {k: os.environ.get(k) for k in ALL_ENV}
     for k in ALL_ENV:
         os.environ.pop(k, None)
+    os.environ.update(ALL_OFF)
     os.environ.update(env)
     try:
         yield
