@@ -1442,6 +1442,22 @@ def _cut_keep_number(t: str, n: int) -> str:
     return re.sub(r"\d[\d,.:]*$", "", t[:n]) or t[:n]
 
 
+def _is_note_cut(t: str, i: int) -> bool:
+    """compact_notes 可以切的位置：_CUT_AT 標點，或英文句點 (後面接空白；12-03 外語紀要「…by 15 Aug. David responsibl」
+    英文重點沒有全形標點可切，硬切在單字中間)。數字中間的「,」「.」不算。"""
+    return (t[i] in _CUT_AT or (t[i] == "." and t[i + 1:i + 2] == " ")) and not _inside_number(t, i)
+
+
+def _cut_keep_word(t: str, n: int) -> str:
+    """同 _cut_keep_number；截點在英文單字中間 (前後都是英文字母) 時退到前一個空白 (空白要在後半段，不然照舊硬切)。"""
+    s = _cut_keep_number(t, n)
+    if len(s) < len(t) and s[-1:].isascii() and s[-1:].isalpha() and t[len(s)].isascii() and t[len(s)].isalpha():
+        k = s.rfind(" ")
+        if k >= n // 2:
+            return s[:k]
+    return s
+
+
 def compact_notes(text: str, max_lines: int = 4, max_len: int = 40, keep_transcript: bool = False,
                   source: Optional[str] = None) -> str:
     """map 階段輸出的確定性收斂：小模型常不守行數/字數規則，且 num_predict 用盡時會留下半句。
@@ -1460,8 +1476,8 @@ def compact_notes(text: str, max_lines: int = 4, max_len: int = 40, keep_transcr
         t = _drop_echoed_topic(t)
         if len(t) > max_len:
             # 千分位「3,500」的逗號不是切點；硬切不切斷數字 (2026-11-23：「…1500萬元」截成「…15」、「3,500台」截成「3」)
-            cut = max((i for i in range(min(max_len, len(t))) if t[i] in _CUT_AT and not _inside_number(t, i)), default=-1)
-            t = t[:cut] if cut >= max_len // 2 else _cut_keep_number(t, max_len)
+            cut = max((i for i in range(min(max_len, len(t))) if _is_note_cut(t, i)), default=-1)
+            t = t[:cut] if cut >= max_len // 2 else _cut_keep_word(t, max_len)
             t = t.rstrip("，、,;； ")
         if t in seen:
             continue

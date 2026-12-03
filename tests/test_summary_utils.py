@@ -120,6 +120,20 @@ def test_compact_notes_caps_lines_and_length():
     assert "第五條" not in "\n".join(out)
 
 
+def test_compact_notes_english_cuts_at_sentence_or_word():
+    # 12-03 es30 外語紀要 (note_len 120)：英文沒有全形標點可切，硬切成「David responsibl」「regression test rou」
+    raw = ("- Safety: Minor accident on 3rd floor; 8 warning lights installed. All must complete refresher by 15 Aug. "
+           "David responsible.\n"
+           "- Firmware update: Bluetooth disconnection issue, corrected version due March 15 and Kevin to organize ten "
+           "regression test rounds\n- 公安加裝8支警示燈，全員8月15日前完成複訓，王課長負責")
+    out = compact_notes(raw, max_len=120).splitlines()
+    assert out[0] == "- Safety: Minor accident on 3rd floor; 8 warning lights installed. All must complete refresher by 15 Aug"
+    assert out[1] == ("- Firmware update: Bluetooth disconnection issue, corrected version due March 15 and Kevin to "
+                      "organize ten regression test")
+    assert out[2] == "- 公安加裝8支警示燈，全員8月15日前完成複訓，王課長負責"
+    assert compact_notes("- 3.5 million budget approved for Q3 and the 2.5 version", max_len=40) == "- 3.5 million budget approved for Q3 and"
+
+
 def test_ensure_sections_marks_truncation_without_inventing():
     md = "## 摘要\n- a\n## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| 供應商交期 | 黃專員 | 週五 |\n| 供應商"
     out = ensure_sections(md)
