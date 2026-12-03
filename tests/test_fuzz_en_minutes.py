@@ -95,6 +95,7 @@ def chain(md, tr):
     from meeting_minutes import MAP_EXAMPLE_LABELS
     md = su.expand_en_month_abbr(md, tr)
     md = su.ground_todo_table(md, tr)
+    md = su.fix_summary_weekdays(md, tr)   # P72 (PI5_SUMMARY_FIX_BULLET_WEEKDAY，預設關)
     md = su.drop_unspoken_years(md, tr)
     md = su.strip_unspoken_example_labels(md, tr, MAP_EXAMPLE_LABELS)
     md = su.fill_decisions_from_transcript(md, tr)
@@ -159,6 +160,24 @@ def test_ground_todo_table_stable_after_second(c):
     md, tr = c
     two = su.ground_todo_table(su.ground_todo_table(md, tr), tr)
     assert su.ground_todo_table(two, tr) == two, (md, tr, two)
+
+
+@CFG
+@given(case())
+def test_chain_with_weekday_fix_on(c):
+    """P72 開啟時：第二次之後不再變、不產生新的數字或負責人。"""
+    md, tr = c
+    old = os.environ.get("PI5_SUMMARY_FIX_BULLET_WEEKDAY")
+    os.environ["PI5_SUMMARY_FIX_BULLET_WEEKDAY"] = "1"
+    try:
+        two = chain(chain(md, tr), tr)
+        assert chain(two, tr) == two, (md, tr, two)
+        assert not (nums(two) - nums(md) - nums(tr)), (md, tr, two)
+    finally:
+        if old is None:
+            os.environ.pop("PI5_SUMMARY_FIX_BULLET_WEEKDAY", None)
+        else:
+            os.environ["PI5_SUMMARY_FIX_BULLET_WEEKDAY"] = old
 
 
 # ---------- 2. 講過的負責人、數字不會不見 ----------

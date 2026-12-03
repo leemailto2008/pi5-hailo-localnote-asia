@@ -4,7 +4,7 @@ import difflib
 import os
 import re
 import unicodedata
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 # 小模型 (qwen3:1.7b) 的紀要偶爾混出簡體字：2026-10-29 檢查 228 的 29 份 e2e／實錄紀要，11 份含簡體 (应、许、条、温…)，
 # 例如「应商」讓議題關鍵字比對落空。逐字稿已由 Whisper 引擎轉成台灣繁體 (OpenCC s2twp)，紀要也走同一套轉換；沒有 OpenCC 時原樣輸出。
@@ -919,6 +919,114 @@ def _fix_en_weekday_due(md: str, transcript: str) -> str:
         cols[2] = _EN_DAY_FULL[day]
         lines[idx] = "| " + " | ".join(cols) + " |"
     return "\n".join(lines)
+
+
+# ---------- P72：摘要／決議條目的星期寫錯時，用待辦表對照過逐字稿的期限更正 (預設關) ----------
+_EN_DAY_ABBR_RE = re.compile(r"\b(mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)(\.)?(?![a-z])", re.I)
+_EN_DAY_FULL_RE = re.compile(r"\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", re.I)
+_ROMANCE_WEEKDAY_LANGS = ("es", "pt", "it", "fr")
+_P72_GENERIC_STEMS = {"send", "make", "take", "give", "have", "will", "with", "from", "that", "this", "your", "their", "need",
+                      "plea", "must", "shou", "afte", "befo", "unti", "next", "week"}
+
+
+def _case_like(src: str, word: str) -> str:
+    if src.isupper() and len(src) > 1:
+        return word.upper()
+    return word[:1].upper() + word[1:] if src[:1].isupper() else word.lower()
+
+
+def _lang_weekday_hits(transcript: str) -> Dict[str, int]:
+    """各語言的星期詞在逐字稿出現幾次 (同一個字兩種語言都有時——sábado／domingo 西葡、selasa／rabu／sabtu 馬來印尼——挑出現多的)。"""
+    low = (transcript or "").lower()
+    return {lang: sum(len(re.findall(rf"(?<![^\W\d_]){re.escape(w)}", low)) for w in names.split())
+            for lang, names in _WEEKDAY_I18N.items()}
+
+
+def _bullet_weekday_tokens(text: str, transcript: str = "") -> List[Tuple[int, int, int, str]]:
+    """條目裡的星期詞 (start, end, 星期 0＝週一, 換成某天的寫法函式用的語言 key)。看起來是人名／專有名詞的不算：
+    西葡義法的星期在句中大寫 (「Domingo」)、英文星期後面接大寫字 (「Sunday School」)。"""
+    out = []
+    def proper_en(m):
+        return bool(re.match(r"\s+[A-Z][a-z]", text[m.end():]))
+    for m in _EN_DAY_FULL_RE.finditer(text):
+        if not proper_en(m):
+            out.append((m.start(), m.end(), _EN_DAY_FULL.index(m.group(1).capitalize()), "en"))
+    for m in _EN_DAY_ABBR_RE.finditer(text):
+        if any(a <= m.start() < b for a, b, _w, _l in out) or proper_en(m):
+            continue
+        out.append((m.start(), m.end(), _EN_WEEKDAYS.index(m.group(1).lower()[:3]), "en_abbr"))
+    low = text.lower()
+    hits = _lang_weekday_hits(transcript)
+    for lang, names in sorted(_WEEKDAY_I18N.items(), key=lambda kv: -hits.get(kv[0], 0)):
+        for wi, w in enumerate(names.split()):
+            if (lang == "id" and wi == 6) or w in ("segunda", "terça", "quarta", "quinta", "sexta"):
+                pat = re.escape(w) + "[- ]feira" if lang == "pt" and wi < 5 else None
+                if pat is None:
+                    continue
+            else:
+                pat = re.escape(w)
+            for m in re.finditer(pat if _CJK_RE.search(w) else rf"(?<![^\W\d_]){pat}(?![^\W\d_])", low):
+                if any(a <= m.start() < b for a, b, _w, _l in out):
+                    continue
+                tok = text[m.start():m.end()]
+                if lang in _ROMANCE_WEEKDAY_LANGS and tok[:1].isupper() and not re.search(r"(^|[.!?:]\s*)$", text[:m.start()]):
+                    continue                                         # 句中大寫：人名 (Domingo)
+                out.append((m.start(), m.end(), wi, lang))
+    return sorted(out)
+
+
+def _weekday_word(src: str, wi: int, lang: str) -> str:
+    if lang == "en":
+        return _case_like(src, _EN_DAY_FULL[wi])
+    if lang == "en_abbr":
+        return _case_like(src, _EN_DAY_FULL[wi][:3]) + ("." if src.endswith(".") else "")
+    w = _WEEKDAY_I18N[lang].split()[wi]
+    if lang == "pt" and wi < 5:
+        w += src[-6:] if src.lower().endswith("feira") else "-feira"   # 照原本的「-feira」／「 feira」
+    return _case_like(src, w)
+
+
+def fix_summary_weekdays(md: str, transcript: str) -> str:
+    """PI5_SUMMARY_FIX_BULLET_WEEKDAY=1 才作用 (預設關＝原樣回傳)。摘要／決議條目寫錯星期時 (es_short「Names due by Fri.」，
+    逐字稿是 jueves)，用待辦表對照過逐字稿的期限 (ground_todo_table 之後、逐字稿講過的星期) 只換那個星期詞，保留語言與縮寫
+    (Fri. → Thu.、viernes → jueves)，不刪片語。條件：條目只講一個星期、那天逐字稿沒講過、對得上待辦表的列 (負責人出現在條目，
+    或事項的實義字根都在條目裡)、對上的列只有一種星期。人名／專有名詞的星期詞 (Domingo、Sunday School) 不算。"""
+    if os.environ.get("PI5_SUMMARY_FIX_BULLET_WEEKDAY", "").strip() != "1" or not md or not transcript or "## 待辦" not in md:
+        return md
+    said = _said_weekdays(transcript)
+    rows, section = [], None
+    for line in md.splitlines():
+        s = line.strip()
+        if s.startswith("## "):
+            section = s[3:].strip()
+        elif section == "待辦" and s.startswith("|") and not _is_sep(s):
+            cols = [c.strip() for c in s.strip("|").split("|")]
+            if len(cols) >= 3 and (m := _EN_DUE_DAY_ONLY_RE.fullmatch(cols[2])):
+                wi = _EN_WEEKDAYS.index(m.group(1).lower()[:3])
+                if wi in said:
+                    stems = {w[:4].lower() for w in re.findall(r"[^\W\d_]{4,}", cols[0])} - _P72_GENERIC_STEMS
+                    rows.append((cols[1], stems, wi))
+    if not rows:
+        return md
+    out, section = [], None
+    for line in md.splitlines():
+        s = line.strip()
+        if s.startswith("## "):
+            section = s[3:].strip()
+        if section in ("摘要", "決議") and s.startswith(("- ", "* ", "• ")):
+            toks = _bullet_weekday_tokens(line, transcript)
+            days = {t[2] for t in toks}
+            if len(days) == 1 and next(iter(days)) not in said:
+                bstems = {w[:4].lower() for w in re.findall(r"[^\W\d_]{4,}", line)}
+                cand = {wi for owner, stems, wi in rows
+                        if (re.fullmatch(r"[A-Z][a-z]{2,}", owner) and re.search(rf"\b{owner}\b", line))
+                        or (stems and stems <= bstems)}
+                if len(cand) == 1:
+                    day = cand.pop()
+                    for a, b, _wi, lang in reversed(toks):
+                        line = line[:a] + _weekday_word(line[a:b], day, lang) + line[b:]
+        out.append(line)
+    return "\n".join(out)
 
 
 _OWNER_LIKE_RE = re.compile(r"經理|副理|協理|主任|專員|工程師|處長|課長|組長|主管|老師|董事|總監|執行長|助理|同仁|大家|全體|各部門|人資|財務"

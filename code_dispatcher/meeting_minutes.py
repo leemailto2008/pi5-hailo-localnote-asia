@@ -64,7 +64,8 @@ def fix_meeting_terms(text: str) -> str:
 from summary_utils import (assemble_long_minutes, clean_summary_markdown, compact_notes, ensure_sections, fill_decisions_from_transcript,
                            cut_glued_topic_numbers, detect_language, drop_listed_todos_from_summary, drop_meeting_meta_bullets, drop_placeholder_items, drop_recap_echo_bullets,
                            drop_duplicate_bullets,
-                           drop_unspoken_years, expand_en_month_abbr, fill_missing_topics, strip_unspoken_example_labels,
+                           drop_unspoken_years, expand_en_month_abbr, fill_missing_topics, fix_summary_weekdays,
+                           strip_unspoken_example_labels,
                            ground_todo_table, is_recap_chunk, keep_alive_plan, localize_minutes,
                            merge_body_todos, merge_recap_into_minutes, recap_notes, to_internal_sections, transcript_todo_rows,
                            clean_live_segment, live_join_sep, map_notes_complete, minutes_extra_start, line_repeat_start, generation_loop_start, split_with_recap, summary_limit_chunks, summary_limits, take_stable_chunk,
@@ -1675,6 +1676,7 @@ class MeetingJobManager:
                     self._live_tr.resume()   # 紀要出來了：翻錄音結束時還沒翻的段落
             raw_markdown = _safe_post(expand_en_month_abbr, raw_markdown, transcript)   # 「Mar 15」→「March 15」(逐字稿有全名才換)
             raw_markdown = _safe_post(ground_todo_table, raw_markdown, transcript)   # 待辦的負責人／時間必須出自逐字稿
+            raw_markdown = _safe_post(fix_summary_weekdays, raw_markdown, transcript)   # 條目的星期照待辦表更正 (P72，預設關)
             raw_markdown = _safe_post(drop_unspoken_years, raw_markdown, transcript)  # 模型自己補的年份 (逐字稿沒說) 拿掉
             raw_markdown = _safe_post(strip_unspoken_example_labels, raw_markdown, transcript, MAP_EXAMPLE_LABELS)   # 照抄提示詞範例的標籤
             raw_markdown = _safe_post(fill_decisions_from_transcript, raw_markdown, transcript)   # 決議段空白但逐字稿有明講
@@ -1775,6 +1777,7 @@ class MeetingJobManager:
                 transcript, _ = await asyncio.to_thread(apply_meeting_glossary, self.result.transcript)   # 會後才填／改的詞彙，重新整理時也用上
                 raw_markdown = _safe_post(expand_en_month_abbr, await self._generate_summary_llm(transcript, job_id=job_id), transcript)
                 raw_markdown = _safe_post(ground_todo_table, raw_markdown, transcript)
+                raw_markdown = _safe_post(fix_summary_weekdays, raw_markdown, transcript)
                 raw_markdown = _safe_post(drop_unspoken_years, raw_markdown, transcript)
                 raw_markdown = _safe_post(strip_unspoken_example_labels, raw_markdown, transcript, MAP_EXAMPLE_LABELS)
                 raw_markdown = _safe_post(fill_decisions_from_transcript, raw_markdown, transcript)
