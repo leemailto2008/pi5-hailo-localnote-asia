@@ -804,14 +804,18 @@ _SRC_OTHER_DAYPART_RE = re.compile(r"早上|上午|中午|下午|凌晨|清晨|�
 _CLK = r"(?:\d{1,2}:\d{2}(?:\s*" + _AMPM + r")?|\d{1,2}\s*" + _AMPM + r")"
 _NOT_DURATION = r"(?!\s*(?:hours?|hrs?|minutes?|mins?)\b)"
 _EVENING_PATTERNS = [   # (pattern, 換成)；{E} = in the evening／tonight
-    (re.compile(r"\btonight at (" + _CLK + r")" + _NOT_DURATION), "tonight"),
-    (re.compile(r"\bat (" + _CLK + r") tonight\b"), "tonight"),
-    (re.compile(r"\bin the evening at (" + _CLK + r")" + _NOT_DURATION), "in the evening"),
-    (re.compile(r"\bat (" + _CLK + r") in the evening\b"), "in the evening"),
-    (re.compile(r"\b(?:at|around|about) (" + _CLK + r")" + _NOT_DURATION), "{E}"),
-    (re.compile(r"\bby (" + _CLK + r")" + _NOT_DURATION), "by {B}"),
+    (re.compile(r"\b[Tt]onight at (" + _CLK + r")" + _NOT_DURATION), "tonight"),
+    (re.compile(r"\b[Aa]t (" + _CLK + r") tonight\b"), "tonight"),
+    (re.compile(r"\b[Ii]n the evening at (" + _CLK + r")" + _NOT_DURATION), "in the evening"),
+    (re.compile(r"\b[Aa]t (" + _CLK + r") in the evening\b"), "in the evening"),
+    (re.compile(r"\b(?:[Aa]t|[Aa]round|[Aa]bout) (" + _CLK + r")" + _NOT_DURATION), "{E}"),
+    (re.compile(r"\b[Bb]y (" + _CLK + r")" + _NOT_DURATION), "by {B}"),
     (re.compile(r"\bfor (\d{1,2}:\d{2}\s*" + _AMPM + r")"), "for the evening"),   # 「scheduled for 12:13 PM on December 13th」
     (re.compile(r"(?<=, )(" + _CLK + r")" + _NOT_DURATION + r"(?=[,.;]|$)"), "{E}"),   # 「June 12th, 22:00.」
+    # P60：前面沒有前置詞的鐘點 (「10 PM on January 10th」「15:00 on June 15th」；PC 真實資料 --postfix 後剩的 4 段)。
+    # 前面不能是數字、冒號、小數點、千分位 (「2.10」「1,500」)
+    # 「for 9:00」沒有 AM／PM 可能是時長，照舊不動 (上面的 for 規則要有 AM／PM)
+    (re.compile(r"(?<![\w:.,/])(?<![Ff]or )(" + _CLK + r")" + _NOT_DURATION), "{E}"),
 ]
 
 
@@ -844,12 +848,16 @@ def _drop_evening_clocks(src: str, translation: str) -> str:
             rest = m.string[m.end():]
             if m.group(0).endswith(".") and (not rest or rest[0] == "\n" or re.match(r"\s+[A-Z]", rest)):
                 new += "."
+            before = m.string[:m.start()]
+            # 句首、而且原本就是句首寫法 (裸鐘點「10 PM on …」或大寫「At 9 PM」) 才大寫；「at 9:00.」照舊小寫 (P60)
+            if (m.group(0)[0].isdigit() or m.group(0)[0].isupper()) and (not before.strip() or re.search(r"[.!?]\s+$", before)):
+                new = new[0].upper() + new[1:]
             return new
         out = pat.sub(sub, out)
     if tonight:   # 「tonight … in the evening」重複
         out = re.sub(r"\btonight in the evening\b", "tonight", out)
     # 換完變成連續重複 (「around 8 PM in the evening」「at 8 AM and at 9 PM」)：收成一次
-    out = re.sub(r"\b((?:in|by) the evening|tonight)(?:,? (?:and |or )?(?:in the evening|tonight))+\b", r"\1", out)
+    out = re.sub(r"\b((?:[Ii]n|[Bb]y) the evening|[Tt]onight)(?:,? (?:and |or )?(?:in the evening|tonight))+\b", r"\1", out)
     return out
 
 
@@ -1021,6 +1029,17 @@ def fix_weekday_as_date(src: str, translation: Optional[str], target: str) -> Op
     return out
 
 
+# 英翻中譯文寫成「下1個議題」「下1次」(P60，PC 真實資料 4 段)：改回「下一個」。前面是「剩下／留下／以下…」的不動
+# (「剩下1個名額」是 1 個)，後面不是這幾個量詞的不動 (「下1樓」是一樓)
+_NEXT_ONE_RE = re.compile(r"(?<![剩留以底手部鄉乡樓楼地天上之])下1(?=[個个次步場场輪轮項项題题篇段位])(?![0-9])")
+
+
+def fix_next_one(translation: Optional[str], target: str) -> Optional[str]:
+    if target != "zh" or not translation:
+        return translation
+    return _NEXT_ONE_RE.sub("下一", translation)
+
+
 def postfix(src: str, translation: Optional[str], target: str) -> Optional[str]:
     """模型輸出的固定修正：重複迴圈 (collapse_repeats)、數字 (fix_numerals)、職稱 (fix_titles)、職稱後的中文人名轉拼音 (romanize_titled_names)、
     姓名後的中文職稱 (fix_name_zh_titles)、常見商用詞 (fix_common_zh_words)、中文星期 (fix_weekdays)、臺灣縣市名 (fix_place_names)。"""
@@ -1037,7 +1056,7 @@ def postfix(src: str, translation: Optional[str], target: str) -> Optional[str]:
         src, drop_invented_time(src, collapse_repeats(fix_wrong_place(src, out, target)), target), target)))
     # 地名重複 (「Taichung Taichung Taichung」) 要到 collapse_sentence_loops 才收成一次，fix_wrong_place 只換「剛好一次」：
     # 最後再判斷一次 (P59 慢速 fuzz；P59 之前就有，原本做第二次 postfix 才換成 Hsinchu)
-    return fix_wrong_place(src, out, target)
+    return fix_next_one(fix_wrong_place(src, out, target), target)
 
 
 def unit_ok(src: str, translation: Optional[str], target: str) -> bool:
