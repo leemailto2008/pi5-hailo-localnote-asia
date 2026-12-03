@@ -1625,3 +1625,17 @@ def test_drop_placeholder_glued_to_real_item():
     keep = "## 摘要\n- 預算200萬。\n\n## 決議\n- 決議 A。\n- - 無\n"
     assert "- - 無" not in summary_utils.drop_placeholder_items(keep)          # 原本的整行佔位照舊拿掉
     assert summary_utils.drop_placeholder_items("## 摘要\n- 無\n\n## 決議\n- 無\n") == "## 摘要\n- 無\n\n## 決議\n- 無\n"
+
+
+def test_english_final_bullet_cut_mid_sentence_trimmed():
+    # 12-04 西文 30 分 4B 紀要撞上 num_predict：最後一條決議停在「John responds to」
+    md = ("## 摘要\n- Order: 30-unit trial.\n\n## 決議\n"
+          "- Client Order: Lotus Tech wants 200 units by 28 Feb, requesting 6% discount. 30-unit trial order agreed. John responds to")
+    out = summary_utils._drop_cut_off_final_bullet(md)
+    assert out.endswith("- Client Order: Lotus Tech wants 200 units by 28 Feb, requesting 6% discount. 30-unit trial order agreed.")
+    # 整條只有半句：整條拿掉
+    assert summary_utils._drop_cut_off_final_bullet("## 決議\n- A.\n- John will send the") == "## 決議\n- A."
+    # 完整的句子、中文、句末有標點：不動
+    for keep in ("## 決議\n- Release on March 15.", "## 決議\n- 交給王經理 to", "## 決議\n- Kevin will report back on Friday",
+                 "## 決議\n- Trial order of 30 units to."):
+        assert summary_utils._drop_cut_off_final_bullet(keep) == keep

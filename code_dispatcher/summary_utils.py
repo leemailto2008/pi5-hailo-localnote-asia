@@ -331,11 +331,29 @@ def _drop_label_echo(item: str) -> str:
     return _LABEL_ECHO_RE.sub(rep, item)
 
 
+_EN_DANGLING_END_RE = re.compile(r"[A-Za-z]\s+(?:to|the|a|an|and|or|of|for|with|by|on|in|at|from|that|is|are|will|be)$", re.I)
+_EN_SENT_END_RE = re.compile(r"[.;!?](?=\s)")
+
+
+def _trim_dangling_en_bullet(line: str) -> Optional[str]:
+    """英文條目寫到一半 (尾端是虛詞、沒有句末標點)：回傳拿掉最後半句的條目；整條只有半句回傳 None。不是這種情形回傳原行。"""
+    s = line.rstrip()
+    if _CJK_RE.search(s) or not _EN_DANGLING_END_RE.search(s):
+        return line
+    cut = max((m.end() for m in _EN_SENT_END_RE.finditer(s)), default=-1)
+    head = s[:cut] if cut > 0 else ""
+    return head if len(_BULLET_RE.sub("", head).strip()) >= 3 else None
+
+
 def _drop_cut_off_final_bullet(text: str) -> str:
-    """小模型重複迴圈撞上 num_predict 時，最後一行常被截成前面某條的前綴（「- 產線加一」←「- 產線加一傭一站查」）：不是完整條目，拿掉。只看最後一行。"""
+    """小模型重複迴圈撞上 num_predict 時，最後一行常被截成前面某條的前綴（「- 產線加一」←「- 產線加一傭一站查」）：不是完整條目，拿掉。只看最後一行。
+    英文最後一條寫到一半撞上 num_predict (12-04 西文 30 分 4B 紀要「…30-unit trial order agreed. John responds to」)：拿掉最後半句。"""
     lines = text.rstrip().splitlines()
     if not lines or not lines[-1].lstrip().startswith(("-", "*", "•")):
         return text
+    trimmed = _trim_dangling_en_bullet(lines[-1])
+    if trimmed != lines[-1]:
+        return "\n".join(lines[:-1] + ([trimmed] if trimmed else []))
     tail = _BULLET_RE.sub("", lines[-1]).strip()
     if len(tail) < 3:
         return text
