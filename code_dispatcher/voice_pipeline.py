@@ -85,9 +85,14 @@ def live_chunk_sec(engine: str, whisper_model: str, language: str = "auto") -> f
 
 
 def live_split_override(source: str, engine: str, whisper_model: str, language: str = "auto") -> Optional[float]:
-    """即時切片送 Hailo Whisper 時要不要切兩半：藍牙收音＋Medium＋非中文語系 → 0 (不切，見上)；其他 None (引擎預設)。"""
-    if (str(source or "").startswith("bluez") and engine == "whisper" and "medium" in (whisper_model or "").lower()
-            and (language or "auto") not in LIVE_CHUNK_LANGS):
+    """即時切片送 Hailo Whisper 時要不要切兩半：Medium＋藍牙收音＋非中文語系、或 Medium＋英文 (任何收音) → 0 (不切)；其他 None (引擎預設)。
+    英文數位也不切 (12-04)：同母帶重放 en_long WER 6.75 → 6.20%、en_short 3.00 → 2.25% (CER 7.11／7.17、2.39／1.96)；
+    FLEURS en 7–9.5 s 57 句 15.62 → 10.20%，切兩半會在切點前冒「thanks for watching」、前後半重複。
+    法文數位照切 (切 3.99/9.38 vs 不切 7.33/11.81)，中文照切。"""
+    if engine != "whisper" or "medium" not in (whisper_model or "").lower():
+        return None
+    lang = language or "auto"
+    if lang == "en" or (str(source or "").startswith("bluez") and lang not in LIVE_CHUNK_LANGS):
         return 0.0
     return None
 

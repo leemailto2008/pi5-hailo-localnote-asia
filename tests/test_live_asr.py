@@ -120,7 +120,11 @@ def test_bt_short_slices_and_no_split_by_language():
     assert vp.live_split_override(BT, "whisper", M, "fr") == 0.0
     assert vp.live_split_override(BT, "whisper", M, "zh") is None
     assert vp.live_split_override(BT, "whisper", M, "auto") is None
-    assert vp.live_split_override(USB, "whisper", M, "en") is None            # 數位／USB 不變
+    assert vp.live_split_override(USB, "whisper", M, "en") == 0.0             # 英文數位／USB 也不切 (12-04)
+    assert vp.live_split_override(USB, "whisper", M, "fr") is None            # 法文數位照切
+    assert vp.live_split_override(USB, "whisper", M, "zh") is None
+    assert vp.live_split_override("null_sink.monitor", "whisper", M, "en") == 0.0
+    assert vp.live_split_override(USB, "sensevoice", M, "en") is None
     assert vp.live_split_override("null_sink.monitor", "whisper", M, "fr") is None
     assert vp.live_split_override(BT, "sensevoice", M, "en") is None
     assert vp.live_split_override(BT, "whisper", "Whisper-Small.hef", "en") is None
