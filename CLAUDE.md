@@ -180,6 +180,17 @@
 - **Pi 上的測試排程腳本先 scp 再 `setsid nohup` 執行**，不要在 ssh 命令列裡用 heredoc 加 `&`：留下的 `bash -c` 外殼命令列含整份腳本文字，
   會讓其他腳本的 `pgrep` 忙碌檢查與 `grep "Wxx DONE"` 誤判（11-22 W38／W40 實際發生）。完成訊號 grep 要錨定行首（`^Wxx DONE`）。
 
+### ⚠️ [重點十一] Hailo Whisper-Medium 的切片 (2026-12-03 實測，數字見 `.cc_scratch/hailo550/RESULTS.md`)
+- **HEF 是 `whisper_medium_10s`**（`hailortcli parse-hef`：編碼器 1x1000x80＝一次只收 10 s、UINT8 量化）；論文原版是 30 s／浮點。輸出沒有 64 token 上限。
+  掉句尾＝超過 10 s 被截掉，或講話貼到窗口尾端時 Whisper 自己漏字；片尾補靜音、片尾多帶 150／300 ms 都試過，會冒幻覺／重複迴圈，不採用。
+- **現行切法**（每種都有對照實驗，改之前先重放比對）：
+  - 數位／USB：即時切片 4–9.5 s，引擎超過 7 s 切兩半 (40%–60% 找能量最低)；14 s 以上 `split_pieces` 切成每段 7 s 以內。
+  - 藍牙＋中文 (zh／auto)：即時切片 3–7 s (`live_chunk_sec`)，引擎不必再切 (藍牙 10 分 10.83 → 7.96–8.56%)。
+  - 藍牙＋外語：4–9.5 s、引擎不切兩半 (`live_split_override` → split_sec 0)；3–7 s 套到英法會差 2–3 個百分點 (12-03 同事 .229 回報)。
+- **只在一種語言／收音驗證過的切法不要推到全部**：12-03 a429d1b 只用中文驗證就套到所有語言，同事英法 WER/CER 變差 3–5%。
+  改切法時至少驗中文＋一個外語、數位＋藍牙；量法用同母帶重放 (`.cc_scratch/hailo550/reslice_replay.py`) 與 FLEURS (`.cc_scratch/fleurs/`)。
+- **對照論文**：FLEURS 中文 200 句 CER (轉簡體) 12.49% vs 論文 Medium 12.1%；模型原始輸出繁簡混用，照論文算法 23.8%。
+
 ---
 
 ## 5. 目錄與模組結構對照 (Module Directory Mapping)
