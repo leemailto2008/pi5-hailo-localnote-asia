@@ -803,12 +803,20 @@ _SRC_EVENING_RE = re.compile(r"晚上|今晚|傍晚|晚間|晚间")
 _SRC_OTHER_DAYPART_RE = re.compile(r"早上|上午|中午|下午|凌晨|清晨|早晨|白天|明早")
 _CLK = r"(?:\d{1,2}:\d{2}(?:\s*" + _AMPM + r")?|\d{1,2}\s*" + _AMPM + r")"
 _NOT_DURATION = r"(?!\s*(?:hours?|hrs?|minutes?|mins?)\b)"
+# P62：for／until／till／before 後面的鐘點 (真實：「scheduled for 10 PM on January 10th」)。沒有 AM／PM 的「HH:MM」要像鐘點
+# (13 點以後，或後面接「on 日期」) 才換：「for 9:00 Amsterdam」「for 2:30 of downtime」可能是時長或比數 (P19)
+_CLOCKY = r"(?:\d{1,2}(?::\d{2})?\s*" + _AMPM + r"|(?:1[3-9]|2[0-3]):\d{2}|\d{1,2}:\d{2}(?=\s+on\b))"
 _EVENING_PATTERNS = [   # (pattern, 換成)；{E} = in the evening／tonight
     (re.compile(r"\b[Tt]onight at (" + _CLK + r")" + _NOT_DURATION), "tonight"),
     (re.compile(r"\b[Aa]t (" + _CLK + r") tonight\b"), "tonight"),
     (re.compile(r"\b[Ii]n the evening at (" + _CLK + r")" + _NOT_DURATION), "in the evening"),
     (re.compile(r"\b[Aa]t (" + _CLK + r") in the evening\b"), "in the evening"),
+    # 「from 9 PM to 1 AM」整段 (P62)
+    (re.compile(r"\b[Ff]rom (" + _CLK + r") (?:to|until|till|-|–) " + _CLK + _NOT_DURATION), "{E}"),
     (re.compile(r"\b(?:[Aa]t|[Aa]round|[Aa]bout) (" + _CLK + r")" + _NOT_DURATION), "{E}"),
+    (re.compile(r"\b[Ff]or (" + _CLOCKY + r")" + _NOT_DURATION), "for {B}"),
+    (re.compile(r"\b(?:[Uu]ntil|[Tt]ill) (" + _CLOCKY + r")" + _NOT_DURATION), "until {B}"),
+    (re.compile(r"\b[Bb]efore (" + _CLOCKY + r")" + _NOT_DURATION), "before {B}"),
     (re.compile(r"\b[Bb]y (" + _CLK + r")" + _NOT_DURATION), "by {B}"),
     (re.compile(r"\bfor (\d{1,2}:\d{2}\s*" + _AMPM + r")"), "for the evening"),   # 「scheduled for 12:13 PM on December 13th」
     (re.compile(r"(?<=, )(" + _CLK + r")" + _NOT_DURATION + r"(?=[,.;]|$)"), "{E}"),   # 「June 12th, 22:00.」
