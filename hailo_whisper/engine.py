@@ -106,14 +106,44 @@ QUIET_FLOOR_RMS = 10 ** (-70 / 20)
 QUIET_TARGET_PEAK = 0.5
 
 
-def boost_quiet_speech(audio: "np.ndarray") -> "np.ndarray":
+def _env_float(name: str) -> Optional[float]:
+    v = os.environ.get(name, "").strip()
+    try:
+        return float(v) if v else None
+    except ValueError:
+        logger.warning("%s=%r 不是數字，當作沒設", name, v)
+        return None
+
+
+def quiet_boost_gain_db(audio: "np.ndarray") -> Optional[float]:
+    """boost_quiet_speech 會放大多少 dB (None＝不放大)。P67 選項 (預設都沒設＝254c4da 行為)：
+    PI5_WHISPER_QUIET_MAX_GAIN_DB：增益上限 (例 24)；放大後仍低於靜音門檻的照舊被擋 (遠處／別桌的聲音)；
+    PI5_WHISPER_QUIET_MIN_SPEECH_RATIO：VAD 語音秒數佔片長的比例下限 (例 0.3)，不到就不放大。"""
     if audio is None or audio.size < 1600:
-        return audio
+        return None
     rms = float(np.sqrt(np.mean(np.square(audio, dtype=np.float64))))
-    if not (QUIET_FLOOR_RMS <= rms < SILENCE_RMS) or not speech_seconds(audio):
-        return audio
+    if not (QUIET_FLOOR_RMS <= rms < SILENCE_RMS):
+        return None
+    sp = speech_seconds(audio)
+    if not sp:
+        return None
+    ratio = _env_float("PI5_WHISPER_QUIET_MIN_SPEECH_RATIO")
+    if ratio is not None and sp / (audio.size / 16000) < ratio:
+        return None
     peak = float(np.max(np.abs(audio)))
-    return (audio * (QUIET_TARGET_PEAK / peak)).astype(np.float32) if peak > 0 else audio
+    if peak <= 0:
+        return None
+    gain_db = 20 * np.log10(QUIET_TARGET_PEAK / peak)
+    cap = _env_float("PI5_WHISPER_QUIET_MAX_GAIN_DB")
+    return float(min(gain_db, cap) if cap is not None else gain_db)
+
+
+def boost_quiet_speech(audio: "np.ndarray", gain_db: Optional[float] = None) -> "np.ndarray":
+    """gain_db：quiet_boost_gain_db 算好的值 (沒給就自己算)。"""
+    g = quiet_boost_gain_db(audio) if gain_db is None else gain_db
+    if g is None:
+        return audio
+    return (audio * (10 ** (g / 20))).astype(np.float32)
 
 
 def needs_zh_retry(text: str) -> bool:
@@ -709,7 +739,7 @@ _SENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 _TAIL_WORD_RE = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
 
 
-def drop_repeated_tail(text: str, n: int = 5) -> str:
+def drop_repeated_tail(text: str, n: Optional[int] = None) -> str:
     """沒有中日韓字的輸出：最後一句含有前面句子出現過的連續 n 個字 → 拿掉最後一句 (片尾重複幻覺)。
     12-04 .228 英文 8.9 s 切片尾端講到一半 (「...report back on Friday. The」)，不切兩半時模型把前面講過的話接成新的一句
     (「The next day, the supplier will be able to confirm with the supplier and report back」)。
@@ -719,6 +749,12 @@ def drop_repeated_tail(text: str, n: int = 5) -> str:
         return t
     parts = _SENT_SPLIT_RE.split(t)
     if len(parts) < 2:
+        return t
+    # P67 選項 (預設都沒設＝254c4da)：PI5_WHISPER_REPEAT_TAIL_KEEP_PUNCT=1 最後一句有句末標點 (.!?) 就不拿 (講者真的重複、確認句；
+    # 幻覺通常是講到一半被切、沒有句點)；PI5_WHISPER_REPEAT_TAIL_N 連續相同字數 (預設 5，例 7)
+    if n is None:
+        n = int(_env_float("PI5_WHISPER_REPEAT_TAIL_N") or 5)
+    if os.environ.get("PI5_WHISPER_REPEAT_TAIL_KEEP_PUNCT", "").strip() == "1" and re.search(r"[.!?][\"')\]]*$", parts[-1]):
         return t
     last = [w.lower() for w in _TAIL_WORD_RE.findall(parts[-1])]
     prev = [w.lower() for w in _TAIL_WORD_RE.findall(" ".join(parts[:-1]))]
@@ -1175,7 +1211,8 @@ class HailoWhisperEngine(WhisperEngineInterface):
             audio_data = self._load_audio_to_pcm_float(audio_path)
             if audio_data is not None:
                 # 小聲的真話先放大再剪開頭靜音 (剪的門檻 −46 dBFS，小聲句首會被剪掉)
-                audio_data = self._trim_leading_silence(boost_quiet_speech(audio_data))
+                boost_db = quiet_boost_gain_db(audio_data)   # P67：每片放大多少記進結果 (metrics 用)
+                audio_data = self._trim_leading_silence(boost_quiet_speech(audio_data, boost_db) if boost_db is not None else audio_data)
 
             if (audio_data is None or len(audio_data) < 1600 or is_near_silent(audio_data)
                     or speech_seconds(audio_data) == 0.0):
@@ -1239,6 +1276,7 @@ class HailoWhisperEngine(WhisperEngineInterface):
                 "backend": "hailo-10h",
                 "model": self.model_name(),
                 "vad": vad_label(),
+                **({"quiet_boost_db": round(boost_db, 1)} if boost_db is not None else {}),
             }
         finally:
             _hailo_inferring = False

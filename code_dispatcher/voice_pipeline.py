@@ -329,6 +329,8 @@ def speech_to_text(
                                     post=HAILO_POST_LABEL)
                     if h10_res.get("raw_text") is not None:   # 分階段 CER 用 (tools/e2e/stage_cer.py)
                         info_out["raw_text"] = h10_res["raw_text"]
+                    if h10_res.get("quiet_boost_db") is not None:   # 小聲放大了幾 dB (P67：metrics 記片數與最大增益)
+                        info_out["quiet_boost_db"] = h10_res["quiet_boost_db"]
                 txt = h10_res.get("text", "")
                 if txt:
                     print(f"[VoicePipeline] ⚡ Hailo-10H 轉錄完成: '{txt}' (耗時: {h10_res.get('inference_time_ms', 0)}ms)")

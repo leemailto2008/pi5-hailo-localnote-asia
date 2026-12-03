@@ -1,6 +1,7 @@
 # code_dispatcher/summary_utils.py
 """會議紀要 (LLM 輸出) 後處理，純函式，供 meeting_minutes 使用並可離線單元測試。"""
 import difflib
+import os
 import re
 import unicodedata
 from typing import Dict, List, Optional, Sequence
@@ -1960,12 +1961,42 @@ _EN_IMPERATIVES = {
 _EN_NOUN_SUFFIX_RE = re.compile(r"(?:tion|sion|ment|ness|ship)$")
 
 
+# P67 風險 3 選項 (預設都沒設＝254c4da)：名詞字尾 (-tion／-ment／-ness…) 會擋掉 Clement、Ness 這類人名
+# PI5_SUMMARY_EN_OWNER_NAMES：逗號分隔的人名白名單 (加上內建幾個)，設了就開；「X will／to 小寫動作」而且不是常見名詞的也算人名
+# PI5_SUMMARY_EN_NOUN_SUFFIX_MINLEN：名詞字尾規則只用在這麼長 (含) 以上的字 (例 8：Clement 7 字放行、Management 擋)
+_EN_SUFFIX_NAMES = {"clement", "ness", "inness", "guinness", "fairness"}
+_EN_SUFFIX_COMMON_NOUNS = {
+    "payment", "shipment", "management", "agreement", "department", "equipment", "development", "investment", "government",
+    "statement", "requirement", "settlement", "adjustment", "assessment", "deployment", "document", "comment", "moment",
+    "presentation", "decision", "discussion", "solution", "question", "production", "session", "version", "mission",
+    "business", "process", "partnership", "relationship", "ownership", "sponsorship", "station", "section", "action",
+    "position", "promotion", "operation", "installation", "registration", "translation", "information", "application"}
+
+
+def _en_suffix_noun(w: str, mo: "re.Match", owner: str) -> bool:
+    """w 有名詞字尾時是不是真的名詞 (預設：是)。"""
+    if not _EN_NOUN_SUFFIX_RE.search(w):
+        return False
+    minlen = os.environ.get("PI5_SUMMARY_EN_NOUN_SUFFIX_MINLEN", "").strip()
+    if minlen.isdigit() and len(w) < int(minlen):
+        return False
+    names = os.environ.get("PI5_SUMMARY_EN_OWNER_NAMES")
+    if names is not None:
+        allow = _EN_SUFFIX_NAMES | {x.strip().lower() for x in names.split(",") if x.strip()}
+        if w in allow:
+            return False
+        # 前後文：「Clement will send …」(大寫開頭＋will／to＋小寫動作) 而且不是常見名詞 → 人名
+        if owner[:1].isupper() and mo.group(2) and mo.group(2)[:1].islower() and w not in _EN_SUFFIX_COMMON_NOUNS:
+            return False
+    return True
+
+
 def _en_owner_ok(owner: str, mo: "re.Match") -> bool:
     """_EN_OWNER_RE 抓到的負責人像不像人：代名詞、日期字、句首祈使動詞／常見名詞 (_EN_IMPERATIVES)、-tion／-ment 這類名詞字尾都不是；
     「X will／to …」後面的動作要是小寫開頭的動詞 (「Names to Mary by Thursday」的「Mary」不是動作)。"""
     w = owner.split()[0].lower()
     if w in ("we", "they", "i", "you", "it", "this", "that", "the", "all", "everyone", "team") or w in _EN_NOT_NAMES \
-            or w in _EN_IMPERATIVES or _en_base_verb(w) in _EN_IMPERATIVES or _EN_NOUN_SUFFIX_RE.search(w):
+            or w in _EN_IMPERATIVES or _en_base_verb(w) in _EN_IMPERATIVES or _en_suffix_noun(w, mo, owner):
         return False   # 第三人稱也算 (12-04 es120 30 分：「Ion: Responds to client before Wednesday」→ 負責人 Responds、事項 client)
     return not (mo.group(2) and not mo.group(2)[:1].islower())
 
@@ -2199,6 +2230,26 @@ def _en_near_dup(line: str, kept: List[str]) -> bool:
         if (da and db and not (da <= db or db <= da)) or neg != bool(_EN_NEG_RE.search(k)):
             continue
         if min(len(a), len(b)) >= 3 and len(common) >= 0.7 * min(len(a), len(b)) and sum(1 for x in common if not x.isdigit()) >= 2:
+            if _en_core_differs(line, k, a, b):
+                continue
+            return True
+    return False
+
+
+def _en_core_differs(x: str, y: str, a: set, b: set) -> bool:
+    """P67 風險 4 選項 PI5_SUMMARY_EN_NEAR_DUP_CORE=1 (預設關＝254c4da)：同一個共同字根前面緊接的字 (同一句、中間沒有標點)
+    兩邊不同、而且各自是對方沒有的字根 → 核心名詞不同 (「regression tests」與「performance tests」)，不算重複。"""
+    if os.environ.get("PI5_SUMMARY_EN_NEAR_DUP_CORE", "").strip() != "1":
+        return False
+    def prev_map(s: str) -> Dict[str, str]:
+        out = {}
+        for m in re.finditer(r"([^\W\d_]{4,})\s+([^\W\d_]{4,})", s):
+            out.setdefault(m.group(2)[:4].lower(), m.group(1)[:4].lower())
+        return out
+    px, py = prev_map(x), prev_map(y)
+    for stem in (a & b) & px.keys() & py.keys():
+        u, v = px[stem], py[stem]
+        if u != v and u in a - b and v in b - a and u not in _EN_STEM_STOP and v not in _EN_STEM_STOP:
             return True
     return False
 

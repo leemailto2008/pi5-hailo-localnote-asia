@@ -430,8 +430,12 @@ class SttCombo:
         self.engines: collections.Counter = collections.Counter()
         self.vads: Dict[str, None] = {}    # dict 保留出現順序
         self.posts: Dict[str, None] = {}
+        self.boost_n, self.boost_max_db = 0, 0.0   # 小聲放大的片數與最大增益 (P67，engine.quiet_boost_gain_db)
 
     def add(self, info: Dict[str, str]) -> None:
+        if info.get("quiet_boost_db") is not None:
+            self.boost_n += 1
+            self.boost_max_db = max(self.boost_max_db, float(info["quiet_boost_db"]))
         if info.get("engine"):
             self.engines[info["engine"]] += 1
         if info.get("vad"):
@@ -445,7 +449,10 @@ class SttCombo:
         else:
             engine = next(iter(self.engines), "")
         vad = "；".join(list(self.vads) + ([self.slicing] if self.slicing else []))
-        return {"stt_engine": engine, "stt_vad": vad, "stt_post": "；".join(self.posts)}
+        out = {"stt_engine": engine, "stt_vad": vad, "stt_post": "；".join(self.posts)}
+        if self.boost_n:   # 沒有放大的場次不加欄位 (metrics 跟 254c4da 一樣)
+            out.update(quiet_boost_slices=self.boost_n, quiet_boost_max_db=round(self.boost_max_db, 1))
+        return out
 
 
 class MeetingResult(BaseModel):
