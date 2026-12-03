@@ -1051,6 +1051,9 @@ class MeetingJobManager:
                                                   sv_available=refine_transcript.check_available() is None)
                     self.status.metrics["live_asr"] = live_engine
                     self.status.metrics["record_source"] = source_kind(rec_stats["source"])   # 網頁進度標題 (12-03)
+                    if rec_stats.get("chunk_sec"):   # 實際切片長度 (藍牙＋Whisper-Medium 3–7 s)
+                        self.status.metrics["live_chunk_sec"] = rec_stats["chunk_sec"]
+                        stt_combo.slicing = live_slicing_label(rec_stats["chunk_sec"])
                     print(f"[MeetingMinutes] 即時逐字稿引擎：{live_engine}（網頁選 {live_asr_pref}，語系 {asr_lang}，收音 {rec_stats['source']}）")
                     if live_engine == "whisper":     # 預期 SenseVoice 但這台／藍牙收音改用 Whisper：現在才卸 LLM (卸的時候切片排隊等)
                         _ensure_npu_for_whisper()
@@ -1282,11 +1285,9 @@ class MeetingJobManager:
                     self.notify_status_update()
                 await chunk_queue.put((slice_data, is_final, time.time()))
 
-            # 切片長度看預期的即時引擎 (語系固定的看語系；收音來源還不知道，藍牙改用 Whisper 的少見情形照 8 s)
-            chunk_sec = live_chunk_sec(live_engine_for(live_asr_pref, asr_lang),
-                                       os.path.basename(os.environ.get("PI5_WHISPER_HEF", "")))
-            self.status.metrics["live_chunk_sec"] = chunk_sec
-            stt_combo.slicing = live_slicing_label(chunk_sec)   # 網頁「切片」說明照實際長度
+            # 藍牙收音的切片長度看預期的即時引擎 (Whisper-Medium 3–7 s；語系固定的看語系)；其他收音一律 8 (4–9.5 s)
+            chunk_sec_bt = live_chunk_sec(live_engine_for(live_asr_pref, asr_lang),
+                                          os.path.basename(os.environ.get("PI5_WHISPER_HEF", "")))
             self._record_task = asyncio.create_task(
                 record_audio_from_mic(
                     duration_sec,
@@ -1295,7 +1296,8 @@ class MeetingJobManager:
                     cancellation_event=self._cancellation_token,
                     on_proc_started=_on_proc,
                     pcm_chunk_callback=_on_pcm_slice,
-                    chunk_sec=chunk_sec,
+                    chunk_sec=8.0,
+                    chunk_sec_bt=chunk_sec_bt,
                     finish_early_event=self._finish_early_event,
                     stats_out=rec_stats
                 )

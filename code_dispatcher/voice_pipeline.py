@@ -60,14 +60,16 @@ FIRST_SLICE_MAX_S = float(os.environ.get("PI5_FIRST_SLICE_MAX_S", "7.0"))
 
 
 # 即時切片的 chunk_sec (slice_bounds 的參數)：一般 8 (片長 4–9.5 s)。
-# Whisper-Medium (12-03)：Hailo HEF 一次只收 10 s，超過 7 s 的片在引擎裡再切兩半 (只在 40%–60% 找能量最低，沒停頓時切在字中間：
-# 藍牙 10 分「品質異常」重複、整句漏)；不切又會掉句尾。改成錄音時就切 3–7 s (在較寬範圍找停頓)，引擎就不必再切。
+# Whisper-Medium 藍牙收音 (12-03)：Hailo HEF 一次只收 10 s，超過 7 s 的片在引擎裡再切兩半 (只在 40%–60% 找能量最低，
+# 藍牙音訊常切在字中間：10 分「品質異常」重複、整句漏)。藍牙改成錄音時就切 3–7 s (record_audio_from_mic 的 chunk_sec_bt)：
+# .228 實錄藍牙 10 分 S0 10.83 → 8.56%、尾端 4.6 → 2.1 s。數位直送 3–7 s 反而 5.04 → 5.39% (講得密的總結段 7 s 內找不到停頓，
+# 切在話中間、片尾掉字)，所以只用在藍牙。
 LIVE_CHUNK_SEC = 8.0
 LIVE_CHUNK_SEC_MEDIUM = float(os.environ.get("PI5_LIVE_CHUNK_SEC_MEDIUM", "5.5"))
 
 
 def live_chunk_sec(engine: str, whisper_model: str) -> float:
-    """錄音開始時決定切片長度：預期的即時引擎是 Hailo Whisper 且模型是 Medium → LIVE_CHUNK_SEC_MEDIUM，其他 LIVE_CHUNK_SEC。"""
+    """藍牙收音的切片長度 (chunk_sec_bt)：預期的即時引擎是 Hailo Whisper 且模型是 Medium → LIVE_CHUNK_SEC_MEDIUM，其他 LIVE_CHUNK_SEC。"""
     if engine == "whisper" and "medium" in (whisper_model or "").lower():
         return LIVE_CHUNK_SEC_MEDIUM
     return LIVE_CHUNK_SEC
@@ -1033,7 +1035,8 @@ async def record_audio_from_mic(
     pcm_chunk_callback: Optional[Callable[[bytes, bool], Any]] = None,
     chunk_sec: float = 5.0,
     finish_early_event: Optional[asyncio.Event] = None,
-    stats_out: Optional[Dict[str, Any]] = None
+    stats_out: Optional[Dict[str, Any]] = None,
+    chunk_sec_bt: Optional[float] = None
 ) -> bool:
     """
     Record audio from Bluetooth headset mic using ffmpeg with explicit hardware source routing.
@@ -1061,7 +1064,11 @@ async def record_audio_from_mic(
     from bt_link_stats import ArrivalMeter, sco_rx_packets
 
     source_node = await ensure_bluetooth_recording_ready()
+    # chunk_sec_bt：藍牙收音另用的切片長度 (Whisper-Medium 3–7 s，見 live_chunk_sec)；其他收音照 chunk_sec
+    if chunk_sec_bt and str(source_node).startswith("bluez"):
+        chunk_sec = chunk_sec_bt
     if stats_out is not None:
+        stats_out["chunk_sec"] = chunk_sec   # 和 source 同時設好，meeting_minutes 看到 source 時就有
         stats_out["source"] = source_node   # 即時逐字稿引擎依收音來源決定 (live_asr_engine)
 
     cap_cmd = [
