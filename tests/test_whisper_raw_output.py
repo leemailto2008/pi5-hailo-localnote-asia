@@ -18,3 +18,21 @@ def test_special_tokens_are_removed():
     out = engine.postprocess_transcript(" S.H.<|0.82|>. Mr <|ko|><|notimestamps|>hello")
     assert "<|" not in out and "|>" not in out and "S.H." in out and "hello" in out
     assert engine.postprocess_transcript("a < b | c > d") == "a < b | c > d"
+
+
+def test_repeated_tail_hallucination_dropped_for_english():
+    # 12-04 .228 en_long 不切兩半 8.9 s 切片：尾端把前面的話接成新的一句
+    raw = (" which is 14 days late. Tom will confirm with the supplier and report back on Friday."
+           " The next day, the supplier will be able to confirm with the supplier and report back")
+    assert engine.postprocess_transcript(raw) == "which is 14 days late. Tom will confirm with the supplier and report back on Friday."
+    assert engine.drop_repeated_tail("Nobody was hurt. We have installed 8 warning lights. We have installed 8 warning lights") == \
+        "Nobody was hurt. We have installed 8 warning lights."
+
+
+def test_repeated_tail_keeps_normal_and_cjk_text():
+    keep = "The budget is $800,000. Hardware takes 500,000 of the budget. Please send it by July 1."
+    assert engine.drop_repeated_tail(keep) == keep
+    assert engine.drop_repeated_tail("Report back on Friday please. Report back on Monday") == "Report back on Friday please. Report back on Monday"
+    assert engine.drop_repeated_tail("one sentence only and only one sentence only and only") == "one sentence only and only one sentence only and only"
+    cjk = "今天開會. Tom will confirm with the supplier. Tom will confirm with the supplier"
+    assert engine.drop_repeated_tail(cjk) == cjk

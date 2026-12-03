@@ -686,6 +686,28 @@ _MONTH_MISHEARD_DATE_RE = re.compile(
     r"(?<![\d.%月\-])(1[0-2]|[1-9])\s*[日於夜\-]\s*(?:\1\s*[日於夜\-]\s*)?(3[01]|[12]\d|[1-9])\s*日")
 _DUP_PHRASE_RE = re.compile(r"([^\s，,。.!！?？、]{2}[^\n]{4,}?)[，,。.\s]*\1")
 _CJK_CHAR_RE = re.compile(r"[一-鿿]")
+_CJK_ANY_RE = re.compile(r"[぀-ヿ一-鿿가-힯]")
+_SENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+_TAIL_WORD_RE = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
+
+
+def drop_repeated_tail(text: str, n: int = 5) -> str:
+    """沒有中日韓字的輸出：最後一句含有前面句子出現過的連續 n 個字 → 拿掉最後一句 (片尾重複幻覺)。
+    12-04 .228 英文 8.9 s 切片尾端講到一半 (「...report back on Friday. The」)，不切兩半時模型把前面講過的話接成新的一句
+    (「The next day, the supplier will be able to confirm with the supplier and report back」)。
+    .228 存下的 1,335 片原始輸出 (非中日韓 403 片) 只改 5 片、都是幻覺；FLEURS 642 句 0 片。中日韓由 _DUP_PHRASE_RE 處理。"""
+    t = (text or "").strip()
+    if not t or _CJK_ANY_RE.search(t):
+        return t
+    parts = _SENT_SPLIT_RE.split(t)
+    if len(parts) < 2:
+        return t
+    last = [w.lower() for w in _TAIL_WORD_RE.findall(parts[-1])]
+    prev = [w.lower() for w in _TAIL_WORD_RE.findall(" ".join(parts[:-1]))]
+    seen = {tuple(prev[i:i + n]) for i in range(len(prev) - n + 1)}
+    if any(tuple(last[i:i + n]) in seen for i in range(len(last) - n + 1)):
+        return " ".join(parts[:-1])
+    return t
 _REPEATED_DAY_RE = re.compile(r"(?<![\d.])(1[0-2]|[1-9])\s*月\s*(3[01]|[12]\d|[1-9])\s*[\-日]\s*\2\s*日")
 _DAY_AS_MONTH_RE = re.compile(r"(?<![\d.])(1[0-2]|[1-9])\s*月\s*(3[01]|[12]\d|[1-9])\s*月(?=\s*(?:前|之前|上|開|到))")
 _DAY_BEFORE_RE = re.compile(r"(?<![\d.])(1[0-2]|[1-9])\s*月\s*(3[01]|[12]\d|[1-9])\s*之前")
@@ -825,6 +847,8 @@ def postprocess_transcript(raw_text: str, language: Optional[str] = None) -> str
     # 整句重複幻覺：含 4 個以上中文字、6 字以上的同一段緊接著出現兩次只留一次 (12-02 .228 Medium 5.7 s 切片：
     # 「第二個議題是新版ERP系統上線第二個議題是新版ERP系統上線」)。.228 已存 1,785 片原始輸出只有這 1 片會改；英文不動。
     final_text = _DUP_PHRASE_RE.sub(lambda m: m.group(1) if len(_CJK_CHAR_RE.findall(m.group(1))) >= 4 else m.group(0), final_text)
+    # 英文等：片尾重複幻覺 (12-04 en 同母帶重放：en_long_A 不切兩半 cer_num 0.0794 → 0.0607)
+    final_text = drop_repeated_tail(final_text)
 
     # Clean leading/trailing punctuation artifacts (dashes, commas, dots)
     final_text = re.sub(r"^[\s\-,\.，。]+", "", final_text)
