@@ -798,13 +798,65 @@ _ADDED_YEAR_RE = re.compile(rf"\b((?:{_MONTHS}) \d{{1,2}}(?:st|nd|rd|th)?|\d{{1,
                             r",? (?:19|20)\d\d(?![\d,]*\d)")
 
 
+# P59：原文只有「晚上／今晚／傍晚／晚間」沒有鐘點，模型系統性地編成「at 9 PM」「22:00」(PC 真實譯文 audit 112 段)。
+_SRC_EVENING_RE = re.compile(r"晚上|今晚|傍晚|晚間|晚间")
+_SRC_OTHER_DAYPART_RE = re.compile(r"早上|上午|中午|下午|凌晨|清晨|早晨|白天|明早")
+_CLK = r"(?:\d{1,2}:\d{2}(?:\s*" + _AMPM + r")?|\d{1,2}\s*" + _AMPM + r")"
+_NOT_DURATION = r"(?!\s*(?:hours?|hrs?|minutes?|mins?)\b)"
+_EVENING_PATTERNS = [   # (pattern, 換成)；{E} = in the evening／tonight
+    (re.compile(r"\btonight at (" + _CLK + r")" + _NOT_DURATION), "tonight"),
+    (re.compile(r"\bat (" + _CLK + r") tonight\b"), "tonight"),
+    (re.compile(r"\bin the evening at (" + _CLK + r")" + _NOT_DURATION), "in the evening"),
+    (re.compile(r"\bat (" + _CLK + r") in the evening\b"), "in the evening"),
+    (re.compile(r"\b(?:at|around|about) (" + _CLK + r")" + _NOT_DURATION), "{E}"),
+    (re.compile(r"\bby (" + _CLK + r")" + _NOT_DURATION), "by {B}"),
+    (re.compile(r"\bfor (\d{1,2}:\d{2}\s*" + _AMPM + r")"), "for the evening"),   # 「scheduled for 12:13 PM on December 13th」
+    (re.compile(r"(?<=, )(" + _CLK + r")" + _NOT_DURATION + r"(?=[,.;]|$)"), "{E}"),   # 「June 12th, 22:00.」
+]
+
+
+def _is_evening_clock(clk: str) -> bool:
+    m = re.match(r"(\d{1,2})(?::(\d{2}))?\s*([AaPp])?", clk)
+    h, ap = int(m.group(1)), (m.group(3) or "").lower()
+    if ap == "p":
+        return 5 <= h <= 11
+    if ap == "a":
+        return False
+    return 17 <= h <= 23
+
+
+def _drop_evening_clocks(src: str, translation: str) -> str:
+    """原文只有「晚上」這類時段、沒有任何鐘點，譯文的具體鐘點改回 in the evening (原文是「今晚」時 tonight)。
+    原文有鐘點 (「晚上9點」「20:00」) 不動；時長 (「2:00 hours」) 不動；原文還有早上／下午等其他時段時只改晚上範圍的鐘點
+    (5–11 PM、17:00–23:59)，其他的不知道對應哪個時段，不動。原文只有晚上時，句子裡的鐘點全部都改 (都是編的)。"""
+    if not _SRC_EVENING_RE.search(src) or _SRC_CLOCK_RE.search(src):
+        return translation
+    only_evening = not _SRC_OTHER_DAYPART_RE.search(src)
+    tonight = "今晚" in src
+    out = translation
+    for pat, repl in _EVENING_PATTERNS:
+        def sub(m: "re.Match") -> str:
+            if not only_evening and not _is_evening_clock(m.group(1)):
+                return m.group(0)
+            e = "tonight" if tonight and "tonight" not in out else "in the evening"
+            new = repl.replace("{E}", e).replace("{B}", "tonight" if tonight else "the evening")
+            # 「at 9:30 p.m.」在句尾：p.m. 的句點也是句號，要留著
+            rest = m.string[m.end():]
+            if m.group(0).endswith(".") and (not rest or rest[0] == "\n" or re.match(r"\s+[A-Z]", rest)):
+                new += "."
+            return new
+        out = pat.sub(sub, out)
+    if tonight:   # 「tonight … in the evening」重複
+        out = re.sub(r"\btonight in the evening\b", "tonight", out)
+    # 換完變成連續重複 (「around 8 PM in the evening」「at 8 AM and at 9 PM」)：收成一次
+    out = re.sub(r"\b((?:in|by) the evening|tonight)(?:,? (?:and |or )?(?:in the evening|tonight))+\b", r"\1", out)
+    return out
+
+
 def drop_invented_time(src: str, translation: Optional[str], target: str) -> Optional[str]:
     if target != "en" or not translation or not src:
         return translation
-    out = translation
-    if "晚上" in src and not _SRC_CLOCK_RE.search(src):
-        out = _ADDED_CLOCK_RE.sub("in the evening", out)
-        out = _ADDED_CLOCK_FOR_RE.sub("for the evening", out)   # 「scheduled for 12:13 PM on December 13th」
+    out = _drop_evening_clocks(src, translation)
     if re.search(r"月[^，。,]{0,4}[日號号]", src) and not _SRC_YEAR_RE.search(src):
         # 原文用國字寫的數量剛好像年份 (「出貨兩千零二十五台」→「March 21, 2025 units」)：prepare_source 後還是國字，
         # numbers_ok 看不到，拿掉就整個不見 (P18)。原文換成阿拉伯數字後有這個數就不拿
@@ -881,6 +933,7 @@ def _source_number_forms(src: str, target: str) -> set:
         forms.update(number_values(t, words=True))     # 原文是英文時「the third floor」「eight lights」→ 3、8
         forms.update(float(v) for v in map(_cn_to_int, re.findall(r"[零〇一二兩两三四五六七八九十百千]{2,}", t)) if v is not None)
         forms.update(float(m) for m in _SRC_MONTH_RE.findall(t))
+        forms.update(float(_CN_SINGLE[m.group(0)]) for m in _LONE_CN_DIGIT_RE.finditer(t))
         for w in re.findall(r"[^\W\d_]+(?:-[^\W\d_]+)?", t.lower()):
             if w in _MONTH_NAMES:
                 forms.add(float(_MONTH_NAMES[w]))
@@ -896,24 +949,76 @@ def _source_number_forms(src: str, target: str) -> set:
 
 def invented_clocks(src: str, translation: Optional[str]) -> List[str]:
     """原文完全沒有鐘點，譯文卻寫了鐘點 (「12月13日晚上」→「12:13 PM」：數字都是原文的，invented_numbers 看不到)。"""
-    if not translation or not src or _SRC_ANY_CLOCK_RE.search(src):
+    if not translation or not src or _SRC_ANY_CLOCK_RE.search(src) or not _judgeable_source(src):
         return []
     return list(dict.fromkeys(m.group(1).strip() for m in _TR_CLOCK_RE.finditer(translation)))
+
+
+def _judgeable_source(src: str) -> bool:
+    """P59：只判中文或英文原文。PC 真實譯文 audit：西文翻中文 (400000、30、1e+07) 原文的數字詞解析不到，約 11 段誤攔；
+    日、阿拉伯、韓…文同理。英文：沒有帶附加符號的拉丁字母、外文功能詞不比英文功能詞多。"""
+    if _OTHER_SCRIPT_RE.search(src) or source_is_japanese(src):
+        return False
+    if _CJK_RE.search(src):
+        return True
+    if _NON_EN_LATIN_RE.search(src):
+        return False
+    # 拉丁字母的原文要看得出是英文 (英文功能詞夠多) 才判：「Hay cuatrocientos mil viviendas」沒有重音也沒有外文功能詞；
+    # 短句 (「Next topic.」) 看不出來就不判 (寧可漏，也不誤攔)
+    from summary_utils import english_share
+    words = re.findall(r"[a-z]+", src.lower())
+    foreign = sum(w in _FOREIGN_FUNCTION_WORDS for w in words)
+    return english_share(src) >= 0.5 and foreign * 5 <= len(words)
+
+
+# 中文譯文裡單獨的「一」(前後不是數字)：「下一個」「一次」「一些」「一直」幾乎都不是數量 (P59 audit：英翻中誤攔 100 段全是 1)
+_LONE_YI_RE = re.compile(r"(?<![0-9零〇一二兩两三四五六七八九十百千萬万億亿.])一(?![0-9零〇一二兩两三四五六七八九十百千萬万億亿])")
+# 原文裡單獨一個國字數字也算原文有這個數 (P59：「上週三樓」的三被 cn_numerals 當成週三不換；ASR 亂碼「一提式」→「1st tier」)
+_CN_SINGLE = {"一": 1, "二": 2, "兩": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+# 只收前後都不是數字的 (「週三樓」「一提式」)；「二七日」(ASR 把 27 日寫成二七日) 被翻成「7th」仍要抓 (PC audit 算真的錯)
+# 前面是「週／周／星期／禮拜」時是星期幾，不是數字——除非後面接量詞 (「上週三樓」= 上週＋三樓)；
+# 不然「週五回報」→「the week of the 5th」會因為原文有「五」而抓不到
+_LONE_CN_DIGIT_RE = re.compile(r"(?<![0-9零〇一二兩两三四五六七八九十百千萬万億亿])"
+                               r"(?:(?<![週周期拜])[一二兩两三四五六七八九十]|(?<=[週周期拜])[一二三四五六](?=[樓楼層层號号個个位人台臺次件]))"
+                               r"(?![0-9零〇一二兩两三四五六七八九十百千萬万億亿])")
 
 
 def invented_numbers(src: str, translation: Optional[str], target: str) -> List[float]:
     """譯文有、原文沒有的數值 (已排除換了寫法的同一個數)。只看阿拉伯數字 (含 K／M 簡寫、萬億 million 換算)，
     不看英文數字詞：「最初の議題」→「The first topic」、「首先」→「first」原文本來就沒有數字。
     翻成中文時譯文的國字數字先換成阿拉伯數字再比。"""
-    if not translation or not src:
+    if not translation or not src or not _judgeable_source(src):
         return []
     have = _source_number_forms(src, target)
-    t = cn_numerals_to_digits(translation) if target == "zh" else translation
+    t = cn_numerals_to_digits(_LONE_YI_RE.sub("", translation)) if target == "zh" else translation
     # 「80K」只算 80,000 (number_values 會另外讀出 80)：K／M 簡寫先拿出來，其餘再給 number_values
     vals = number_values(_EN_KM_RE.sub(" ", t)) + [float(m.group(1).replace(",", "")) * (1000 if m.group(2) in "Kk" else 10 ** 6)
                                                 for m in _EN_KM_RE.finditer(t)]
     # 0 不算：「2:00 hours」「12:00 PM」的 00 是寫法，真的多編的鐘點靠小時那個數字抓 (P58 誤攔)
     return sorted({v for v in vals if v not in have and v != 0})
+
+
+_WEEKDAY_SRC_RE = re.compile(r"(?:週|周|星期|禮拜|礼拜)([一二三四五六日天])")
+_WEEKDAY_NUM = {"一": (1,), "二": (2,), "三": (3,), "四": (4,), "五": (5,), "六": (6,), "日": (7, 1), "天": (7, 1)}
+_WEEKDAY_EN = {"一": "Monday", "二": "Tuesday", "三": "Wednesday", "四": "Thursday", "五": "Friday", "六": "Saturday",
+               "日": "Sunday", "天": "Sunday"}
+# 原文的日期 (幾日／幾號)：「週日」「星期日」的日不算
+_SRC_DAY_OF_MONTH_RE = re.compile(r"(?<![週周期拜])[0-9零〇一二兩两三四五六七八九十]+\s*[日號号]")
+
+
+def fix_weekday_as_date(src: str, translation: Optional[str], target: str) -> Optional[str]:
+    """P59：原文是週幾、沒有任何日期，譯文卻寫成同一個數字的日期 (「週五回報」→「the week of the 5th」、
+    「週日前」→「before the 1st」)：換回星期名稱。數字要對得上週幾 (週五 ↔ 5th)、譯文還沒有那個星期名稱才換。"""
+    if target != "en" or not translation or not src or _SRC_DAY_OF_MONTH_RE.search(src):
+        return translation
+    out = translation
+    for d in dict.fromkeys(_WEEKDAY_SRC_RE.findall(src)):
+        name = _WEEKDAY_EN[d]
+        if name.lower() in out.lower():
+            continue
+        nums = "|".join(str(n) for n in _WEEKDAY_NUM[d])
+        out = re.sub(r"\b(?:the week of )?the (?:" + nums + r")(?:st|nd|rd|th)\b", name, out, count=1)
+    return out
 
 
 def postfix(src: str, translation: Optional[str], target: str) -> Optional[str]:
@@ -927,7 +1032,12 @@ def postfix(src: str, translation: Optional[str], target: str) -> Optional[str]:
     out = fix_place_names(src, fix_weekdays(fix_common_zh_words(out, target), target), target)
     # 姓名轉成拼音後才變成連續重複 (「Team Lead蔡 Team Lead Cai …」)：最後再收一次 (P11)
     # 拿掉編出的年份後才變成連續重複 (「and March 21」×4)：收重複放在最後 (P30 慢速 fuzz)
-    return collapse_sentence_loops(collapse_repeats(drop_invented_time(src, collapse_repeats(fix_wrong_place(src, out, target)), target)))
+    # 週幾被翻成日期 (P59) 在拿掉編出的時間之後換
+    out = collapse_sentence_loops(collapse_repeats(fix_weekday_as_date(
+        src, drop_invented_time(src, collapse_repeats(fix_wrong_place(src, out, target)), target), target)))
+    # 地名重複 (「Taichung Taichung Taichung」) 要到 collapse_sentence_loops 才收成一次，fix_wrong_place 只換「剛好一次」：
+    # 最後再判斷一次 (P59 慢速 fuzz；P59 之前就有，原本做第二次 postfix 才換成 Hsinchu)
+    return fix_wrong_place(src, out, target)
 
 
 def unit_ok(src: str, translation: Optional[str], target: str) -> bool:

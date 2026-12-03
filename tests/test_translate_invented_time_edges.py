@@ -51,10 +51,11 @@ def test_added_year_forms(tr, want):
 # ---- 編出來的鐘點寫法 --------------------------------------------------------------------------------
 @pytest.mark.parametrize("tr,want", [
     ("at 9:00.", "in the evening."), ("at 22:00 PM.", "in the evening."), ("at 9:00 pm.", "in the evening."),
-    ("at 9:00 a.m.", "in the evening"), ("at 9:00 p.m. today", "in the evening today"), ("at 9:00 PM today", "in the evening today"),
+    # P59：句尾的 a.m.／A.M. 句點也是句號，保留 (原本整個吃掉)
+    ("at 9:00 a.m.", "in the evening."), ("at 9:00 p.m. today", "in the evening today"), ("at 9:00 PM today", "in the evening today"),
     ("at 9:00 P.M. today", "in the evening today"), ("at 9:00 A.M. today", "in the evening today"), ("at 9:00 Am.", "in the evening."), ("at 9:00 aM.", "in the evening."),
     ("at 9:00PM.", "in the evening."), ("at 9:00 Amsterdam.", "in the evening Amsterdam."),
-    ("for 9:00 PM.", "for the evening."), ("for 9:00 am.", "for the evening."), ("for 9:00 A.M.", "for the evening"),
+    ("for 9:00 PM.", "for the evening."), ("for 9:00 am.", "for the evening."), ("for 9:00 A.M.", "for the evening."),
     ("for 9:00 Pm.", "for the evening."), ("for 9:00PM.", "for the evening."), ("for 2:00 hours.", "for 2:00 hours."),
     ("for 9:00 Amsterdam.", "for 9:00 Amsterdam."), ("at 9:00 PMs", "in the evening PMs"),
 ])
