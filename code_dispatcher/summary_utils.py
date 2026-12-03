@@ -813,6 +813,61 @@ def _fill_en_due_from_transcript(md: str, transcript: str) -> str:
     return "\n".join(out)
 
 
+_EN_DAY_FULL = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_EN_DUE_DAY_ONLY_RE = re.compile(r"(?:(?:by|before|on|due)\s+)?(mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)[a-z]*\.?", re.I)
+
+
+def _said_weekdays(text: str) -> set:
+    """text 裡講到的星期 (0＝週一)：英文全名、_WEEKDAY_I18N 各語言、中文週X／星期X。
+    葡文 segunda～sexta 要接 feira (單獨是「第二…第六」)、印尼文 minggu 也是「週」，都不單獨算。"""
+    low, found = (text or "").lower(), set()
+    for wi in range(7):
+        words = [_EN_DAY_FULL[wi].lower()] + [v.split()[wi] for k, v in _WEEKDAY_I18N.items()
+                                               if not (k == "id" and wi == 6)]
+        for w in words:
+            pat = re.escape(w) + ("[- ]feira" if w in ("segunda", "terça", "quarta", "quinta", "sexta") else "")
+            if re.search(pat if _CJK_RE.search(w) else rf"(?<![^\W\d_]){pat}(?![^\W\d_])", low):   # 月曜 前後常接假名，不設字界
+                found.add(wi)
+                break
+    for m in re.finditer(r"(?:週|周|星期|禮拜|礼拜)([一二三四五六日天])", text or ""):
+        found.add("一二三四五六日天".index(m.group(1)) if m.group(1) != "天" else 6)
+    return found
+
+
+def _fix_en_weekday_due(md: str, transcript: str) -> str:
+    """英文待辦表期限寫的星期逐字稿沒講過，而負責人出現的句子只講過另一個星期 (任何語言) 時換成那天
+    (12-04 es_short：逐字稿「Los nombres van a Mary antes del jueves」，4B 寫「| Send names | Mary | Fri |」，原本被改成「-」)。
+    同一人另一列已經寫了那天就不換：那天是另一件事的期限，這列的星期是模型編的，照舊交給對照逐字稿改成「-」。"""
+    if not md or not transcript or "|" not in md:
+        return md
+    said_any = _said_weekdays(transcript)
+    sents = [x for x in re.split(r"(?<=[.!?。！？])\s*|\n", transcript) if x.strip()]
+    rows, section = [], None
+    lines = md.splitlines()
+    for idx, line in enumerate(lines):
+        s = line.strip()
+        if s.startswith("## "):
+            section = s[3:].strip()
+        if section == "待辦" and s.startswith("|") and not _is_sep(s):
+            cols = [c.strip() for c in s.strip("|").split("|")]
+            if len(cols) >= 3:
+                m = _EN_DUE_DAY_ONLY_RE.fullmatch(cols[2])
+                rows.append((idx, cols, _EN_WEEKDAYS.index(m.group(1).lower()[:3]) if m else None))
+    for idx, cols, wi in rows:
+        owner = cols[1]
+        if wi is None or wi in said_any or not re.fullmatch(r"[A-Z][a-z]{2,}", owner):
+            continue
+        days = set().union(*[_said_weekdays(x) for x in sents if re.search(rf"\b{owner}\b", x)] or [set()])
+        if len(days) != 1:
+            continue
+        day = days.pop()
+        if any(c[1] == owner and w == day for i, c, w in rows if i != idx):
+            continue
+        cols[2] = _EN_DAY_FULL[day]
+        lines[idx] = "| " + " | ".join(cols) + " |"
+    return "\n".join(lines)
+
+
 _OWNER_LIKE_RE = re.compile(r"經理|副理|協理|主任|專員|工程師|處長|課長|組長|主管|老師|董事|總監|執行長|助理|同仁|大家|全體|各部門|人資|財務"
                             r"|[部組課處室線司廠]$|團隊|中心|[A-Za-z]")
 
@@ -906,8 +961,8 @@ def ground_todo_table(md: str, transcript: str) -> str:
     兩次結果不一定相同，第二次之後就不再變)。"""
     if not md or not transcript or "## 待辦" not in md:
         return md
-    md = _fill_en_due_from_transcript(_fill_en_owner_from_transcript(_snap_en_todo_cells(_fill_todo_cells(md), transcript), transcript),
-                                      transcript)
+    md = _fill_en_due_from_transcript(_fill_en_owner_from_transcript(
+        _fix_en_weekday_due(_snap_en_todo_cells(_fill_todo_cells(md), transcript), transcript), transcript), transcript)
     md = _name_en_todo_party(md, transcript)
     tr = _ground_norm(transcript)
     out, section = [], None

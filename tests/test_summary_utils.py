@@ -1579,6 +1579,22 @@ def test_english_due_grounded_in_foreign_transcript():
     assert summary_utils._due_said_in_other_language("March 15", "修正版は3月15日にリリース")
 
 
+def test_wrong_english_weekday_due_fixed_from_owner_sentence():
+    """12-04 es_short：逐字稿「Los nombres van a Mary antes del jueves」，4B 寫 Fri，原本被改成「-」→ 改成逐字稿講的 Thursday。"""
+    tr = ("Por favor envíen sus nombres mediante el jueves. Los nombres van a Mary antes del jueves. "
+          "Y John responderá a Lotus Tech antes del miércoles. Kevin prueba el lunes o el martes.")
+    md = ("## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| Send names | Mary | Fri |\n| Respond to client | John | Wed |\n"
+          "| Run tests | Kevin | Friday |\n| Report | John | Friday |")
+    out = ground_todo_table(md, tr)
+    assert "| Send names | Mary | Thursday |" in out and "| Respond to client | John | Wed |" in out
+    assert "| Run tests | Kevin | - |" in out        # 負責人的句子講了兩個星期：不猜
+    assert "| Report | John | - |" in out           # John 的星期三已經是另一列的期限：不搬過來
+    assert ground_todo_table(out, tr) == out
+    pt = "Maria fará a quinta rodada de testes. A Maria envia os nomes antes de sexta-feira."
+    assert summary_utils._said_weekdays(pt) == {4}    # 單獨的 quinta 是「第五」，不是週四
+    assert summary_utils._said_weekdays("木曜日までに、下週三再說") == {3, 2}
+
+
 def test_month_slash_day_due_grounded_against_written_dates():
     """12-02 日文會議 (中文紀要)：期限「8/15」「3/15」，逐字稿是「8月15日」「三月十五日」，原本被改成「-」。"""
     tr = "許經理、8月15日までに安全の再教育を終えてください。修正版は三月十五日にリリースする予定です。"
