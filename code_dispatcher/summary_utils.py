@@ -2056,6 +2056,29 @@ def _topic_key(line: str) -> str:
     return head[0].strip() if len(head) == 2 and 1 <= len(head[0].strip()) <= 8 else line[:4]
 
 
+_EN_STEM_STOP = {"will", "with", "from", "that", "this", "have", "been", "they", "thei", "ther", "were", "also", "abou", "into",
+                 "afte", "befo", "shou", "must", "need", "agre", "deci", "pour", "dans", "avec", "para", "como"}
+
+
+def _en_stems(line: str) -> set:
+    return {w[:4].lower() for w in re.findall(r"[^\W\d_]{4,}", line)} - _EN_STEM_STOP | set(re.findall(r"\d+", line))
+
+
+def _en_near_dup(line: str, kept: List[str]) -> bool:
+    """拉丁字母條目和已選的某條字根 (前 4 個字母＋數字) 重疊達較少那條的 7 成、且至少 2 個是字母字根：同一件事換句話說，不再佔摘要名額。
+    12-04 es120 西文 30 分：各段重點把「names to Mary by Thursday」寫了 4 種說法，摘要 11 條只有 4 個議題。
+    只共用數字 (「CDU-Wellen: 1.000,000」與「…: 1.000 ml」) 或決議動詞＋年份 (「Agreed to … 2000-2001 year」) 不算。"""
+    if _CJK_RE.search(line):
+        return False
+    a = _en_stems(line)
+    for k in kept:
+        b = set() if _CJK_RE.search(k) else _en_stems(k)
+        common = a & b
+        if min(len(a), len(b)) >= 3 and len(common) >= 0.7 * min(len(a), len(b)) and sum(1 for x in common if not x.isdigit()) >= 2:
+            return True
+    return False
+
+
 # 結尾總結的「X方面，__是…」：__ 是「決議」被 STT 聽壞 (爭一、旬一式、隨意、只一…，每次都不一樣)；
 # 只用在最後一段 (總結原句)，把這種句子當決議，不讓它佔摘要名額
 _RECAP_STATEMENT_RE = re.compile(r"^[\u4e00-\u9fff]{1,6}方面\s*[，,、]?\s*[\u4e00-\u9fff]{1,3}\s*是")
@@ -2158,7 +2181,8 @@ def assemble_long_minutes(chunk_notes: List[str], max_summary: int = 8, max_deci
                 lines = body[seg]
                 if len(lines) > rank and len(picked) < max_summary:
                     item = (seg, rank, lines[rank])
-                    if item in picked or (diverse and _topic_key(lines[rank]) in used):
+                    if item in picked or (diverse and _topic_key(lines[rank]) in used) \
+                            or _en_near_dup(lines[rank], [l for _, _, l in picked]):
                         continue
                     picked.append(item)
                     used.add(_topic_key(lines[rank]))

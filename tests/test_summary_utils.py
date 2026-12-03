@@ -1650,3 +1650,15 @@ def test_english_final_bullet_cut_mid_sentence_trimmed():
     for keep in ("## 決議\n- Release on March 15.", "## 決議\n- 交給王經理 to", "## 決議\n- Kevin will report back on Friday",
                  "## 決議\n- Trial order of 30 units to."):
         assert summary_utils._drop_cut_off_final_bullet(keep) == keep
+
+
+def test_en_near_dup_summary_lines():
+    # 12-04 es120 西文 30 分：同一件事換句話說
+    kept = ["Presentation course on 2 Sept, 8 spots left. Names to Mary by Thursday.", "David oversees safety refresher by August 15."]
+    assert summary_utils._en_near_dup("8 spots open; submit names to Mary by Thursday.", kept)
+    assert summary_utils._en_near_dup("David: Responsible for safety refresher course before August 15.", kept)
+    # 只共用數字、決議動詞＋年份、中文：不算
+    assert not summary_utils._en_near_dup("CDU-Wellen: 1.000,000", ["Alkoholische getränkt: 1.000 ml"])
+    assert not summary_utils._en_near_dup("Agreed to find new job after 2000-2001 year", ["Agreed to complete 2000-2001 year review"])
+    assert not summary_utils._en_near_dup("Lotus Tech requests 200 units with 6% discount.", kept)
+    assert not summary_utils._en_near_dup("交給王經理 8 spots names Mary Thursday", kept)
