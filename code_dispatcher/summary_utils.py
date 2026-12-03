@@ -608,6 +608,20 @@ _EN_NOT_NAMES = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturd
                  "next", "the", "end", "tomorrow", "today"}
 
 
+# 星期／月份名稱的截斷或縮寫 (3 字母以上的前綴：Thursd、Thurs、Wedn、Sept) 也不是人名 (P71 fuzz：「…to Mary by Thursd」
+# 的 Thursd 被搬進負責人欄，ground 用字串包含對照逐字稿的 Thursday 又留住)。Sun／Jan／Jun／May 也是人名，照舊算人名；
+# Marc (法文人名，同事測法文會議) 也是 march 的前綴，照舊算人名 (PC 12-04)
+_EN_DATE_PREFIX_NAMES = {"sun", "jan", "jun", "may", "marc"}
+
+
+def _en_date_fragment(word: str) -> bool:
+    w = word.lower().rstrip(".")
+    if w in _EN_NOT_NAMES:
+        return True
+    return len(w) >= 3 and w not in _EN_DATE_PREFIX_NAMES and any(
+        full.startswith(w) for full in _EN_NOT_NAMES if full not in ("next", "the", "end", "tomorrow", "today"))
+
+
 def _fill_todo_cells(md: str) -> str:
     """模型常把負責人、期限寫在「事項」欄，另外兩欄留「-」(11-03 英文 e2e：「| Reply to Lotus Tech by Wednesday | John | - |」、
     「| Confirm firmware testing by Kevin | - | - |」)。空欄時從事項欄取出來，事項只留動作；之後仍經 ground_todo_table 對照逐字稿。"""
@@ -624,7 +638,7 @@ def _fill_todo_cells(md: str) -> str:
                     if cols[2] in _TODO_SKIP and (mt := _EN_TIME_RE.search(item)):
                         cols[2], item = mt.group(1), (item[:mt.start()] + item[mt.end():]).strip(" ,;")
                     if cols[1] in _TODO_SKIP:
-                        mo = next((m for m in _EN_BY_NAME_RE.finditer(item) if m.group(1).split()[0].lower() not in _EN_NOT_NAMES), None)
+                        mo = next((m for m in _EN_BY_NAME_RE.finditer(item) if not _en_date_fragment(m.group(1).split()[0])), None)
                         if mo:
                             cols[1], item = mo.group(1), (item[:mo.start()] + item[mo.end():]).strip(" ,;")
                 else:
