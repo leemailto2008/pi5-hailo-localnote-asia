@@ -1577,3 +1577,13 @@ def test_merge_recap_decision_without_shi_not_duplicated():
 def test_slash_dates_to_cn_only_real_month_day():
     assert summary_utils._slash_dates_to_cn("10/7前、2/3停機、3/15-3/20") == "10月7日前、2月3日停機、3月15日-3月20日"
     assert summary_utils._slash_dates_to_cn("24/7 值班、13/5、2026/12/3、1.5/2") == "24/7 值班、13/5、2026/12/3、1.5/2"
+
+
+def test_drop_placeholder_glued_to_real_item():
+    """12-03 4B：「- 12月3日前完成報到，王經理主持面試 - 無」換行被吃掉，佔位黏在實際條目行尾。"""
+    md = "## 摘要\n- 預算200萬。\n\n## 決議\n- 品保部預算200萬元。\n- 12月3日前完成報到，王經理主持面試 - 無\n"
+    out = summary_utils.drop_placeholder_items(md)
+    assert "- 12月3日前完成報到，王經理主持面試\n" in out and "- 無" not in out
+    keep = "## 摘要\n- 預算200萬。\n\n## 決議\n- 決議 A。\n- - 無\n"
+    assert "- - 無" not in summary_utils.drop_placeholder_items(keep)          # 原本的整行佔位照舊拿掉
+    assert summary_utils.drop_placeholder_items("## 摘要\n- 無\n\n## 決議\n- 無\n") == "## 摘要\n- 無\n\n## 決議\n- 無\n"

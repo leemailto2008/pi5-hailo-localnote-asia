@@ -2431,14 +2431,22 @@ def drop_meeting_meta_bullets(md: str) -> str:
     return md
 
 
+_GLUED_PLACEHOLDER_RE = re.compile(r"^(\s*- .*[^\s\-].*?)\s+-\s*(?:無|None)\s*$")
+
+
 def drop_placeholder_items(md: str) -> str:
     """摘要／決議段已有實際條目時，拿掉佔位的「- 無」「- None」「- - None」(結尾總結補進決議後，模型原本寫的 None 還留著)。
-    11-05 228：60 份英文 e2e 紀要有 7 份決議段夾著 None，其中 2 份因此有重複條目 (en_long「- None」兩次)。"""
+    11-05 228：60 份英文 e2e 紀要有 7 份決議段夾著 None，其中 2 份因此有重複條目 (en_long「- None」兩次)。
+    黏在實際條目行尾的「- 12月3日前完成報到，王經理主持面試 - 無」(12-03 4B，換行被吃掉) 只剪掉行尾那段。"""
     for sec in ("摘要", "決議"):
         m = _minutes_section(md or "", sec)
         if not m:
             continue
         lines = m.group(2).split("\n")
+        unglued = [_GLUED_PLACEHOLDER_RE.sub(r"\1", l) for l in lines]
+        if unglued != lines:
+            md = md[:m.start(2)] + "\n".join(unglued) + md[m.end(2):]
+            m, lines = _minutes_section(md, sec), unglued
         items = [l for l in lines if l.strip().startswith("- ")]
         holders = [l for l in items if _PLACEHOLDER_ITEM_RE.match(l.strip()[2:].strip())]
         if not holders or len(holders) == len(items):
