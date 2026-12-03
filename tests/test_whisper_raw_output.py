@@ -36,3 +36,16 @@ def test_repeated_tail_keeps_normal_and_cjk_text():
     assert engine.drop_repeated_tail("one sentence only and only one sentence only and only") == "one sentence only and only one sentence only and only"
     cjk = "今天開會. Tom will confirm with the supplier. Tom will confirm with the supplier"
     assert engine.drop_repeated_tail(cjk) == cjk
+
+
+def test_video_outro_hallucinations_removed():
+    # 12-04：切點前半段結尾的影片片尾幻覺 (FLEURS 34 句；.228 實錄 4 片)
+    assert engine.postprocess_transcript("The reported problem is Thanks for watching! Bluetooth disconnection.") == \
+        "The reported problem is Bluetooth disconnection."
+    assert engine.postprocess_transcript("MS affects the central nervous system. Thank you for watching.") == "MS affects the central nervous system."
+    assert engine.postprocess_transcript("第一個議題是電源供應器的韌體更新字幕提供 by 沈玥") == "第一個議題是電源供應器的韌體更新"
+    assert engine.postprocess_transcript("在新竹有一場展覽字幕提供 沈可") == "在新竹有一場展覽"
+    assert "白俄的支持" in engine.postprocess_transcript("並在白俄字幕提供者的支持")
+    # 真話不動：「訂閱」、一般的 thanks
+    assert "訂閱" in engine.postprocess_transcript("記得要訂閱我嘅 channel 啦")
+    assert engine.postprocess_transcript("Thanks for coming today.") == "Thanks for coming today."

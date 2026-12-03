@@ -823,6 +823,11 @@ except Exception:
 
 
 _SPECIAL_TOKEN_RE = re.compile(r"<\|[0-9A-Za-z_.]{1,20}\|>")
+# 影片片尾幻覺 (12-04)：切點前半段結尾冒出「Thanks for watching!」「字幕提供 by 余天宇」「字幕君」(Whisper 訓練資料的影片字幕)。
+# FLEURS 1,497 句 34 句有、參考稿 0 句；.228／PC 存下的會議逐字稿只有 1 處 (藍牙中文「韌體更新字幕提供 by 沈玥」)，也是幻覺。
+# 「訂閱」不收：粵語 podcast 真的說「記得要訂閱我嘅 channel」，「訂閱18個議題」是「第18個議題」聽錯。
+_OUTRO_EN_RE = re.compile(r"\s*\b(?:thanks|thank you)(?: so much| very much)? for watching\b[!.。]?", re.I)
+_OUTRO_ZH_RE = re.compile(r"字幕(?:提供者?|製作|制作|君)(?:\s*by\s*[一-鿿]{2,3}|\s+[一-鿿]{2,3}(?=\s*$))?")
 
 
 def postprocess_transcript(raw_text: str, language: Optional[str] = None) -> str:
@@ -835,6 +840,10 @@ def postprocess_transcript(raw_text: str, language: Optional[str] = None) -> str
     for filter_word in ("No Hallucination.", "Verbatim speech transcription", "no hallucination", "繁體中文逐字稿", "無幻覺"):
         if filter_word in final_text:
             final_text = final_text.replace(filter_word, "").strip()
+    # 影片片尾幻覺 (FLEURS en split 9.5：WER 11.30 → 10.88%；小聲原音 11.73 → 10.89%)
+    stripped = _OUTRO_ZH_RE.sub("", _OUTRO_EN_RE.sub(" ", final_text))
+    if stripped != final_text:   # 只在真的拿掉時壓空白 (下面「2 個以上空白 → ，」照舊處理其他輸出)
+        final_text = re.sub(r"[ \t]{2,}", " ", stripped).strip()
 
     # Clean Unicode replacement character (\ufffd) and repeated pause noise artifacts
     final_text = final_text.replace("\ufffd", "").replace("\uFFFD", "")
