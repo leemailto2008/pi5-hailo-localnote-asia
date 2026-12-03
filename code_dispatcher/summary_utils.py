@@ -819,6 +819,41 @@ _EN_DAY_FULL = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturda
 _EN_DUE_DAY_ONLY_RE = re.compile(r"(?:(?:by|before|on|due)\s+)?(mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)[a-z]*\.?", re.I)
 
 
+# 期限用語 (P70)：負責人那句的星期要接在這些字後面 (日文、中文在後面) 才當期限——
+# 「Mary is out of office on Monday」「John will call Mary on Tuesday」「to Domingo」「Sunday School」不是期限
+_DEADLINE_BEFORE_RE = re.compile(
+    r"(?:\bby|\bbefore|\buntil|\btill|\bdue|no later than|\bantes del?|\bpara el|\bhasta el|\bavant|d'ici|\bbis|\bvor|\bspätestens"
+    r"|\baté|\bantes de|\bentro|\bprima di|\bsebelum|قبل)"
+    r"\s+(?:(?:the|el|le|la|o|a|hari|next|this|coming|próximo|prochain|nächsten|al)\s+){0,2}$", re.I)
+_DEADLINE_AFTER_RE = re.compile(r"^日?\s*(?:までに|まで|前|之前|以前)")
+_WEAK_DEADLINE_RE = re.compile(r"\bon\s+(?:(?:the|next|this|coming)\s+)?$")
+
+
+def _deadline_weekdays(text: str, skip_word: str = "") -> set:
+    """text 裡當期限講的星期 (0＝週一)：_said_weekdays 的同一套星期詞，前面接 by／before／antes del…或後面接 までに／前。
+    skip_word：負責人自己的名字 (Domingo) 不算星期。"""
+    found = set()
+    low = (text or "").lower()
+    # 弱期限用語「on Friday」：負責人是主詞、後面接 will／to… 才算 (「Tom will … report back on Friday」)；
+    # 「Mary is out of office on Monday」「John will call Mary on Tuesday」不算
+    owner_acts = bool(skip_word) and re.search(rf"\b{re.escape(skip_word)}\s+(?:will|'ll|is going to|needs to|has to|must|should|shall|to)\b",
+                                               text or "") is not None
+    for wi in range(7):
+        words = [_EN_DAY_FULL[wi].lower()] + [v.split()[wi] for k, v in _WEEKDAY_I18N.items() if not (k == "id" and wi == 6)]
+        for w in words:
+            pat = re.escape(w) + ("[- ]feira" if w in ("segunda", "terça", "quarta", "quinta", "sexta") else "")
+            for m in re.finditer(pat if _CJK_RE.search(w) else rf"(?<![^\W\d_]){pat}(?![^\W\d_])", low):
+                if skip_word and text[m.start():m.end()].lower() == skip_word.lower():
+                    continue
+                if _DEADLINE_BEFORE_RE.search(low[:m.start()]) or _DEADLINE_AFTER_RE.match(text[m.end():]) \
+                        or (owner_acts and _WEAK_DEADLINE_RE.search(low[:m.start()])):
+                    found.add(wi)
+    for m in re.finditer(r"(?:週|周|星期|禮拜|礼拜)([一二三四五六日天])", text or ""):
+        if _DEADLINE_AFTER_RE.match(text[m.end():]) or _DEADLINE_BEFORE_RE.search(low[:m.start()]):
+            found.add("一二三四五六日天".index(m.group(1)) if m.group(1) != "天" else 6)
+    return found
+
+
 def _said_weekdays(text: str) -> set:
     """text 裡講到的星期 (0＝週一)：英文全名、_WEEKDAY_I18N 各語言、中文週X／星期X。
     葡文 segunda～sexta 要接 feira (單獨是「第二…第六」)、印尼文 minggu 也是「週」，都不單獨算。"""
@@ -859,7 +894,8 @@ def _fix_en_weekday_due(md: str, transcript: str) -> str:
         owner = cols[1]
         if wi is None or wi in said_any or not re.fullmatch(r"[A-Z][a-z]{2,}", owner):
             continue
-        days = set().union(*[_said_weekdays(x) for x in sents if re.search(rf"\b{owner}\b", x)] or [set()])
+        # P70：只算當期限講的星期 (原本負責人句子裡的任何星期都算：「out of office on Monday」「to Domingo」被當成期限)
+        days = set().union(*[_deadline_weekdays(x, owner) for x in sents if re.search(rf"\b{owner}\b", x)] or [set()])
         if len(days) != 1:
             continue
         day = days.pop()
@@ -1315,7 +1351,8 @@ _RECAP_FILLER_SUB = re.compile(r"今天(?:就|先|做)*(?:到|開到)(?:這裡|�
 _RECAP_INTRO_RE = re.compile(r"(?:我們)?(?:最後)?(?:來)?(?:總結|整理|結論)(?:一下)?")
 
 
-_EN_RECAP_FILLER_RE = re.compile(r"^(?:okay|ok|so|alright|right)?[,\s]*(?:to wrap up|to sum up|to recap|let'?s recap|in summary"
+# 「so」要接逗號或收尾語才是開場填充詞：「So far we have…」「So many customers…」原本被切成「far…」「many…」(P70，P70 之前就有)
+_EN_RECAP_FILLER_RE = re.compile(r"^(?:okay|ok|alright|right|so(?=\s*(?:,|$|to\s+(?:wrap|sum|recap)|let|in\s+summary)))?[,\s]*(?:to wrap up|to sum up|to recap|let'?s recap|in summary"
                                  r"|let me summari[sz]e|to summari[sz]e)?[,.:\s]*|(?:that'?s all for today|thank you,? everyone"
                                  r"|thanks,? everyone|thank you all|see you next week)[.!]?", re.I)
 
@@ -1349,7 +1386,8 @@ def _recap_notes_en(recap: str, max_lines: int = 6, max_len: int = 160, topics=(
             t = _EN_RECAP_FILLER_RE.sub("", piece.strip()).strip(" .,")
             if tail_re:
                 t = tail_re.sub(lambda m: m.group(0) if m.group(1).lower() in keep_words else m.group(1), t).strip(" ,")
-            t = re.sub(r"^(?:and|but|so|then)\s+", "", t, flags=re.I)
+            # so／then 只在是連接詞時拿 (後面接逗號、大寫字或 we／I)：「So far we have…」「So many…」「Then the budget…」照留 (P70)
+            t = re.sub(r"^(?:and|but)\s+|^(?:so|then)(?:\s*,\s*|\s+(?=(?-i:[A-Z])|(?:we|i)\b))", "", t, flags=re.I)
             if label_re and (lm := label_re.match(t)) and len(t) > lm.end() + 8:
                 t = lm.group(1)[:1].upper() + lm.group(1)[1:] + ": " + t[lm.end():]
             if len(t) > max_len:
