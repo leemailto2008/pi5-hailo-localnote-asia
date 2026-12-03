@@ -44,17 +44,39 @@ def whisper_split_sec(model_name: str, language: Optional[str] = None) -> float:
     return 7.0 if "medium" in (model_name or "").lower() else 0.0
 
 
-def quiet_split_point(audio: "np.ndarray", sr: int = 16000) -> int:
-    """切點：40%–60% 之間能量最低的 0.1 s 窗中央 (盡量切在字與字的停頓)。"""
+def quiet_split_point(audio: "np.ndarray", sr: int = 16000, lo_frac: float = 0.4, hi_frac: float = 0.6) -> int:
+    """切點：lo_frac–hi_frac (預設 40%–60%) 之間能量最低的 0.1 s 窗中央 (盡量切在字與字的停頓)。"""
     import numpy as np
     win = sr // 10
-    lo, hi = int(len(audio) * 0.4), int(len(audio) * 0.6)
-    best, best_e = len(audio) // 2, None
+    lo, hi = int(len(audio) * lo_frac), int(len(audio) * hi_frac)
+    best, best_e = int(len(audio) * (lo_frac + hi_frac) / 2), None
     for i in range(lo, max(lo, hi - win), win // 2):
         e = float(np.mean(np.square(audio[i:i + win])))
         if best_e is None or e < best_e:
             best, best_e = i + win // 2, e
     return best
+
+
+def split_pieces(audio: "np.ndarray", split_sec: float, sr: int = 16000) -> List["np.ndarray"]:
+    """切成 n＝ceil(長度／split_sec) 段，第 i 個切點在 (i±0.2)/n 之間能量最低處。
+    Hailo 的 Whisper-Medium HEF 一次只收 10 s (編碼器 1000 幀) 、解碼器最多 64 token (12-03 hailortcli parse-hef)，
+    原本不論多長都只切兩半：14–20 s 的句子半段超過 10 s 被截掉 (FLEURS 中文 14–20 s 的句子 CER 21.6%，其他長度 11–13%)。
+    14 s 以內 n＝2，切點與原本 quiet_split_point (40%–60%) 完全相同。"""
+    n = max(1, int(np.ceil(len(audio) / (split_sec * sr)))) if split_sec > 0 else 1
+    if n <= 1:
+        return [audio]
+    if n == 2:
+        k = quiet_split_point(audio, sr)
+        return [audio[:k], audio[k:]]
+    cuts, prev = [], 0
+    for i in range(1, n):
+        lo_frac, hi_frac = (i - 0.2) / n, (i + 0.2) / n
+        k = quiet_split_point(audio, sr, lo_frac, hi_frac)
+        if k > prev:
+            cuts.append(k)
+            prev = k
+    bounds = [0] + cuts + [len(audio)]
+    return [audio[a:b] for a, b in zip(bounds, bounds[1:]) if b > a]
 
 
 # 近乎靜音 (RMS < -55 dBFS) 不送 NPU：
@@ -1130,8 +1152,8 @@ class HailoWhisperEngine(WhisperEngineInterface):
             if split_sec > 0 and len(audio_data) > split_sec * 16000:
                 # 長切片切兩半各自辨識 (12-02 .228 Whisper-Medium：≥ 8 s 的切片結尾常掉字，「沒有人受」「李協理周」；
                 # 同錄音同切點重跑 3 分：照原樣 cer_num 0.0565、尾端補 0.5 s 靜音 0.1050 (會冒幻覺)、切兩半 0.0226，耗時 139 → 141 s)
-                k = quiet_split_point(audio_data)
-                parts = [p for p in (audio_data[:k], audio_data[k:]) if not (is_near_silent(p) or speech_seconds(p) == 0.0)]
+                # 14 s 以上切成每段約 7 s 以內 (split_pieces；HEF 一次只收 10 s)
+                parts = [p for p in split_pieces(audio_data, split_sec) if not (is_near_silent(p) or speech_seconds(p) == 0.0)]
                 texts = []
                 for p in parts:
                     t, lang_code = generate(p, lang_code)    # 前半自動偵測到的語言，後半照用

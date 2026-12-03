@@ -803,3 +803,35 @@ def test_whole_phrase_repeat_collapsed_only_for_chinese():
     assert pp("謝謝大家謝謝大家", "zh") == pp("謝謝大家謝謝大家", "zh") and "謝謝大家謝謝大家" in pp("謝謝大家謝謝大家", "zh")
     en = "The eight products are expected to be shared by five of the five of the members."
     assert pp(en, "en") == pp(en, "en") and "five of the five of the" in pp(en, "en")
+
+
+def test_split_pieces_two_halves_same_as_quiet_split_point():
+    """14 s 以內切兩半，切點與原本 quiet_split_point 相同 (即時切片 4–9.5 s 行為不變)。"""
+    rng = np.random.default_rng(0)
+    for sec in (7.5, 9.4, 13.9):
+        a = (rng.standard_normal(int(sec * 16000)) * 0.1).astype(np.float32)
+        a[int(len(a) * 0.47):int(len(a) * 0.47) + 1600] = 0.0      # 一個安靜處
+        parts = eng.split_pieces(a, 7.0)
+        k = eng.quiet_split_point(a)
+        assert len(parts) == 2 and len(parts[0]) == k and len(parts[0]) + len(parts[1]) == len(a)
+    assert len(eng.split_pieces(np.zeros(16000 * 6, dtype=np.float32), 7.0)) == 1
+    assert len(eng.split_pieces(np.zeros(16000 * 20, dtype=np.float32), 0.0)) == 1
+
+
+def test_split_pieces_long_audio_each_piece_under_hef_window():
+    """Hailo Whisper-Medium HEF 一次只收 10 s：14 s 以上切成 ceil(長度/7) 段，每段都在 10 s 以內、切在安靜處附近。"""
+    rng = np.random.default_rng(1)
+    for sec in (14.5, 18.0, 21.0, 29.9):
+        a = (rng.standard_normal(int(sec * 16000)) * 0.1).astype(np.float32)
+        n = int(np.ceil(sec / 7.0))
+        for i in range(1, n):                                       # 每個切點附近放一段安靜
+            c = int(len(a) * (i + 0.1) / n)
+            a[c:c + 1600] = 0.0
+        parts = eng.split_pieces(a, 7.0)
+        assert len(parts) == n
+        assert sum(len(p) for p in parts) == len(a)
+        assert max(len(p) for p in parts) <= 10 * 16000
+        for i in range(1, n):                                       # 切點落在安靜段裡
+            cut = sum(len(p) for p in parts[:i])
+            c = int(len(a) * (i + 0.1) / n)
+            assert c <= cut <= c + 1600
