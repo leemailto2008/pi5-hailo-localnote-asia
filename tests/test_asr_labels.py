@@ -37,7 +37,7 @@ def test_slice_bounds_match_recorder_formula():
 
 def test_speech_to_text_reports_hailo_engine(monkeypatch):
     class FakeWorker:
-        def transcribe(self, audio, language=None):
+        def transcribe(self, audio, language=None, split_sec=None):
             return {"text": "大家好", "model": "Whisper-Small", "vad": "Silero VAD 語音閘門"}
 
     monkeypatch.setitem(sys.modules, "stt_worker", types.SimpleNamespace(stt_worker=FakeWorker()))

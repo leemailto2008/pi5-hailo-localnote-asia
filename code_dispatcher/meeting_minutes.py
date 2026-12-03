@@ -32,7 +32,8 @@ if os.path.exists(_agent_dir) and _agent_dir not in sys.path:
 from voice_memory import get_in_memory_cache_dir
 from last_meeting import load_last_meeting, save_last_meeting
 from voice_pipeline import (LIVE_SKIP_PEAK, LIVE_SKIP_RMS, NoMicrophoneError, live_asr_engine, live_slice_is_quiet,
-                            live_chunk_sec, load_live_asr_preference, record_audio_from_mic, slice_bounds, source_kind,
+                            live_chunk_sec, live_split_override, load_live_asr_preference, record_audio_from_mic,
+                            slice_bounds, source_kind,
                             speech_to_text,
                             speech_to_text_live)
 
@@ -1039,6 +1040,8 @@ class MeetingJobManager:
             # 錄音開始、知道收音來源 (rec_stats["source"]) 後決定一次，整場不變；用 SenseVoice 時先載入模型。
             live_asr_pref = load_live_asr_preference()
             live_engine: Optional[str] = None
+            live_split: List[Optional[float]] = [None]   # 藍牙＋Medium＋外語：引擎不切兩半 (live_split_override)
+            whisper_model = os.path.basename(os.environ.get("PI5_WHISPER_HEF", ""))
             sv_warm_task: Optional[asyncio.Task] = None   # 留著參照，背景工作才不會被回收
             rec_stats: Dict[str, Any] = {}
 
@@ -1051,6 +1054,9 @@ class MeetingJobManager:
                                                   sv_available=refine_transcript.check_available() is None)
                     self.status.metrics["live_asr"] = live_engine
                     self.status.metrics["record_source"] = source_kind(rec_stats["source"])   # 網頁進度標題 (12-03)
+                    live_split[0] = live_split_override(rec_stats["source"], live_engine, whisper_model, asr_lang)
+                    if live_split[0] is not None:
+                        self.status.metrics["live_split_sec"] = live_split[0]
                     if rec_stats.get("chunk_sec"):   # 實際切片長度 (藍牙＋Whisper-Medium 3–7 s)
                         self.status.metrics["live_chunk_sec"] = rec_stats["chunk_sec"]
                         stt_combo.slicing = live_slicing_label(rec_stats["chunk_sec"])
@@ -1112,7 +1118,8 @@ class MeetingJobManager:
                                         info_out=stt_info,
                                         sv_out=sv_res,
                                         lang_guard=lang_guard,
-                                        language=asr_lang
+                                        language=asr_lang,
+                                        split_sec=live_split[0]
                                     )
                                 finally:
                                     stt_busy[0] = False
@@ -1286,8 +1293,7 @@ class MeetingJobManager:
                 await chunk_queue.put((slice_data, is_final, time.time()))
 
             # 藍牙收音的切片長度看預期的即時引擎 (Whisper-Medium 3–7 s；語系固定的看語系)；其他收音一律 8 (4–9.5 s)
-            chunk_sec_bt = live_chunk_sec(live_engine_for(live_asr_pref, asr_lang),
-                                          os.path.basename(os.environ.get("PI5_WHISPER_HEF", "")))
+            chunk_sec_bt = live_chunk_sec(live_engine_for(live_asr_pref, asr_lang), whisper_model, asr_lang)
             self._record_task = asyncio.create_task(
                 record_audio_from_mic(
                     duration_sec,

@@ -1107,7 +1107,9 @@ class HailoWhisperEngine(WhisperEngineInterface):
         initial_prompt: Optional[str] = None,
         temperature: float = 0.0,
         repetition_penalty: Optional[float] = None,
+        split_sec: Optional[float] = None,
     ) -> Dict[str, Any]:
+        """split_sec：這次要不要／多長才切 (None＝照 whisper_split_sec；0＝不切)。藍牙收音的外語用 0 (12-03，見 voice_pipeline.live_split_override)。"""
         if not self.is_hardware_accelerated():
             raise RuntimeError("Hailo-10H Engine not initialized. Please use CPU fallback.")
 
@@ -1154,7 +1156,7 @@ class HailoWhisperEngine(WhisperEngineInterface):
                     text, code = self._recheck_auto_language(text or "", gen_kwargs)
                 return text or "", code
 
-            split_sec = whisper_split_sec(self.model_name(), lang_code)
+            split_sec = whisper_split_sec(self.model_name(), lang_code) if split_sec is None else float(split_sec)
             if split_sec > 0 and len(audio_data) > split_sec * 16000:
                 # 長切片切兩半各自辨識 (12-02 .228 Whisper-Medium：≥ 8 s 的切片結尾常掉字，「沒有人受」「李協理周」；
                 # 同錄音同切點重跑 3 分：照原樣 cer_num 0.0565、尾端補 0.5 s 靜音 0.1050 (會冒幻覺)、切兩半 0.0226，耗時 139 → 141 s)

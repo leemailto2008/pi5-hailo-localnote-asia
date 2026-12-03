@@ -840,3 +840,16 @@ def test_split_pieces_long_audio_each_piece_under_hef_window():
 def test_split_window_env_default():
     """切兩半找切點範圍預設 40%–60% (12-03 試過 30%–70%，FLEURS 變差，不改)。"""
     assert eng._SPLIT_WINDOW == (0.4, 0.6)
+
+
+def test_split_sec_override_zero_means_no_split(fake_engine, monkeypatch):
+    """12-03：藍牙收音的英文／法文 Medium 不切兩半 (呼叫端傳 split_sec=0)；None 照預設切。"""
+    monkeypatch.setattr(eng, "_WHISPER_SPLIT_ENV", "")
+    e = fake_engine(["Il y a un cours le 2 septembre avec 30 places."])
+    e.hef_path = "Whisper-Medium.hef"
+    r = e.transcribe(_speech(9.0), language="fr", repetition_penalty=1.1, split_sec=0)
+    assert len(e._s2t.calls) == 1 and r["raw_text"].startswith("Il y a un cours")
+    e2 = fake_engine(["Il y a un cours", "avec 30 places."])
+    e2.hef_path = "Whisper-Medium.hef"
+    e2.transcribe(_speech(9.0), language="fr", repetition_penalty=1.1, split_sec=None)
+    assert len(e2._s2t.calls) == 2

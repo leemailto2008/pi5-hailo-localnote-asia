@@ -109,3 +109,18 @@ def test_live_chunk_sec_shorter_for_whisper_medium():
     assert vp.live_chunk_sec("whisper", "Whisper-Small.hef") == 8.0
     assert vp.live_chunk_sec("whisper", "") == 8.0
     assert vp.slice_bounds(8.0) == (4.0, 9.5)
+
+
+def test_bt_short_slices_and_no_split_by_language():
+    """12-03 同事 .229 英文／法文藍牙 WER/CER 變差：3–7 s 短切片只給中文 (zh／auto)；藍牙＋Medium＋外語引擎不切兩半。"""
+    M = "Whisper-Medium.hef"
+    assert vp.live_chunk_sec("whisper", M, "zh") == 5.5 and vp.live_chunk_sec("whisper", M, "auto") == 5.5
+    assert vp.live_chunk_sec("whisper", M, "en") == 8.0 and vp.live_chunk_sec("whisper", M, "fr") == 8.0
+    assert vp.live_split_override(BT, "whisper", M, "en") == 0.0
+    assert vp.live_split_override(BT, "whisper", M, "fr") == 0.0
+    assert vp.live_split_override(BT, "whisper", M, "zh") is None
+    assert vp.live_split_override(BT, "whisper", M, "auto") is None
+    assert vp.live_split_override(USB, "whisper", M, "en") is None            # 數位／USB 不變
+    assert vp.live_split_override("null_sink.monitor", "whisper", M, "fr") is None
+    assert vp.live_split_override(BT, "sensevoice", M, "en") is None
+    assert vp.live_split_override(BT, "whisper", "Whisper-Small.hef", "en") is None

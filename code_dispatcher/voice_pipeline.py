@@ -68,11 +68,28 @@ LIVE_CHUNK_SEC = 8.0
 LIVE_CHUNK_SEC_MEDIUM = float(os.environ.get("PI5_LIVE_CHUNK_SEC_MEDIUM", "5.5"))
 
 
-def live_chunk_sec(engine: str, whisper_model: str) -> float:
-    """藍牙收音的切片長度 (chunk_sec_bt)：預期的即時引擎是 Hailo Whisper 且模型是 Medium → LIVE_CHUNK_SEC_MEDIUM，其他 LIVE_CHUNK_SEC。"""
-    if engine == "whisper" and "medium" in (whisper_model or "").lower():
+# 3–7 s 短切片只在中文驗證過 (12-03 實錄藍牙 10 分 10.83 → 8.56／7.96%)。同事 .229 英文、法文藍牙各 30 分
+# WER/CER 比更新前差 3–5%；.228 藍牙 (GS3→耳麥) 同母帶重放：
+#   英文 en_long  3–7 s CER 8.55／WER 9.37、4–9.5 s＋切兩半 8.61／8.54、4–9.5 s 不切 8.55／8.13；
+#   法文 fr_short 3–7 s 8.57／13.89、4–9.5 s＋切兩半 6.39／12.50、4–9.5 s 不切 5.74／10.76。
+# → 藍牙＋Whisper-Medium：中文 (zh／auto) 3–7 s；其他語系回到更新前 (0e9a841) 的 4–9.5 s、引擎不切兩半。數位／USB 不變。
+LIVE_CHUNK_LANGS = ("zh", "auto")
+
+
+def live_chunk_sec(engine: str, whisper_model: str, language: str = "auto") -> float:
+    """藍牙收音的切片長度 (chunk_sec_bt)：預期的即時引擎是 Hailo Whisper、模型是 Medium、語系是中文 (zh／auto)
+    → LIVE_CHUNK_SEC_MEDIUM，其他 LIVE_CHUNK_SEC。"""
+    if engine == "whisper" and "medium" in (whisper_model or "").lower() and (language or "auto") in LIVE_CHUNK_LANGS:
         return LIVE_CHUNK_SEC_MEDIUM
     return LIVE_CHUNK_SEC
+
+
+def live_split_override(source: str, engine: str, whisper_model: str, language: str = "auto") -> Optional[float]:
+    """即時切片送 Hailo Whisper 時要不要切兩半：藍牙收音＋Medium＋非中文語系 → 0 (不切，見上)；其他 None (引擎預設)。"""
+    if (str(source or "").startswith("bluez") and engine == "whisper" and "medium" in (whisper_model or "").lower()
+            and (language or "auto") not in LIVE_CHUNK_LANGS):
+        return 0.0
+    return None
 
 
 def slice_bounds(chunk_sec: float, first: bool = False) -> Tuple[float, float]:
@@ -259,10 +276,12 @@ def speech_to_text(
     end_sec: Optional[float] = None,
     on_segment_callback: Optional[Any] = None,
     language: Optional[str] = None,
-    info_out: Optional[Dict[str, str]] = None
+    info_out: Optional[Dict[str, str]] = None,
+    split_sec: Optional[float] = None
 ) -> Optional[str]:
     """
     Transcribe speech from an audio file, PCM bytes, or float32 PCM ndarray.
+    split_sec: Hailo Whisper split override (None = engine default; 0 = never split). See live_split_override.
     info_out (optional dict) receives what this call actually used, for the web UI:
     "engine" (ASR engine/model), "vad" (speech gate), "post" (text post-processing).
     Supports 100% automatic language detection (language=None) preserving natural bilingual code-switching (Traditional Chinese & English verbatim).
@@ -297,7 +316,7 @@ def speech_to_text(
             # 2026-10-27 方案 B：Hailo-10H Whisper 在獨立子行程 (stt_worker) 執行，同一次錄音共用一個引擎。
             # 舊版每段都在 uvicorn 行程內新建 VDevice + Speech2Text，HailoRT 推論期間不放 GIL → 網頁最長 18 s 無回應。
             from stt_worker import stt_worker
-            h10_res = stt_worker.transcribe(audio_source, language=language)
+            h10_res = stt_worker.transcribe(audio_source, language=language, split_sec=split_sec)
             if h10_res is not None and "text" in h10_res:
                 if info_out is not None:
                     info_out.update(engine=f"Hailo-10H {h10_res.get('model') or 'Whisper'}（NPU）",
@@ -784,7 +803,7 @@ def whisper_probe_npu(audio_np: np.ndarray) -> Optional[Dict[str, Any]]:
 def speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: Optional[Any] = None,
                         info_out: Optional[Dict[str, str]] = None,
                         sv_out: Optional[Dict[str, Any]] = None,
-                        lang_guard: Optional[Any] = None, language: str = "auto") -> Optional[str]:
+                        lang_guard: Optional[Any] = None, language: str = "auto", split_sec: Optional[float] = None) -> Optional[str]:
     """錄音中的即時切片。engine = whisper → speech_to_text (Hailo Whisper，失敗退 CPU)；
     sensevoice → sv_worker，這段失敗就改走 speech_to_text (逐字稿區的 ASR 會列出兩種引擎各幾段)。
     sv_out：SenseVoice 這段成功時填入 sv_worker 的原始結果 (tokens／timestamps／lang／emotion，底噪也照填)，給高精度逐字稿沿用；
@@ -827,7 +846,7 @@ def speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: O
             return text
     wh_lang = whisper_language(language)
     if wh_lang:
-        return speech_to_text(audio_np, cancellation_event, info_out=info_out, language=wh_lang)
+        return speech_to_text(audio_np, cancellation_event, info_out=info_out, language=wh_lang, split_sec=split_sec)
     return speech_to_text(audio_np, cancellation_event, info_out=info_out)
 
 
