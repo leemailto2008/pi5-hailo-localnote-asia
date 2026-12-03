@@ -95,7 +95,7 @@ def chain(md, tr):
     from meeting_minutes import MAP_EXAMPLE_LABELS
     md = su.expand_en_month_abbr(md, tr)
     md = su.ground_todo_table(md, tr)
-    md = su.fix_summary_weekdays(md, tr)   # P72 (PI5_SUMMARY_FIX_BULLET_WEEKDAY，預設關)
+    md = su.fix_summary_weekdays(md, tr)   # P72 (PI5_SUMMARY_FIX_BULLET_WEEKDAY，預設開)
     md = su.drop_unspoken_years(md, tr)
     md = su.strip_unspoken_example_labels(md, tr, MAP_EXAMPLE_LABELS)
     md = su.fill_decisions_from_transcript(md, tr)

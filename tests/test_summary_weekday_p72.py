@@ -1,4 +1,4 @@
-"""P72：摘要／決議條目寫錯星期時，用待辦表已對照逐字稿的期限只換那個星期詞 (PI5_SUMMARY_FIX_BULLET_WEEKDAY=1，預設關)。"""
+"""P72：摘要／決議條目寫錯星期時，用待辦表已對照逐字稿的期限只換那個星期詞 (預設開，PI5_SUMMARY_FIX_BULLET_WEEKDAY=0 關)。"""
 import pytest
 
 import summary_utils as su
@@ -23,9 +23,16 @@ def _bullets(md):
 
 
 def test_off_returns_input_unchanged(monkeypatch):
-    monkeypatch.delenv("PI5_SUMMARY_FIX_BULLET_WEEKDAY", raising=False)
+    monkeypatch.setenv("PI5_SUMMARY_FIX_BULLET_WEEKDAY", "0")
     md = _md(["Names due by Fri."], ["| Send names | Mary | Thursday |"])
     assert su.fix_summary_weekdays(md, TR_ES) is md
+
+
+def test_default_on(monkeypatch):
+    """12-04 PC 實錄 (.228 1,400 份改 4 份全對、改錯 0) 後改成預設開。"""
+    monkeypatch.delenv("PI5_SUMMARY_FIX_BULLET_WEEKDAY", raising=False)
+    md = _md(["Names due by Fri."], ["| Send names | Mary | Thursday |"])
+    assert "- Names due by Thu." in su.fix_summary_weekdays(md, TR_ES)
 
 
 @pytest.mark.parametrize("bullet,want", [

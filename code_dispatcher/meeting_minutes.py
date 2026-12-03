@@ -1676,7 +1676,7 @@ class MeetingJobManager:
                     self._live_tr.resume()   # 紀要出來了：翻錄音結束時還沒翻的段落
             raw_markdown = _safe_post(expand_en_month_abbr, raw_markdown, transcript)   # 「Mar 15」→「March 15」(逐字稿有全名才換)
             raw_markdown = _safe_post(ground_todo_table, raw_markdown, transcript)   # 待辦的負責人／時間必須出自逐字稿
-            raw_markdown = _safe_post(fix_summary_weekdays, raw_markdown, transcript)   # 條目的星期照待辦表更正 (P72，預設關)
+            raw_markdown = _safe_post(fix_summary_weekdays, raw_markdown, transcript)   # 條目的星期照待辦表更正 (P72，預設開；PI5_SUMMARY_FIX_BULLET_WEEKDAY=0 關)
             raw_markdown = _safe_post(drop_unspoken_years, raw_markdown, transcript)  # 模型自己補的年份 (逐字稿沒說) 拿掉
             raw_markdown = _safe_post(strip_unspoken_example_labels, raw_markdown, transcript, MAP_EXAMPLE_LABELS)   # 照抄提示詞範例的標籤
             raw_markdown = _safe_post(fill_decisions_from_transcript, raw_markdown, transcript)   # 決議段空白但逐字稿有明講

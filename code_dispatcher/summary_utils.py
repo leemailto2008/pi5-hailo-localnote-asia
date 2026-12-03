@@ -987,11 +987,12 @@ def _weekday_word(src: str, wi: int, lang: str) -> str:
 
 
 def fix_summary_weekdays(md: str, transcript: str) -> str:
-    """PI5_SUMMARY_FIX_BULLET_WEEKDAY=1 才作用 (預設關＝原樣回傳)。摘要／決議條目寫錯星期時 (es_short「Names due by Fri.」，
+    """預設開 (12-04 PC：.228 1,400 份紀要改 4 份、全是 Fri → Thu 改回逐字稿的 jueves，改錯 0)；PI5_SUMMARY_FIX_BULLET_WEEKDAY=0 關
+    (關＝原樣回傳)。摘要／決議條目寫錯星期時 (es_short「Names due by Fri.」，
     逐字稿是 jueves)，用待辦表對照過逐字稿的期限 (ground_todo_table 之後、逐字稿講過的星期) 只換那個星期詞，保留語言與縮寫
     (Fri. → Thu.、viernes → jueves)，不刪片語。條件：條目只講一個星期、那天逐字稿沒講過、對得上待辦表的列 (負責人出現在條目，
     或事項的實義字根都在條目裡)、對上的列只有一種星期。人名／專有名詞的星期詞 (Domingo、Sunday School) 不算。"""
-    if os.environ.get("PI5_SUMMARY_FIX_BULLET_WEEKDAY", "").strip() != "1" or not md or not transcript or "## 待辦" not in md:
+    if os.environ.get("PI5_SUMMARY_FIX_BULLET_WEEKDAY", "1").strip() == "0" or not md or not transcript or "## 待辦" not in md:
         return md
     said = _said_weekdays(transcript)
     rows, section = [], None
