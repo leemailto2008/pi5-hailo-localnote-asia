@@ -32,7 +32,8 @@ if os.path.exists(_agent_dir) and _agent_dir not in sys.path:
 from voice_memory import get_in_memory_cache_dir
 from last_meeting import load_last_meeting, save_last_meeting
 from voice_pipeline import (LIVE_SKIP_PEAK, LIVE_SKIP_RMS, NoMicrophoneError, live_asr_engine, live_slice_is_quiet,
-                            load_live_asr_preference, record_audio_from_mic, slice_bounds, source_kind, speech_to_text,
+                            live_chunk_sec, load_live_asr_preference, record_audio_from_mic, slice_bounds, source_kind,
+                            speech_to_text,
                             speech_to_text_live)
 
 AUDIO_CACHE_DIR = get_in_memory_cache_dir()
@@ -1281,6 +1282,11 @@ class MeetingJobManager:
                     self.notify_status_update()
                 await chunk_queue.put((slice_data, is_final, time.time()))
 
+            # 切片長度看預期的即時引擎 (語系固定的看語系；收音來源還不知道，藍牙改用 Whisper 的少見情形照 8 s)
+            chunk_sec = live_chunk_sec(live_engine_for(live_asr_pref, asr_lang),
+                                       os.path.basename(os.environ.get("PI5_WHISPER_HEF", "")))
+            self.status.metrics["live_chunk_sec"] = chunk_sec
+            stt_combo.slicing = live_slicing_label(chunk_sec)   # 網頁「切片」說明照實際長度
             self._record_task = asyncio.create_task(
                 record_audio_from_mic(
                     duration_sec,
@@ -1289,7 +1295,7 @@ class MeetingJobManager:
                     cancellation_event=self._cancellation_token,
                     on_proc_started=_on_proc,
                     pcm_chunk_callback=_on_pcm_slice,
-                    chunk_sec=8.0,
+                    chunk_sec=chunk_sec,
                     finish_early_event=self._finish_early_event,
                     stats_out=rec_stats
                 )

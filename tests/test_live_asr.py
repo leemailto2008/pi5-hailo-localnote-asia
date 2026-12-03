@@ -99,3 +99,13 @@ def test_source_kind_for_progress_title():
     assert vp.source_kind("null_sink.monitor") == "other"   # e2e 數位直送
     assert vp.source_kind("") == "other"
     assert vp.source_kind(None) == "other"
+
+
+def test_live_chunk_sec_shorter_for_whisper_medium():
+    """12-03：Whisper-Medium (HEF 一次 10 s) 錄音時就切 3–7 s，引擎不必再切兩半；SenseVoice、Small 照舊 4–9.5 s。"""
+    assert vp.live_chunk_sec("whisper", "Whisper-Medium.hef") == vp.LIVE_CHUNK_SEC_MEDIUM == 5.5
+    assert vp.slice_bounds(vp.LIVE_CHUNK_SEC_MEDIUM) == (3.0, 7.0)
+    assert vp.live_chunk_sec("sensevoice", "Whisper-Medium.hef") == 8.0
+    assert vp.live_chunk_sec("whisper", "Whisper-Small.hef") == 8.0
+    assert vp.live_chunk_sec("whisper", "") == 8.0
+    assert vp.slice_bounds(8.0) == (4.0, 9.5)

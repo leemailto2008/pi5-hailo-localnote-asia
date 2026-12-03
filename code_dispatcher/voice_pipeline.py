@@ -59,6 +59,20 @@ HAILO_POST_LABEL = "OpenCC s2twp＋規則修正 fix_meeting_terms（日期、職
 FIRST_SLICE_MAX_S = float(os.environ.get("PI5_FIRST_SLICE_MAX_S", "7.0"))
 
 
+# 即時切片的 chunk_sec (slice_bounds 的參數)：一般 8 (片長 4–9.5 s)。
+# Whisper-Medium (12-03)：Hailo HEF 一次只收 10 s，超過 7 s 的片在引擎裡再切兩半 (只在 40%–60% 找能量最低，沒停頓時切在字中間：
+# 藍牙 10 分「品質異常」重複、整句漏)；不切又會掉句尾。改成錄音時就切 3–7 s (在較寬範圍找停頓)，引擎就不必再切。
+LIVE_CHUNK_SEC = 8.0
+LIVE_CHUNK_SEC_MEDIUM = float(os.environ.get("PI5_LIVE_CHUNK_SEC_MEDIUM", "5.5"))
+
+
+def live_chunk_sec(engine: str, whisper_model: str) -> float:
+    """錄音開始時決定切片長度：預期的即時引擎是 Hailo Whisper 且模型是 Medium → LIVE_CHUNK_SEC_MEDIUM，其他 LIVE_CHUNK_SEC。"""
+    if engine == "whisper" and "medium" in (whisper_model or "").lower():
+        return LIVE_CHUNK_SEC_MEDIUM
+    return LIVE_CHUNK_SEC
+
+
 def slice_bounds(chunk_sec: float, first: bool = False) -> Tuple[float, float]:
     """即時 STT 切片長度範圍 (秒)：在這個範圍內找能量最低處下刀 (Whisper 輸入窗口 10 s)。
     first=True：錄音的第一片，或前一片是靜音片 (live_slice_is_quiet)。"""
