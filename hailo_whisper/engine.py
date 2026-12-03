@@ -57,16 +57,22 @@ def quiet_split_point(audio: "np.ndarray", sr: int = 16000, lo_frac: float = 0.4
     return best
 
 
+# 切兩半時找切點的範圍 (片長比例，PI5_WHISPER_SPLIT_WINDOW="lo,hi")，預設 40%–60%。
+# 12-03 試 30%–70%：會議 10 分同母帶重放變好 (藍牙 9.47 → 8.91%、數位 4.78 → 4.18%)，但 FLEURS 中文 7–14 s 117 句
+# 變差 11.58 → 12.09% (好 27／差 33) → 不改預設。
+_SPLIT_WINDOW = tuple(float(x) for x in (os.environ.get("PI5_WHISPER_SPLIT_WINDOW", "").strip() or "0.4,0.6").split(","))
+
+
 def split_pieces(audio: "np.ndarray", split_sec: float, sr: int = 16000) -> List["np.ndarray"]:
     """切成 n＝ceil(長度／split_sec) 段，第 i 個切點在 (i±0.2)/n 之間能量最低處。
-    Hailo 的 Whisper-Medium HEF 一次只收 10 s (編碼器 1000 幀) 、解碼器最多 64 token (12-03 hailortcli parse-hef)，
-    原本不論多長都只切兩半：14–20 s 的句子半段超過 10 s 被截掉 (FLEURS 中文 14–20 s 的句子 CER 21.6%，其他長度 11–13%)。
-    14 s 以內 n＝2，切點與原本 quiet_split_point (40%–60%) 完全相同。"""
+    Hailo 的 Whisper-Medium HEF 一次只收 10 s (編碼器 1000 幀，12-03 hailortcli parse-hef)，原本不論多長都只切兩半：
+    14–20 s 的句子半段超過 10 s 被截掉 (FLEURS 中文 14–20 s 的句子 CER 21.6%，其他長度 11–13%)。
+    14 s 以內 n＝2，切點範圍照 _SPLIT_WINDOW (預設 40%–60%，與原本 quiet_split_point 相同)。"""
     n = max(1, int(np.ceil(len(audio) / (split_sec * sr)))) if split_sec > 0 else 1
     if n <= 1:
         return [audio]
     if n == 2:
-        k = quiet_split_point(audio, sr)
+        k = quiet_split_point(audio, sr, *_SPLIT_WINDOW)
         return [audio[:k], audio[k:]]
     cuts, prev = [], 0
     for i in range(1, n):

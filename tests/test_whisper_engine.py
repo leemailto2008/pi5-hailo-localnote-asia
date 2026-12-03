@@ -806,13 +806,13 @@ def test_whole_phrase_repeat_collapsed_only_for_chinese():
 
 
 def test_split_pieces_two_halves_same_as_quiet_split_point():
-    """14 s 以內切兩半，切點與原本 quiet_split_point 相同 (即時切片 4–9.5 s 行為不變)。"""
+    """14 s 以內切兩半，切點＝quiet_split_point 在 _SPLIT_WINDOW (預設 40%–60%) 範圍找到的能量最低處。"""
     rng = np.random.default_rng(0)
     for sec in (7.5, 9.4, 13.9):
         a = (rng.standard_normal(int(sec * 16000)) * 0.1).astype(np.float32)
         a[int(len(a) * 0.47):int(len(a) * 0.47) + 1600] = 0.0      # 一個安靜處
         parts = eng.split_pieces(a, 7.0)
-        k = eng.quiet_split_point(a)
+        k = eng.quiet_split_point(a, 16000, *eng._SPLIT_WINDOW)
         assert len(parts) == 2 and len(parts[0]) == k and len(parts[0]) + len(parts[1]) == len(a)
     assert len(eng.split_pieces(np.zeros(16000 * 6, dtype=np.float32), 7.0)) == 1
     assert len(eng.split_pieces(np.zeros(16000 * 20, dtype=np.float32), 0.0)) == 1
@@ -835,3 +835,8 @@ def test_split_pieces_long_audio_each_piece_under_hef_window():
             cut = sum(len(p) for p in parts[:i])
             c = int(len(a) * (i + 0.1) / n)
             assert c <= cut <= c + 1600
+
+
+def test_split_window_env_default():
+    """切兩半找切點範圍預設 40%–60% (12-03 試過 30%–70%，FLEURS 變差，不改)。"""
+    assert eng._SPLIT_WINDOW == (0.4, 0.6)
