@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import re
 from decimal import Decimal
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -29,6 +30,10 @@ UNIT_CHARS = 140          # 每個翻譯單位最多幾個字（太長的句子�
 CHUNK_CHARS = 360         # 每個請求的原文字數上限：Hailo qwen3:1.7b 約 4.5 tok/s，中翻英一段約 60 s
 FIRST_CHUNK_CHARS = 120   # 第一個請求的原文字數上限 (先讓網頁出現第一段)
 REQUEST_TIMEOUT_SEC = 180.0
+# 譯文多出原文沒有的數字 (P58 invented_in_translation)：off＝不檢查 (預設，行為不變)；log＝只記 log 與統計
+# (_translate_flat 回傳 invented_units)；keep＝當成沒翻好 (單獨重翻，仍多編就保留原文，同數值對不上)。
+# Mac 上量：真實／PC 構造的 29 對抓對 8、誤攔 0；fixture 人工譯文 260 對誤攔 0；但沒有用 PC 的真實譯文 dump 重放過，先開 log。
+INVENTED_NUMBERS_MODE = os.environ.get("PI5_TRANSLATE_INVENTED_NUMBERS", "off").strip().lower()
 POLL_SEC = 0.5            # 檢查「開始錄音了沒」的間隔
 LOOP_CHECK_TOKENS = 8     # 每幾個 token 檢查一次重複迴圈
 LOOP_TAIL_TOKENS = 64     # 只看最後幾個 token (迴圈單位最長 20 字 × 4 次)
@@ -809,6 +814,108 @@ def drop_invented_time(src: str, translation: Optional[str], target: str) -> Opt
     return out
 
 
+# ---------- 譯文多出原文沒有的數字 (P58，通用偵測；預設不改輸出) ----------
+def invented_in_translation(src: str, translation: Optional[str], target: str) -> List[str]:
+    """invented_numbers＋invented_clocks，給 log／統計用的字串清單 (空 = 沒發現)。"""
+    out = [f"{v:g}" for v in invented_numbers(src, translation, target)]
+    return out + [c for c in invented_clocks(src, translation) if c not in out]
+
+
+
+# 原文的「X點」(鐘點)：譯文可能寫 24 小時制 (晚上8點 → 20:00)、「半」= 30、「X點Y分」
+_SRC_HOUR_RE = re.compile(r"(\d{1,2})\s*[點点時时](半)?")
+_SRC_MONTH_RE = re.compile(r"(\d{1,2})\s*月")
+# 月份名稱 (原文是英／西／法／德／馬來／印尼文，譯文寫「3/15」)
+_MONTH_NAMES = {}
+for _names in ("january february march april may june july august september october november december",
+               "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre",
+               "janvier février mars avril mai juin juillet août septembre octobre novembre décembre",
+               "januar februar märz april mai juni juli august september oktober november dezember",
+               "januari februari mac april mei jun julai ogos september oktober november disember"):
+    for _i, _n in enumerate(_names.split(), 1):
+        _MONTH_NAMES.setdefault(_n, _i)
+for _i, _n in enumerate("يناير فبراير مارس أبريل مايو يونيو يوليو أغسطس سبتمبر أكتوبر نوفمبر ديسمبر".split(), 1):
+    _MONTH_NAMES.setdefault(_n, _i)
+# 外文原文的數字詞與序數 (譯文寫阿拉伯數字不算多編；P58 合成資料：「El segundo tema」→「The 2nd topic」原本誤攔)
+_FOREIGN_NUM_WORDS: Dict[str, int] = {}
+for _words in (
+        # 西：1–20、十位、序數 1–10
+        "uno|una|un dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete "
+        "dieciocho diecinueve veinte",
+        "primero|primer|primera segundo|segunda tercero|tercer|tercera cuarto|cuarta quinto|quinta sexto|sexta "
+        "séptimo|séptima octavo|octava noveno|novena décimo|décima",
+        # 法
+        "un|une deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize dix-sept dix-huit "
+        "dix-neuf vingt",
+        "premier|première deuxième|second|seconde troisième quatrième cinquième sixième septième huitième neuvième dixième",
+        # 德
+        "eins|ein|eine zwei drei vier fünf sechs sieben acht neun zehn elf zwölf",
+        "erste|ersten|erster zweite|zweiten|zweiter dritte|dritten|dritter vierte|vierten|vierter",
+        # 馬來／印尼
+        "satu|se dua tiga empat lima enam tujuh lapan|delapan sembilan sepuluh",
+        "pertama kedua ketiga keempat kelima keenam ketujuh kelapan|kedelapan kesembilan kesepuluh",
+        # 阿拉伯 (陽性／陰性)
+        "واحد|واحدة اثنان|اثنين|اثنتان ثلاثة|ثلاث أربعة|أربع خمسة|خمس ستة|ست سبعة|سبع ثمانية|ثماني|ثمان تسعة|تسع عشرة|عشر",
+        "الأول|الأولى الثاني|الثانية الثالث|الثالثة الرابع|الرابعة الخامس|الخامسة"):
+    for _i, _alts in enumerate(_words.split(), 1):
+        for _w in _alts.split("|"):
+            _FOREIGN_NUM_WORDS.setdefault(_w, _i)
+for _w, _v in (("treinta", 30), ("cuarenta", 40), ("cincuenta", 50), ("cien", 100), ("ciento", 100), ("mil", 1000),
+               ("trente", 30), ("quarante", 40), ("cinquante", 50), ("cent", 100), ("mille", 1000),
+               ("zwanzig", 20), ("dreißig", 30), ("hundert", 100), ("tausend", 1000),
+               ("puluh", 10), ("ratus", 100), ("ribu", 1000), ("عشرين", 20), ("ثلاثين", 30), ("مائة", 100), ("مئة", 100)):
+    _FOREIGN_NUM_WORDS.setdefault(_w, _v)
+# 原文有鐘點的寫法 (有就不判譯文的鐘點是編的)
+_SRC_ANY_CLOCK_RE = re.compile(r"\d\s*[點点時时](?!間)|[零〇一二兩两三四五六七八九十]+[點点時时](?!間)|\d{1,2}:\d{2}|\b[AaPp]\.?[Mm]\b|o'clock|\bjam\b|\bheures?\b|\bUhr\b|時半|半時")
+# 譯文的鐘點「12:13 PM」「22:00」「3 PM」(後面接 hours／minutes 的是時長寫法「2:00 hours」，不算)
+_TR_CLOCK_RE = re.compile(r"\b(\d{1,2}:\d{2}\s*(?:[AaPp]\.?[Mm]\.?)?|\d{1,2}\s*[AaPp]\.?[Mm]\.?)(?![\w:])(?!\s*(?:hours?|hrs?|minutes?|mins?)\b)")
+
+
+def _source_number_forms(src: str, target: str) -> set:
+    """原文裡數字的各種合法寫法 (譯文寫這些不算多編)：阿拉伯／國字／萬億換算 (number_values＋prepare_source＋
+    cn_numerals_to_digits＋_cn_to_int「兩千零二十四」)、英文數字詞、月份 (number_values 不收「9月」)、鐘點的 12／24 小時制、半點。"""
+    forms = set()
+    texts = {src, prepare_source(src, target), cn_numerals_to_digits(src)}
+    texts |= {prepare_source(cn_numerals_to_digits(src), target), cn_numerals_to_digits(prepare_source(src, target))}
+    for t in texts:
+        forms.update(number_values(t, words=True))     # 原文是英文時「the third floor」「eight lights」→ 3、8
+        forms.update(float(v) for v in map(_cn_to_int, re.findall(r"[零〇一二兩两三四五六七八九十百千]{2,}", t)) if v is not None)
+        forms.update(float(m) for m in _SRC_MONTH_RE.findall(t))
+        for w in re.findall(r"[^\W\d_]+(?:-[^\W\d_]+)?", t.lower()):
+            if w in _MONTH_NAMES:
+                forms.add(float(_MONTH_NAMES[w]))
+            if w in _FOREIGN_NUM_WORDS:
+                forms.add(float(_FOREIGN_NUM_WORDS[w]))
+        for h, half in _SRC_HOUR_RE.findall(t):
+            h = int(h)
+            forms.update({float(h), float(h % 12), float(h + 12) if h < 12 else float(h)})   # 20點 ↔ 8 PM、8點 ↔ 20:00
+            if half:
+                forms.add(30.0)
+    return forms
+
+
+def invented_clocks(src: str, translation: Optional[str]) -> List[str]:
+    """原文完全沒有鐘點，譯文卻寫了鐘點 (「12月13日晚上」→「12:13 PM」：數字都是原文的，invented_numbers 看不到)。"""
+    if not translation or not src or _SRC_ANY_CLOCK_RE.search(src):
+        return []
+    return list(dict.fromkeys(m.group(1).strip() for m in _TR_CLOCK_RE.finditer(translation)))
+
+
+def invented_numbers(src: str, translation: Optional[str], target: str) -> List[float]:
+    """譯文有、原文沒有的數值 (已排除換了寫法的同一個數)。只看阿拉伯數字 (含 K／M 簡寫、萬億 million 換算)，
+    不看英文數字詞：「最初の議題」→「The first topic」、「首先」→「first」原文本來就沒有數字。
+    翻成中文時譯文的國字數字先換成阿拉伯數字再比。"""
+    if not translation or not src:
+        return []
+    have = _source_number_forms(src, target)
+    t = cn_numerals_to_digits(translation) if target == "zh" else translation
+    # 「80K」只算 80,000 (number_values 會另外讀出 80)：K／M 簡寫先拿出來，其餘再給 number_values
+    vals = number_values(_EN_KM_RE.sub(" ", t)) + [float(m.group(1).replace(",", "")) * (1000 if m.group(2) in "Kk" else 10 ** 6)
+                                                for m in _EN_KM_RE.finditer(t)]
+    # 0 不算：「2:00 hours」「12:00 PM」的 00 是寫法，真的多編的鐘點靠小時那個數字抓 (P58 誤攔)
+    return sorted({v for v in vals if v not in have and v != 0})
+
+
 def postfix(src: str, translation: Optional[str], target: str) -> Optional[str]:
     """模型輸出的固定修正：重複迴圈 (collapse_repeats)、數字 (fix_numerals)、職稱 (fix_titles)、職稱後的中文人名轉拼音 (romanize_titled_names)、
     姓名後的中文職稱 (fix_name_zh_titles)、常見商用詞 (fix_common_zh_words)、中文星期 (fix_weekdays)、臺灣縣市名 (fix_place_names)。"""
@@ -826,7 +933,12 @@ def postfix(src: str, translation: Optional[str], target: str) -> Optional[str]:
 def unit_ok(src: str, translation: Optional[str], target: str) -> bool:
     """這個單位的譯文可用：有內容、翻英文時沒夾中文字、數值都在。"""
     return bool(translation) and not untranslated_left(translation, target) \
-        and numbers_ok(prepare_source(src, target), translation)
+        and numbers_ok(prepare_source(src, target), translation) and not _invented_blocks(src, translation, target)
+
+
+def _invented_blocks(src: str, translation: Optional[str], target: str) -> bool:
+    """INVENTED_NUMBERS_MODE == "keep" 且譯文多編了數字：這個譯文不能用。"""
+    return INVENTED_NUMBERS_MODE == "keep" and bool(invented_in_translation(src, translation, target))
 
 
 def _in_number(s: str, i: int) -> bool:
@@ -1064,7 +1176,8 @@ async def _translate_flat(flat: Sequence[str], target: str,
                     done[idx] = other
                     continue
             prepared = prepare_source(src, target)
-            usable = [t for t in (got.get(n), single, other) if t and numbers_ok(prepared, t) and mostly_translated(t, target)]
+            usable = [t for t in (got.get(n), single, other) if t and numbers_ok(prepared, t) and mostly_translated(t, target)
+                      and not _invented_blocks(src, t, target)]
             if usable:                          # 數值對、只是夾少數中文字：用夾最少的那個 (比原文好；11-21 W17「New竹」「报价」)
                 done[idx] = min(usable, key=lambda t: len(_CJK_RE.findall(t)))
             elif any(t and not numbers_ok(prepared, t) for t in (got.get(n), single, other)) and not any(
@@ -1117,7 +1230,15 @@ async def _translate_flat(flat: Sequence[str], target: str,
                     break
             except LLMError as e:
                 logger.warning("[Translate] 第 %d/%d 段保底也失敗，保留原文：%s", c + 1, total, e)
+    invented_units = 0
+    if INVENTED_NUMBERS_MODE in ("log", "keep"):
+        for idx in sorted(done):
+            inv = invented_in_translation(flat[idx], done[idx], target) if done[idx] != flat[idx] else []
+            if inv:
+                invented_units += 1
+                logger.info("[Translate] 譯文多出原文沒有的數字 %s：%r → %r", inv, flat[idx][:80], done[idx][:120])
     return {"done": done, "chunks": total, "translated_chunks": sum(finished), "kept_units": len(flat) - len(todo),
+            "invented_units": invented_units,
             "units": len(flat), "fallback_units": stats["fallback_units"],
             "number_fallback_units": stats["number_fallback_units"], "stopped": stats["stopped"],
             "llm_calls": stats["llm_calls"]}   # 呼叫模型次數 (含單句重翻)；即時翻譯用來看 NPU 被翻譯占多少
