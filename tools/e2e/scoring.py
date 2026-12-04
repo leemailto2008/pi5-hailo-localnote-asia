@@ -110,6 +110,47 @@ def en_num_norm(text: str) -> str:
     return re.sub(r"\b(\d+) dollars?\b", r"\1", t)
 
 
+
+# 法文 wer_num 用 (P109，同 en_num_norm 的用意：只統一數字寫法，數字本身錯了照算)。
+_FR_UNITS = {"zéro": 0, "zero": 0, "un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7,
+             "huit": 8, "neuf": 9, "dix": 10, "onze": 11, "douze": 12, "treize": 13, "quatorze": 14, "quinze": 15, "seize": 16,
+             "vingt": 20, "vingts": 20, "trente": 30, "quarante": 40, "cinquante": 50, "soixante": 60}
+_FR_MULT = {"cent": 100, "cents": 100, "mille": 1000, "million": 10 ** 6, "millions": 10 ** 6, "milliard": 10 ** 9, "milliards": 10 ** 9}
+_FR_NUM_WORD = r"(?:" + "|".join(sorted(list(_FR_UNITS) + list(_FR_MULT), key=len, reverse=True)) + r")"
+_FR_NUM_RUN_RE = re.compile(rf"(?<![\w'’-]){_FR_NUM_WORD}(?:[\s-]+(?:et[\s-]+)?{_FR_NUM_WORD})*(?![\w-])")
+
+
+def _fr_words_to_int(run: str) -> int:
+    total, cur, prev = 0, 0, ""
+    for w in re.split(r"[\s-]+", run):
+        if w == "et":
+            continue
+        if w in ("cent", "cents"):
+            cur = (cur or 1) * 100
+        elif w in _FR_MULT:
+            total += (cur or 1) * _FR_MULT[w]
+            cur = 0
+        elif w in ("vingt", "vingts") and prev == "quatre":
+            cur += 80 - 4                      # quatre-vingt(s) = 80
+        else:
+            cur += _FR_UNITS[w]
+        prev = w
+    return total + cur
+
+
+def fr_num_norm(text: str) -> str:
+    """法文 wer_num 用 (P109)：數字寫法統一成阿拉伯數字——deux／2、vingt-deux／22、soixante-dix／70、quatre-vingt-dix-neuf／99、
+    deux cent mille／200000、「1 000」「1 000」(千分位空白、點)／1000、1er／2e／2ème／1, 「6 %」「6%」／6 pour cent。
+    兩邊做同一套，只算寫法、不算對錯；冠詞 un／une 也會變 1 (兩邊一樣，不影響比對)。小數逗號 (3,5) 不動。"""
+    t = unicodedata.normalize("NFKC", text or "").lower().replace("’", "'")
+    t = re.sub(r"(?<=\d)[\s.\u202f\u00a0](?=\d{3}\b)", "", t)          # 1 000 000、1.000 → 1000000、1000
+    t = re.sub(r"\bpour\s*cent\b|(?<=\d)\s*%", " pourcent", t)       # 「six pour cent」「6%」「6 %」→ 6 pourcent
+    t = re.sub(r"\b(\d+)(?:ers?|res?|ères?|e|es|ème|èmes|eme|nde?)\b", r"\1", t)    # 1er、2e、3ème → 數字
+    t = re.sub(r"\b(\d+)(?:,(\d+))?\s+(mille|millions?|milliards?)\b",        # 「2 millions」「3,5 milliards」→ 2000000、3500000000
+               lambda m: str(int(Decimal(m.group(1) + "." + (m.group(2) or "0")) * _FR_MULT[m.group(3)])), t)
+    t = _FR_NUM_RUN_RE.sub(lambda m: str(_fr_words_to_int(m.group(0))), t)
+    return re.sub(r" {2,}", " ", t).strip()
+
 def num_norm(text: str) -> str:
     """cer_num 用：中文數字一律轉阿拉伯數字（十月十一日 → 10月11日、百分之十 → 10%、12萬 → 120000）後再 norm。"""
     s = (text or "").translate(_NUM_T2S)
