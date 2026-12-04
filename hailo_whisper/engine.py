@@ -684,6 +684,11 @@ _EN_NOISE = {"er", "est", "ed", "y", "v", "es", "e", "en", "ors", "'s", "r", "um
 
 
 def _fix_latin_in_cjk(text: str) -> str:
+    # 沒有中日韓字就沒有「中文裡的英文碎片」：純英文的逗號被停頓雜訊規則換成「，」後，「Mr. Lin，the new manager，」
+    # 的 the、「Kevin，as usual，」的 as 原本被當成碎片刪掉 (P88；f785f31 起就有)
+    if not _CJK_ANY_RE.search(text):
+        return text
+
     def sub(m):
         words = m.group(2).split()
         kept = [w for w in words if w not in _EN_NOISE]

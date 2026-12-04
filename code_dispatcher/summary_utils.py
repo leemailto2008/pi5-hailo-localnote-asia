@@ -412,6 +412,7 @@ def clean_summary_markdown(md: str, max_items: Optional[Dict[str, int]] = None) 
     """LLM 紀要後處理：轉台灣繁體、移除重複行 (小模型偶發重複迴圈直到 num_predict 用盡)，並限制摘要/決議點數。"""
     limits = max_items or {"摘要": 5, "決議": 3}
     out, seen, section, count = [], set(), None, 0
+    limited: set = set()
     seen_header: Dict[str, bool] = {}
     for line in _drop_cut_off_final_bullet(tidy_dates(to_taiwan_traditional(md or "")).replace("\ufffd", "")).splitlines():   # 模型偶爾吐出半個字元 (「�品保部」)
         s = line.strip()
@@ -468,12 +469,19 @@ def clean_summary_markdown(md: str, max_items: Optional[Dict[str, int]] = None) 
             count += 1
             lim = limits.get(section or "")
             if lim and count > lim:
+                limited.add(section)
                 continue
         out.append(line.rstrip())
     # 摘要表格在點數限制之後才改成條列：表格常有 6–13 列，先轉再限 5 點會丟掉後面議題的日期與負責人
     lines = _drop_placeholder_bullets(_strip_table_cells_from_bullets(
         _fix_table_separators(_join_split_tables(_summary_table_to_bullets(out)))))
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    # 點數上限截掉了最後那段後面的條目時，露出來的新最後一條也要做同一個截斷檢查，否則第二次整理才拿掉 (P89 fuzz：
+    # 決議「22% norm，22% norm」排第 3、後面的第 4 條被截，第二次被當成「22% norm，22% norm。」的截斷前綴拿掉)
+    last_sec = next((l.strip()[3:].strip() for l in reversed(text.splitlines()) if l.strip().startswith("## ")), None)
+    if last_sec in limited:
+        text = _drop_cut_off_final_bullet(text)
+    return text
 
 
 def _strip_table_cells_from_bullets(lines: List[str]) -> List[str]:
@@ -1049,11 +1057,29 @@ def _grounded(cell: str, tr_norm: str, due: bool = False) -> bool:
     """cell 在 (已標準化的) 逐字稿裡出現。期限欄「前／之前／以前」視為同義：模型常把逐字稿的「10月7日之前」寫成
     「10月7日前」，原本對不上就把有講過的期限改成「-」(2026-11-23)；去掉後要還有日期才比。"""
     norm = _ground_norm(cell)
+    if due and _ZH_WEEKDAY_ONLY_RE.match(_DUE_BEFORE_RE.sub("", norm)):
+        return _zh_weekday_said(_DUE_BEFORE_RE.sub("", norm), norm, tr_norm)
     if norm in tr_norm:
         return True
     core = _DUE_BEFORE_RE.sub("", norm) if due else ""
     # 去掉「前」後要還有日期 (數字、月日號、週幾)：「週前」(模型把「週五前」寫壞) 去掉後剩「週」，到處都有，不算講過
     return bool(core) and core != norm and bool(_DUE_HAS_DATE_RE.search(core)) and core in tr_norm
+
+
+# 期限欄只有「週X(前)」：逐字稿的「週X」後面緊接樓／號／位／個…時是「上週＋三樓」「上週＋二號倉庫」，不是星期X
+# (P89：fixture「上週二號倉庫發生一起小事故」讓模型寫的「週二」被當成講過)
+_ZH_WEEKDAY_ONLY_RE = re.compile(r"^(?:週|周|星期|禮拜|礼拜)[一二三四五六日天]$")
+# 台／人後面接地名、人資時是星期 (「週五台北的客戶」「週三人資部面試」)
+# 不收「層」：.228 實錄「請各部門在週一層把名單交給於助理」是「週一前」聽錯 (PC 12-04，5 處)，期限照算講過
+_ZH_WEEKDAY_NOT_DAY_RE = re.compile(r"[樓楼號号個个位件]|[台臺](?![北中南東灣湾])|人(?![資资事力])")
+
+
+def _zh_weekday_said(day: str, norm: str, tr_norm: str) -> bool:
+    for cand in dict.fromkeys((norm, day)):
+        for m in re.finditer(re.escape(cand), tr_norm):
+            if cand != day or not _ZH_WEEKDAY_NOT_DAY_RE.match(tr_norm, m.end()):
+                return True
+    return False
 
 
 # 英文紀要的星期／月份在其他語言逐字稿裡的寫法 (12-02 外語測試會議：法／西／馬來文會議的紀要是英文，期限「Thursday」「15 Aug」
@@ -1248,8 +1274,12 @@ def _drop_same_task_rows(md: str) -> str:
     stems = lambda x: {w[:4].lower() for w in re.findall(r"[A-Za-z]{4,}", x)} - {"owns", "will", "with", "from", "that", "this", "send"}
     latin = [(r, c) for r, c in zip(rows, cells) if len(c) >= 3 and c[1] not in _TODO_SKIP and not _CJK_RE.search(c[0])
              and _LATIN_RE.search(c[0]) and c[0] not in _TODO_HEADER_ECHO]
+    # 沒期限那列有另一列沒有的數字 (「…trial order of 30 un」與「The fourth topic is the customer order」只共用 orde)：
+    # 是不同的事，不刪 (P88 fuzz：數字 30 整列不見)
+    nums = lambda x: set(re.findall(r"\d+", x))
     drop_en = {r for r, c in latin if c[2] in _TODO_SKIP
-               and any(c2[1] == c[1] and c2[2] not in _TODO_SKIP and stems(c[0]) & stems(c2[0]) for r2, c2 in latin if r2 != r)}
+               and any(c2[1] == c[1] and c2[2] not in _TODO_SKIP and stems(c[0]) & stems(c2[0]) and nums(c[0]) <= nums(c2[0])
+                       for r2, c2 in latin if r2 != r)}
     # 英文：同一人、同一期限 (「Mar 15」＝「March 15」)、事項字根重疊達較少那列的 3/4 (至少 2 個) → 只留事項最長的一列
     # (12-04 es30 4B：「conduct 10 regression tests o」「conduct 10 regression tests on 100 units」「conduct 10 regression rounds and test」)
     due = lambda x: re.sub(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?", r"\1", x.lower()).replace(" ", "")
@@ -1272,10 +1302,17 @@ def _drop_same_task_rows(md: str) -> str:
                 break
     core = lambda c: "".join(ch for ch in re.sub(r"[\s，,。、：:|\-]", "", c[0].replace(c[1], "")) if ch not in _TODO_COMMON_CHARS)
     when = lambda c: re.sub(r"[\s前]", "", c[2])
+    from transcript_translate import cn_numerals_to_digits
+    # 要刪的那列事項裡有另一列沒有的數字 (國字也算)：是不同的事，不刪 (P89 fuzz：「| 人力的部分要再增加3 | 位工程師 | - |」
+    # 被「| 人力的部 | 位工程師 | 週二 |」擠掉、數字 3 不見；「交貨120台樣品」與「交貨3,000台」同期限只因「0台」相連就合併)
+    # 「第312個議題」的議題序號不是事實數字，不算
+    item_nums = lambda c: set(re.findall(r"\d+", re.sub(r"第\d+個議題", "", cn_numerals_to_digits(c[0]).replace(",", ""))))
     drop = set(drop_en)
     for i, (ri, ci) in enumerate(data):
         for j, (rj, cj) in enumerate(data):
             if i == j or ri in drop or rj in drop or ci[1] != cj[1] or _longest_common_run(core(ci), core(cj)) < 2:
+                continue
+            if not item_nums(ci) <= item_nums(cj):
                 continue
             if ci[2] in _TODO_SKIP and cj[2] not in _TODO_SKIP:
                 drop.add(ri)
