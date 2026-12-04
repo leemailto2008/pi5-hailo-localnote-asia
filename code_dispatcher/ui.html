@@ -1435,7 +1435,7 @@ function renderProgress(st) {
     const recRemain = Math.max(0, (st.total || 90) - (st.elapsed || 0));
     el.pEta.textContent = `已錄 ${fmt(st.elapsed || 0)} · 倒數 ${fmt(recRemain)}`;
     el.pBar.style.width = Math.min(100, 100 * (st.elapsed || 0) / Math.max(1, (st.total || 90))) + '%';
-    // 輪流 NPU：第一個切片送進來才載入 Whisper (.228 Medium 首字約 24 s，12-02 實測)，這段沒字不是當掉 (12-03)
+    // 輪流 NPU：第一個切片送進來才載入 Whisper (.228 Medium 首字 24 s；12-05 39ecab6 先讀進頁快取後約 10 s)，這段沒字不是當掉 (12-03)
     const m = st.metrics || {};
     const whisperLoading = npuMode === 'alternate' && m.live_asr === 'whisper'
       && m.first_chunk_time != null && m.first_stt_time == null;
@@ -1709,6 +1709,7 @@ loadMicPref();
 let liveAsr = 'whisper';      // 使用者按鈕存的選擇 (語音語系是自動／英文時才用它)
 let liveAsrCfg = null;
 let asrLockedEngine = null;   // 目前語音語系固定的引擎 ('sensevoice'／'whisper')；null＝可以自己選
+let asrLangSetting = null, asrLangJob = null;   // 語音語系設定／這一場實際用的 (下面「語音語系」區塊；renderLiveAsr 也要用)
 
 function renderLiveAsr(cfg) {
   if (cfg) liveAsrCfg = cfg;
@@ -1722,7 +1723,7 @@ function renderLiveAsr(cfg) {
   const sv = shown === 'sensevoice';
   btn.className = sv ? 'toggle-btn active' : 'toggle-btn';
   btn.textContent = sv ? 'SenseVoice（CPU）' : `Hailo ${npuWhisperName(cfg)}（NPU）`;
-  renderNpuInfo(cfg.npu);
+  renderNpuInfo(cfg.npu, { sv, auto: asrLangSetting === null ? null : asrLangSetting === 'auto', svOnBt: !!cfg.sensevoice_on_bluetooth });
   btn.disabled = !!lock || (!sv && !!cfg.sensevoice_unavailable);
   let note = '';
   if (unusable) note = '（這台不能用 SenseVoice，錄音用 Whisper）';
@@ -1747,7 +1748,8 @@ let npuTrWhisper = false;   // 即時翻譯用 Whisper 內建翻譯 (PI5_LIVE_TR
 function npuWhisperName(cfg) {
   return (cfg && cfg.npu && cfg.npu.whisper) || 'Whisper';
 }
-function renderNpuInfo(npu) {
+// live：下一場的即時稿是不是 SenseVoice (sv)、語系是不是自動 (auto，null＝還沒讀到)、藍牙能不能用 SenseVoice (svOnBt)
+function renderNpuInfo(npu, live) {
   const row = $('npuInfoRow'), info = $('npuInfo');
   if (!row || !info || !npu) return;
   npuMode = npu.mode;
@@ -1759,9 +1761,17 @@ function renderNpuInfo(npu) {
     text = `${npu.whisper} ↔ ${npu.llm}（輪流使用 NPU；即時翻譯：${npu.whisper}，只翻成英文）`;
     title = `錄音中 ${npu.whisper} 獨占 NPU 做即時翻譯（Whisper 內建翻譯，中文和其他外語一律翻成英文；語系選英文時照抄）；`
       + `錄完放開 Whisper、載入 ${npu.llm} 寫紀要（載入約 1 分鐘）。即時稿建議用 SenseVoice。`;
+  } else if (npu.mode === 'alternate' && live && live.sv && live.auto === false) {
+    // 即時稿 SenseVoice (CPU)＋固定語系：錄音中用不到 Whisper，LLM 一直常駐 NPU，錄完直接寫紀要
+    // (後端 meeting_minutes._ensure_npu_for_whisper 只在用到 Whisper 時才卸 LLM；12-05 .228 3 分紀要 60 s，不必載入)
+    text = `${npu.llm} 常駐 NPU（即時稿 SenseVoice 用 CPU，錄完不必重新載入）`;
+    title = `這個設定錄音中用不到 ${npu.whisper}：即時稿 SenseVoice 在 CPU 上跑，${npu.llm} 一直留在 NPU，錄完直接寫紀要。`
+      + `即時稿改用 Hailo Whisper、語系選自動${live.svOnBt ? '' : '、或藍牙收音'}時，才輪流使用 NPU`
+      + `（錄音中 ${npu.whisper} 獨占，錄完重新載入 ${npu.llm} 約 1 分鐘）。`;
   } else if (npu.mode === 'alternate') {
     text = `${npu.whisper} ↔ ${npu.llm}（輪流使用 NPU）`;
-    title = `錄音中 ${npu.whisper} 獨占 NPU 出即時稿；錄完放開 Whisper、載入 ${npu.llm} 寫紀要（載入約 1 分鐘）。`
+    const use = live && live.sv && live.auto ? '比對是不是外語（即時稿用 SenseVoice）' : '出即時稿';
+    title = `錄音中 ${npu.whisper} 獨占 NPU ${use}；錄完放開 Whisper、載入 ${npu.llm} 寫紀要（載入約 1 分鐘）。`
       + '輪流模式下錄音中不能即時翻譯、不預先整理紀要。';
   } else if (npu.llm_live) {
     text = `${npu.whisper}＋${npu.llm_live}（錄音中）→ ${npu.llm}（紀要）`;
@@ -1892,7 +1902,6 @@ const asrLangSel = $('asrLangSel');
 /* 錄音按鈕下的語系提示 (2026-12-01)：設定是整台盒子共用，曾停在英文辨識中文會議 (三場全錯)，固定語系要看得很清楚。
  * 錄音／整理中顯示這一場實際用的語系 (status.metrics.asr_language)；中途改設定只影響下一場。 */
 const langBadge = $('langBadge');
-let asrLangSetting = null, asrLangJob = null;
 function asrLangName(value) {
   const o = asrLangSel && [...asrLangSel.options].find(x => x.value === value);
   return o ? o.text : value;
