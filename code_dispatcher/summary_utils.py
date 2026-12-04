@@ -992,7 +992,7 @@ def fix_summary_weekdays(md: str, transcript: str) -> str:
     逐字稿是 jueves)，用待辦表對照過逐字稿的期限 (ground_todo_table 之後、逐字稿講過的星期) 只換那個星期詞，保留語言與縮寫
     (Fri. → Thu.、viernes → jueves)，不刪片語。條件：條目只講一個星期、那天逐字稿沒講過、對得上待辦表的列 (負責人出現在條目，
     或事項的實義字根都在條目裡)、對上的列只有一種星期。人名／專有名詞的星期詞 (Domingo、Sunday School) 不算。"""
-    if os.environ.get("PI5_SUMMARY_FIX_BULLET_WEEKDAY", "1").strip() == "0" or not md or not transcript or "## 待辦" not in md:
+    if _env_off("PI5_SUMMARY_FIX_BULLET_WEEKDAY") or not md or not transcript or "## 待辦" not in md:
         return md
     said = _said_weekdays(transcript)
     rows, section = [], None
@@ -2089,6 +2089,12 @@ _EN_NOUN_SUFFIX_RE = re.compile(r"(?:tion|sion|ment|ness|ship)$")
 # 「X will／to 小寫動作」而且不是常見名詞的也算人名
 # PI5_SUMMARY_EN_NOUN_SUFFIX_MINLEN：名詞字尾規則只用在這麼長 (含) 以上的字 (例 8：Clement 7 字放行、Management 擋)
 _EN_SUFFIX_NAMES = {"clement", "ness", "inness", "guinness", "fairness"}
+# 「改成預設開」的開關 (R3a、P72；R2b 在 hailo_whisper/engine.py) 共用的關閉寫法 (P80)
+_ENV_OFF_WORDS = ("0", "0.0", "false", "off", "no")
+
+
+def _env_off(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in _ENV_OFF_WORDS
 _EN_SUFFIX_COMMON_NOUNS = {
     "payment", "shipment", "management", "agreement", "department", "equipment", "development", "investment", "government",
     "statement", "requirement", "settlement", "adjustment", "assessment", "deployment", "document", "comment", "moment",
@@ -2106,7 +2112,7 @@ def _en_suffix_noun(w: str, mo: "re.Match", owner: str) -> bool:
         return False
     # R3a 預設開 (12-04 PC 實錄：.228 紀要條目 25,763 行 0 改變；救回 Clement／Ness)；PI5_SUMMARY_EN_OWNER_NAMES=0 關
     names = os.environ.get("PI5_SUMMARY_EN_OWNER_NAMES", "")
-    if names.strip() != "0":
+    if not _env_off("PI5_SUMMARY_EN_OWNER_NAMES"):
         allow = _EN_SUFFIX_NAMES | {x.strip().lower() for x in names.split(",") if x.strip()}
         if w in allow:
             return False

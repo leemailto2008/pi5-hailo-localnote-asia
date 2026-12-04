@@ -109,6 +109,14 @@ QUIET_TARGET_PEAK = 0.5
 QUIET_MIN_SPEECH_RATIO = 0.3
 
 
+# 「改成預設開」的開關 (R2b、R3a、P72) 共用的關閉寫法 (P80：原本只有 R2b 認 0.0，false／off／no 三個都照開)
+ENV_OFF_WORDS = ("0", "0.0", "false", "off", "no")
+
+
+def env_off(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ENV_OFF_WORDS
+
+
 def _env_float(name: str) -> Optional[float]:
     v = os.environ.get(name, "").strip()
     try:
@@ -130,7 +138,7 @@ def quiet_boost_gain_db(audio: "np.ndarray") -> Optional[float]:
     sp = speech_seconds(audio)
     if not sp:
         return None
-    ratio = _env_float("PI5_WHISPER_QUIET_MIN_SPEECH_RATIO")
+    ratio = 0.0 if env_off("PI5_WHISPER_QUIET_MIN_SPEECH_RATIO") else _env_float("PI5_WHISPER_QUIET_MIN_SPEECH_RATIO")
     ratio = QUIET_MIN_SPEECH_RATIO if ratio is None else ratio
     if ratio > 0 and sp / (audio.size / 16000) < ratio:
         return None
