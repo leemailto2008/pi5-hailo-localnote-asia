@@ -158,6 +158,7 @@
 ### ⚠️ [重點九] 逐字稿品質量測與潤稿流程 (2026-11-12 實測，細節見 `claude_context/BIG_CHANGE_STATUS.md`)
 - **看 `cer_num` 不要只看 `cer`:** fixture 參考稿數字寫國字（十月十一日、一千五百台），ASR 寫阿拉伯數字，舊 `cer` 有 3/4 以上是寫法差異。`tools/e2e/scoring.cer_num` 用 cn2an 統一數字後再算（Pi 要 `pip install --user --break-system-packages cn2an==0.5.24`）。
 - **潤稿流程（`transcript_polish.polish_transcript`）:** 每段依序 → 會議詞彙（`apply_glossary`，使用者在網頁填的人名／公司／產品，同音就換）→ MacBERT4CSC（`PI5_POLISH_PRE_CSC=0` 可關）→ LLM（修同音字 CPU qwen2.5:3b／重新潤稿 Hailo）→ `accept_homophone_edits` 只收同音字與 1 字補字（對齊用 `edit_opcodes`）。
+- **MacBERT 常用詞保護（2026-12-04，677504a）:** MacBERT 把常用詞改成同音非詞時退回（謝謝大家→大假、可以→可已、正式→正試；jieba 詞頻 ≥1000、新詞不是詞）。**Pi 要裝 jieba**：`pip install --user --break-system-packages jieba==0.42.1`（.228 已裝；沒裝就自動不做、不報錯，部署新盒子要記得）。`PI5_CSC_PROTECT_WORDS=off` 關。.228 A/B 改對 18→18、改壞 5→2。
 - **程式裡不放測試詞表:** 專有名詞只來自使用者輸入的會議詞彙；`hailo_whisper/engine.fix_meeting_terms` 保留但不再往裡加測試資料的詞。
 - **實驗選法:** 先在實錄 5 分／第二次錄／10 分選，再用新錄 10／30（／60）分確認；確認不過或只是持平但更慢就不採用（例：LLM 提示詞帶詞彙，慢 30% 又沒變好）。
 - **高精度逐字稿結果**存在 `/dev/shm/localnote_state/refine_last.json`（RAM 磁碟），服務重啟後還在。
