@@ -190,12 +190,18 @@ def summary_checks(summary: str, fixture: dict, transcript: str = None) -> dict:
     }
 
 
+_NO_SPACE_LANGS = ("zh", "ja", "ko", "yue")
+
+
 def transcript_checks(transcript: str, fixture: dict) -> dict:
-    ref = "".join(t for _, t in fixture["lines"])
+    """英文等用空白分字的語言 (12-04)：cer_num 兩邊先 en_num_norm (eight／8、15th／15、percent／%、大小寫)，
+    同 stage_cer 的英文算法；cer 保留原始值 (數字寫法照算)。"""
+    spaced = (fixture.get("lang") or "zh") not in _NO_SPACE_LANGS
+    ref = (" " if spaced else "").join(t for _, t in fixture["lines"])
     fh = fact_hits(transcript, fixture.get("facts") or {})
     return {
         "cer": cer(ref, transcript or ""),
-        "cer_num": cer_num(ref, transcript or ""),
+        "cer_num": cer_num(en_num_norm(ref), en_num_norm(transcript or "")) if spaced else cer_num(ref, transcript or ""),
         "ref_chars": len(norm(ref)),
         "hyp_chars": len(norm(transcript or "")),
         "fact_recall": recall(fh),

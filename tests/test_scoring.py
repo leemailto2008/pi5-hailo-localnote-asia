@@ -152,3 +152,12 @@ def test_fact_hits_bare_and_digit_unit_numerals():
     tr = "全面展開の前に百台で三日間動かします。サンプルを2百台欲しいそうです。"
     assert scoring.fact_hits(tr, {"a": ["100台"], "b": ["200"]}) == {"a": True, "b": True}
     assert scoring.fact_hits("千萬不要忘記", {"c": ["1000"]}) == {"c": False}
+
+
+def test_transcript_checks_english_cer_num_ignores_number_writing():
+    """12-04：英文 e2e 的 cer_num 也先統一數字寫法 (同 stage_cer)；cer 保留原始值。"""
+    fx = {"lang": "en", "lines": [["A", "We installed eight lights by August 15th."], ["B", "The discount is 6 percent."]]}
+    c = scoring.transcript_checks("We installed 8 lights by August 15. the discount is 6%.", fx)
+    assert c["cer_num"] == 0 and c["cer"] > 0
+    zh = {"lines": [["A", "十月十一日上線"]]}
+    assert scoring.transcript_checks("10月11日上線", zh)["cer_num"] == 0     # 中文照舊 (cn2an)
