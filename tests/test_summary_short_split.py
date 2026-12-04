@@ -93,3 +93,51 @@ def test_generate_summary_uses_plan_chunk(monkeypatch):
     seen.clear()
     assert asyncio.run(job._generate_summary_llm(text, plan=(True, 333))) == "## 摘要\n- x"
     assert seen["chunk"] == 333
+
+
+def _map_msgs(monkeypatch, text, chunk_chars, must_load):
+    """跑分段整理，記下每次 Hailo 請求送出時網頁看到的狀態文字。"""
+    job = _job()
+    job._hailo_pinned = False
+    job._premap_notes, job._premap_prefix, job._premap_lang = [], "", ""
+    job.notify_status_update = lambda: None
+    msgs = []
+
+    class _Backend:
+        is_hailo, label = True, "Hailo fake"
+
+    async def fake_hailo(prompt, keep_alive=None, hailo_only=False, lang="zh"):
+        msgs.append(job.status.msg)
+        return "- 王專員追蹤交期", _Backend()
+
+    async def broadcast(*a, **k):
+        return None
+    monkeypatch.setattr(mm, "stream_map_notes", fake_hailo)
+    monkeypatch.setattr(mm, "SUMMARY_DUAL_MAP", False)          # 只用 Hailo 一路：每段都經過 hailo_worker
+    monkeypatch.setattr(mm, "_hailo_summary_model", lambda: "qwen3:4b")
+    monkeypatch.setattr(mm, "_llm_must_load_now", lambda metrics: must_load)
+    monkeypatch.setitem(sys.modules, "ws_manager", types.SimpleNamespace(ws_manager=types.SimpleNamespace(broadcast=broadcast)))
+    asyncio.run(job._hierarchical_summary_body(text, None, chunk_chars))
+    return msgs
+
+
+def test_map_status_text_short_split_and_model_load(monkeypatch):
+    """短會議切兩半不叫「長會議」；輪流 NPU 模式要先載入 4B 時，只有第一段寫出在載入哪個模型。"""
+    text = _fixture_text("meeting_3min.json")
+    chunk = math.ceil(len(text) / 2) + 20
+    msgs = _map_msgs(monkeypatch, text, chunk, must_load=True)
+    assert len(msgs) == 2 and all(m.startswith("📝 分段整理：第") for m in msgs)
+    assert "先載入 qwen3:4b" in msgs[0] and "載入" not in msgs[1]
+    msgs = _map_msgs(monkeypatch, text, chunk, must_load=False)
+    assert msgs and not any("載入" in m for m in msgs)
+    msgs = _map_msgs(monkeypatch, text * 3, None, must_load=False)
+    assert msgs and all(m.startswith("📝 長會議分段整理：第") for m in msgs)
+
+
+def test_estimate_short_split_with_model_load():
+    """12-05 .228 輪流模式 Whisper-Medium (錄完重載 4B)：3／5／10 分紀要實際 152.5／148.9／157.6 s；
+    4B 那一路＝載入＋第一段，短會議切兩半也要約 150 s (舊式 125.6／135.9 s，進度條停在 96% 半分鐘)。"""
+    est, load = mm.estimate_summary_seconds, mm.LLM_LOAD_EST_S
+    for chars, actual in ((665, 152.5), (1045, 148.9), (2140, 157.6)):
+        assert abs(est(chars, True, dual=True, big_model=True, load_s=load) - actual) <= 15
+    assert est(665, True, dual=True, big_model=True) < 80          # 4B 常駐 (SenseVoice 即時稿) 不加下限：實際 37.6–60.1 s

@@ -192,6 +192,10 @@ def estimate_summary_seconds(chars: int, hierarchical: bool, dual: bool = False,
         est = max(25.0, chars * 0.09)
     if big_model:
         est = est * 1.25 if hierarchical else (145.0 if lang == "zh" else 95.0)
+    if big_model and hierarchical and load_s > 0:
+        # 要先載入 4B 時 4B 那一路＝載入＋整理第一段 (載入時 CPU 也變慢，先做完的是 CPU)，短會議切兩半也要這麼久：
+        # 12-05 .228 輪流模式 Whisper-Medium 3／5／10 分實際 152.5／148.9／157.6 s、上式 125.6／135.9／165.1 s → 段落下限 80 s
+        est = max(est, 80.0)
     return est + load_s
 
 
@@ -2006,6 +2010,12 @@ class MeetingJobManager:
             # (12-05 short_dual_ab 截掉「黃專員週一前回覆客戶」；單次整理時 LLM 寫 8–10 列) → 放寬到正文交辦的列數，最多 10。
             limits["max_todos"] = max(limits["max_todos"], min(10, len(body_todos)))
         print(f"[MeetingMinutes] 📚 長逐字稿 {len(transcript)} 字 ({lang}) → {total} 段 (每段 <= {chunk} 字)，逐段整理")
+        # 網頁狀態文字：短會議切兩半 (_summary_plan) 不叫「長會議」；輪流 NPU 模式第一段 Hailo 要先載入模型 (.228 約 70 s)，
+        # 這段時間進度條不動，要寫出在載入哪個模型 (12-02 Andrew：網頁要標清是哪一種)
+        kind = "長會議分段整理" if len(transcript) > lim["single_max"] else "分段整理"
+        load_note = []
+        if _llm_must_load_now(self.status.metrics):
+            load_note.append(f"先載入 {_hailo_summary_model() or '紀要模型'}，輪流使用 NPU，約 1 分鐘")
         self.status.metrics["summary_chunks"] = total
         self.status.metrics["summary_premap_used"] = len(notes)
         plan = keep_alive_plan(total, SUMMARY_MAP_SEC_PER_CHUNK, SUMMARY_MAP_KEEP_ALIVE_MAX)
@@ -2086,7 +2096,7 @@ class MeetingJobManager:
                         todo.append(slot)
 
         async def _hailo_race_body(slot: int) -> None:
-            self.status.msg = f"📝 長會議分段整理：第 {slot + 1}/{total} 段 (Hailo 與 CPU 同時)..."
+            self.status.msg = f"📝 {kind}：第 {slot + 1}/{total} 段 (Hailo 與 CPU 同時)..."
             self.notify_status_update()
             t_req = time.time()
             self._hailo_pinned = True
@@ -2131,7 +2141,8 @@ class MeetingJobManager:
                         await hailo_race(busy[0])
                         continue
                     return
-                self.status.msg = f"📝 長會議分段整理：第 {slot + 1}/{total} 段..."
+                note = f" ({load_note.pop()})" if load_note else ""   # 只有第一段要載入
+                self.status.msg = f"📝 {kind}：第 {slot + 1}/{total} 段{note}..."
                 self.notify_status_update()
                 ka = plan[slot]   # None = 這是載入視窗的最後一段，完成即卸載
                 t_req, text, label = time.time(), "", "-"
