@@ -132,6 +132,12 @@ async def startup_event():
                 from meeting_minutes import idle_live_enabled
                 if idle_live_enabled() and llm_backend.set_hailo_live_phase(True):
                     print(f"[Startup] 選項 B：閒置時常駐錄音中模型 {llm_backend.hailo_model()}")
+                    # 切換 NPU 模式時 hailo-ollama 剛重啟：一般預熱 (llm_prewarm) 等不到就退回 CPU，1.7B 沒載
+                    # (12-04 .229 switch.sh npu shared 後「LLM backend ready: CPU Ollama」)。這裡先等 Hailo 就緒再載。
+                    if llm_backend.prewarm_hailo(wait_ready_sec=180.0, timeout=240.0):
+                        print(f"[Startup] LLM backend ready: Hailo-10H NPU {llm_backend.hailo_model()}")
+                        return
+                    print("[Startup] 選項 B：Hailo 3 分鐘內沒就緒，改走一般預熱")
             except (ImportError, AttributeError) as e:
                 print(f"[Startup] 選項 B 閒置常駐設定失敗，照舊預熱紀要模型: {e}")
             print("[Startup] Pre-warming LLM backend (Hailo-10H qwen3:1.7b preferred, CPU Ollama fallback)...")
