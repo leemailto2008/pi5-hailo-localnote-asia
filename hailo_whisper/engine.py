@@ -852,7 +852,19 @@ def _cn_day_to_digits(m: "re.Match") -> str:
     return f"{m.group(1)}月{day}{m.group(3)}" if day and 1 <= day <= 31 else m.group(0)
 
 
+# 月份也是國字、日期兩個國字少了「十」：「二月二五日」「三月二一日」(12-04 N2：PC 337 份逐字稿 15 處；翻譯模型把「二五」讀成 5，
+# 譯成 February 5th)。只換十位 二／三 (20–31 日)；「二月二十五日」(有「十」、本來就對) 與「一五日」(可能是一、五日) 不動。
+_CN_MONTH_DAY_RE = re.compile(r"(?<![一二三四五六七八九十〇零\d.])(十[一二]|[一二三四五六七八九十])\s*月\s*([二三])([〇一二三四五六七八九])\s*([日號号])")
+_CN_MONTH = {"十一": 11, "十二": 12, "十": 10, **{c: i for i, c in enumerate("一二三四五六七八九", 1)}}
+
+
+def _cn_month_day_to_digits(m: "re.Match") -> str:
+    day = ("0一二三四五六七八九".index(m.group(2))) * 10 + "〇一二三四五六七八九".index(m.group(3))
+    return f"{_CN_MONTH[m.group(1)]}月{day}{m.group(4)}" if 20 <= day <= 31 else m.group(0)
+
+
 def _fix_misheard_dates(text: str) -> str:
+    text = _CN_MONTH_DAY_RE.sub(_cn_month_day_to_digits, text)
     text = _CN_DAY_RE.sub(_cn_day_to_digits, _SPLIT_DAY_RE.sub(_join_split_day, text))
     text = _MONTH_MISHEARD_DATE_RE.sub(_not_duration(r"\1月\2日"), text)
     text = _REPEATED_DAY_RE.sub(r"\1月\2日", _DAY_AS_MONTH_RE.sub(r"\1月\2日", text))
