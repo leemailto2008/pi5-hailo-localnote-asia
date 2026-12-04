@@ -127,6 +127,13 @@ async def startup_event():
                 # hailo-ollama 把載到一半的 4B 停下來 (12-02 .228 約 50–57 s，Whisper 這段時間不能用)。第一次用到才載入。
                 print("[Startup] 輪流使用 NPU：不預熱 LLM，第一次用到時才載入")
                 return
+            try:   # 選項 B 閒置常駐錄音中模型 (12-04)：啟動就先載 1.7B，第一場錄音不必等換模型
+                import llm_backend
+                from meeting_minutes import idle_live_enabled
+                if idle_live_enabled() and llm_backend.set_hailo_live_phase(True):
+                    print(f"[Startup] 選項 B：閒置時常駐錄音中模型 {llm_backend.hailo_model()}")
+            except (ImportError, AttributeError) as e:
+                print(f"[Startup] 選項 B 閒置常駐設定失敗，照舊預熱紀要模型: {e}")
             print("[Startup] Pre-warming LLM backend (Hailo-10H qwen3:1.7b preferred, CPU Ollama fallback)...")
             backend = llm_prewarm()
             if backend is not None:

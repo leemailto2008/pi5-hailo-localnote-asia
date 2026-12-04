@@ -186,22 +186,89 @@ def _hailo_summary_model() -> str:
 
 _HAILO_SWAP_DONE = threading.Event()   # 換 Hailo 模型 (選項 B) 的背景工作做完；紀要開始前等它
 _HAILO_SWAP_DONE.set()
+_HAILO_SWAP_SEQ = [0]                  # 第幾次換模型：只有最新那次做完才 set _HAILO_SWAP_DONE (閒置換回 1.7B 與錄音結束換 4B 重疊時)
 HAILO_SWAP_WAIT_SEC = 180.0
+# 選項 B 閒置時常駐錄音中模型 (12-04 Andrew：demo 即時翻譯「中英雙向用 1.7B」)：會議整理完、Hailo LLM 閒置 HAILO_IDLE_LIVE_SEC 秒後，
+# 背景先換回錄音中模型 (1.7B)；服務啟動也先載 1.7B。下一場錄音開始不必等換模型。
+# 12-04 .228 選項 B 驗證：錄音開始才 4B→1.7B (重置＋載入約 38 s，還遇到一次斷線)，前 10 段翻譯 116–205 s 才出來。
+# 代價：閒置時的會後翻譯／潤稿／重新整理紀要用 1.7B (錄音結束照舊換 4B 寫紀要)。PI5_HAILO_IDLE_LIVE=0／false／off／no 關。
+HAILO_IDLE_LIVE = os.environ.get("PI5_HAILO_IDLE_LIVE", "1").strip().lower() not in ("0", "false", "off", "no")
+HAILO_IDLE_LIVE_SEC = float(os.environ.get("PI5_HAILO_IDLE_LIVE_SEC", "90"))
+_IDLE_LIVE_POLL_SEC = 10.0
+_idle_live_thread: Optional[threading.Thread] = None
 
 
-def _swap_hailo_model(live: bool) -> None:
+def idle_live_enabled() -> bool:
+    """選項 B (有設 PI5_HAILO_MODEL_LIVE 且和紀要模型不同) 而且閒置常駐錄音中模型沒關。"""
+    import llm_backend
+    return HAILO_IDLE_LIVE and bool(llm_backend.HAILO_MODEL_LIVE) and llm_backend.HAILO_MODEL_LIVE != llm_backend.HAILO_MODEL
+
+
+def _hailo_live_preloaded() -> Optional[str]:
+    """選項 B 閒置時已換回錄音中模型：回傳模型名稱；否則 None。"""
+    import llm_backend
+    if idle_live_enabled() and llm_backend.hailo_model() == llm_backend.HAILO_MODEL_LIVE:
+        return llm_backend.HAILO_MODEL_LIVE
+    return None
+
+
+def _schedule_idle_live_swap() -> None:
+    """會議整理結束 (任何路徑) 時呼叫：背景等到沒在錄音、紀要模型載完、Hailo LLM 閒置 HAILO_IDLE_LIVE_SEC 秒，再換回錄音中模型。
+    已經是錄音中模型、或新的錄音開始了 (錄音開始自己會換) 就結束。同時只跑一個。"""
+    global _idle_live_thread
+    if not idle_live_enabled():
+        return
+    if _idle_live_thread is not None and _idle_live_thread.is_alive():
+        return
+    import llm_backend
+
+    def run() -> None:
+        while True:
+            time.sleep(_IDLE_LIVE_POLL_SEC)
+            if llm_backend.hailo_model() == llm_backend.HAILO_MODEL_LIVE or _recording_active():
+                return
+            if not _HAILO_SWAP_DONE.is_set():
+                continue
+            idle = llm_backend.hailo_idle_seconds()
+            if idle is not None and idle < HAILO_IDLE_LIVE_SEC:
+                continue
+            if (m := _switch_hailo_phase(True)):
+                print(f"[MeetingMinutes] 閒置 {HAILO_IDLE_LIVE_SEC:g} s：先換回錄音中模型 {m}，下一場錄音不必等換模型")
+            return
+
+    _idle_live_thread = threading.Thread(target=run, daemon=True, name="hailo-idle-live")
+    _idle_live_thread.start()
+
+
+def _wait_reset_idle(timeout: float) -> bool:
+    """等正在跑的 NPU 群組重置結束 (最多 timeout 秒)；結束回傳 True。"""
+    import npu_share
+    end = time.monotonic() + timeout
+    while npu_share._reset_state["running"]:
+        if time.monotonic() > end:
+            return False
+        time.sleep(1.0)
+    return True
+
+
+def _swap_hailo_model(live: bool, seq: Optional[int] = None) -> None:
     """背景執行緒：載入新的 Hailo 模型，兩個方向都先重置群組 (重啟 hailo-ollama) 再載入。
     12-02 .228 直接要 hailo-ollama 換模型：錄音結束 1.7B→4B 0/2 成功 (載入途中 HAILO_COMMUNICATION_CLOSED，之後連 1.7B 也載不起來)、
     錄音開始 4B→1.7B 6/7 (失敗那次同時語言防護的 Whisper 在載入，先浪費約 20 s 再重置 35 s)；重置後再載入 6/6 成功。
     重置只在重啟 hailo-ollama 那幾秒暫停 STT 子行程，總時間和直接換成功時差不多 (1.7B 約 38 s、4B 約 74 s)。"""
     import llm_backend
     import npu_share
+    prewarm = lambda: llm_backend.prewarm_hailo(wait_ready_sec=60.0, timeout=240.0)
     try:
-        if not npu_share.reset_now(f"換 Hailo 模型 ({llm_backend.hailo_model()})",
-                                   lambda: llm_backend.prewarm_hailo(wait_ready_sec=60.0, timeout=240.0)):
+        ok = npu_share.reset_now(f"換 Hailo 模型 ({llm_backend.hailo_model()})", prewarm)
+        # 已有重置在跑 (例如閒置換回 1.7B 還沒做完，就又錄完要換 4B)：等它結束再換一次，不然紀要會用錯的模型
+        if not ok and seq is not None and seq == _HAILO_SWAP_SEQ[0] and _wait_reset_idle(HAILO_SWAP_WAIT_SEC):
+            ok = npu_share.reset_now(f"換 Hailo 模型 ({llm_backend.hailo_model()}，等前一次重置後重試)", prewarm)
+        if not ok:
             print(f"[MeetingMinutes] 換 Hailo 模型 {llm_backend.hailo_model()}：群組重置沒有完成 (已有重置在跑或重啟失敗)")
     finally:
-        _HAILO_SWAP_DONE.set()
+        if seq is None or seq == _HAILO_SWAP_SEQ[0]:   # 較早的那次做完不算 (後面又換了)
+            _HAILO_SWAP_DONE.set()
 
 
 def _switch_hailo_phase(live: bool) -> Optional[str]:
@@ -211,7 +278,8 @@ def _switch_hailo_phase(live: bool) -> Optional[str]:
     if not llm_backend.set_hailo_live_phase(live):
         return None
     _HAILO_SWAP_DONE.clear()
-    threading.Thread(target=_swap_hailo_model, args=(live,), daemon=True, name="hailo-swap").start()
+    _HAILO_SWAP_SEQ[0] += 1
+    threading.Thread(target=_swap_hailo_model, args=(live, _HAILO_SWAP_SEQ[0]), daemon=True, name="hailo-swap").start()
     return llm_backend.hailo_model()
 
 
@@ -1227,6 +1295,9 @@ class MeetingJobManager:
                 _ensure_npu_for_whisper()
             if (m := _switch_hailo_phase(True)):
                 self.status.metrics["hailo_model_live"] = m
+            elif (m := _hailo_live_preloaded()):   # 選項 B 閒置時已換回錄音中模型，不必再換 (12-04)
+                self.status.metrics["hailo_model_live"] = m
+                self.status.metrics["hailo_live_preloaded"] = True
             self._start_live_translate(job_id, npu_busy=_live_npu_busy, npu_shared=_live_npu_shared)
             if isinstance(self._live_tr, WhisperLiveTranslator):   # Whisper 翻譯引擎錄音中用 NPU：輪流模式先卸 LLM (12-04 demo)
                 _ensure_npu_for_whisper()
@@ -1752,6 +1823,7 @@ class MeetingJobManager:
             self.notify_status_update()
         finally:
             _switch_hailo_phase(False)   # 提早結束的路徑也換回錄音後的模型 (重新整理紀要才會用它)
+            _schedule_idle_live_swap()   # 選項 B：閒置一段時間後先換回錄音中模型 (12-04)
             # 任何提早結束的路徑 (取消、找不到麥克風、例外) 都要停掉錄音中預先整理
             if self._premap_task and not self._premap_task.done():
                 self._premap_task.cancel()

@@ -89,7 +89,8 @@ def test_meeting_switch_runs_swap_in_background(monkeypatch):
     assert mm._switch_hailo_phase(True) == "qwen3:1.7b" and not mm._HAILO_SWAP_DONE.is_set()
     assert mm._switch_hailo_phase(True) is None              # 沒換就不載入
     assert mm._switch_hailo_phase(False) == "qwen3:4b"
-    assert [(t, a) for t, a, _ in started] == [(mm._swap_hailo_model, (True,)), (mm._swap_hailo_model, (False,))]
+    assert [(t, a[0]) for t, a, _ in started] == [(mm._swap_hailo_model, True), (mm._swap_hailo_model, False)]
+    assert started[1][1][1] == started[0][1][1] + 1 == mm._HAILO_SWAP_SEQ[0]   # 每次換模型編號 (只有最新那次做完才算)
     mm._HAILO_SWAP_DONE.set()
 
 
@@ -107,3 +108,74 @@ def test_swap_hailo_model_resets_group_when_needed(monkeypatch, live, prewarm_ok
     mm._HAILO_SWAP_DONE.clear()
     mm._swap_hailo_model(live)
     assert bool(resets) is expect_reset and mm._HAILO_SWAP_DONE.is_set()
+
+
+def test_swap_retries_after_running_reset_and_only_latest_sets_done(monkeypatch):
+    """閒置換回 1.7B 的重置還在跑就又錄完要換 4B：等前一次重置結束再換一次 (12-04)；較早那次做完不算完成。"""
+    lb = _reload("llm_backend", monkeypatch, PI5_HAILO_MODEL="qwen3:4b", PI5_HAILO_MODEL_LIVE="qwen3:1.7b")
+    import meeting_minutes as mm
+    import npu_share
+    monkeypatch.setattr(lb, "prewarm_hailo", lambda **kw: True)
+    answers, resets = [False, True], []
+    monkeypatch.setattr(npu_share, "reset_now", lambda reason, prewarm=None: resets.append(reason) or answers.pop(0))
+    monkeypatch.setattr(mm, "_wait_reset_idle", lambda timeout: True)
+    mm._HAILO_SWAP_SEQ[0] = 7
+    mm._HAILO_SWAP_DONE.clear()
+    mm._swap_hailo_model(False, 7)
+    assert len(resets) == 2 and "重試" in resets[1] and mm._HAILO_SWAP_DONE.is_set()
+    mm._HAILO_SWAP_DONE.clear()
+    monkeypatch.setattr(npu_share, "reset_now", lambda reason, prewarm=None: True)
+    mm._swap_hailo_model(True, 6)                       # 較早那次 (後面又換了)：做完也不 set
+    assert not mm._HAILO_SWAP_DONE.is_set()
+    mm._HAILO_SWAP_DONE.set()
+
+
+def _idle_env(monkeypatch, idle_values, recording=False):
+    lb = _reload("llm_backend", monkeypatch, PI5_HAILO_MODEL="qwen3:4b", PI5_HAILO_MODEL_LIVE="qwen3:1.7b")
+    import meeting_minutes as mm
+    swaps = []
+
+    class FakeThread:   # 閒置守護直接在呼叫端跑；換模型只記下來
+        def __init__(self, target, daemon, name, args=()):
+            self.target, self.args, self.name = target, args, name
+
+        def start(self):
+            if self.name == "hailo-idle-live":
+                self.target()
+            else:
+                swaps.append(self.args[0])
+
+        def is_alive(self):
+            return False
+    monkeypatch.setattr(mm.threading, "Thread", FakeThread)
+    monkeypatch.setattr(mm, "_IDLE_LIVE_POLL_SEC", 0.0)
+    monkeypatch.setattr(mm, "_recording_active", lambda: recording)
+    vals = list(idle_values)
+    monkeypatch.setattr(lb, "hailo_idle_seconds", lambda: vals.pop(0) if len(vals) > 1 else vals[0])
+    monkeypatch.setattr(mm, "_idle_live_thread", None)
+    lb.set_hailo_live_phase(False)
+    mm._HAILO_SWAP_DONE.set()
+    return lb, mm, swaps
+
+
+def test_idle_live_swap_after_llm_idle(monkeypatch):
+    """選項 B：會議整理完、LLM 閒置 90 s 才換回錄音中模型 (12-04 .228：錄音開始才換，前 10 段翻譯 116–205 s)。"""
+    lb, mm, swaps = _idle_env(monkeypatch, [0.0, 30.0, 95.0])
+    mm._schedule_idle_live_swap()
+    assert swaps == [True] and lb.hailo_model() == "qwen3:1.7b" and mm._hailo_live_preloaded() == "qwen3:1.7b"
+    assert mm._switch_hailo_phase(True) is None          # 下一場錄音開始：已經是 1.7B，不再換
+    mm._HAILO_SWAP_DONE.set()
+
+
+def test_idle_live_swap_skipped_when_recording_or_disabled(monkeypatch):
+    lb, mm, swaps = _idle_env(monkeypatch, [500.0], recording=True)
+    mm._schedule_idle_live_swap()                        # 新的錄音開始了：錄音開始自己會換
+    assert swaps == [] and lb.hailo_model() == "qwen3:4b"
+    lb, mm, swaps = _idle_env(monkeypatch, [500.0])
+    monkeypatch.setattr(mm, "HAILO_IDLE_LIVE", False)    # PI5_HAILO_IDLE_LIVE=0
+    mm._schedule_idle_live_swap()
+    assert swaps == [] and not mm.idle_live_enabled() and mm._hailo_live_preloaded() is None
+    lb = _reload("llm_backend", monkeypatch, PI5_HAILO_MODEL="qwen3:4b")   # 沒設選項 B：不做事
+    monkeypatch.setattr(mm, "HAILO_IDLE_LIVE", True)
+    assert not mm.idle_live_enabled()
+
