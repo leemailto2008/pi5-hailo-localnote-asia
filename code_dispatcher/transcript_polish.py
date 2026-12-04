@@ -281,6 +281,55 @@ def _positional_opcodes(src: str, dst: str) -> List[Tuple[str, int, int, int, in
     return out
 
 
+# MacBERT 把常用詞改成同音的非詞 (12-04 .228 分階段報告的潤稿改壞：謝謝大家→謝謝大假 ×3、可以→可已、正式→正試；
+# 都是同音字，accept_homophone_edits 擋不到)：改掉的字和左或右鄰字組成的原詞是常用詞 (jieba 詞頻 ≥ PI5_CSC_COMMON_FREQ，
+# 繁轉簡後查)、新的 2 字不是詞 → 這次修改不收。沒有 jieba／opencc 就不做 (Pi：pip install --user --break-system-packages jieba)。
+# 12-04 18:4x .228 A/B (stage_cer --polish，固定 3 場＋13 場 10 分中文)：改對 18→18、改壞 5→2 (擋掉 可以→可已、謝謝大家→大假、正式→正試；
+# 剩「楊工程師→洋工程師」靠會議詞彙)。第一版 (同一段裡原詞別處還在) 改對 18→13、改壞 5→4，不採用。PI5_CSC_PROTECT_WORDS=off 關。
+CSC_PROTECT_WORDS = os.environ.get("PI5_CSC_PROTECT_WORDS", "jieba").strip().lower()
+CSC_COMMON_FREQ = int(os.environ.get("PI5_CSC_COMMON_FREQ", "1000"))
+_HAN_RE = re.compile(r"[\u4e00-\u9fff]")
+_word_freq_fn: Optional[Callable[[str], int]] = None
+
+
+def _word_freq() -> Optional[Callable[[str], int]]:
+    """jieba 詞頻 (繁轉簡後查)；沒有 jieba 或 opencc 回傳 None。第一次呼叫載入詞典 (約 1 s)。"""
+    global _word_freq_fn
+    if _word_freq_fn is None:
+        try:
+            import jieba
+            from opencc import OpenCC
+        except ImportError as e:
+            logger.info("[Polish] 常用詞保護沒開：%s", e)
+            return None
+        jieba.setLogLevel(logging.ERROR)
+        jieba.initialize()
+        t2s = OpenCC("t2s.json")
+        _word_freq_fn = lambda w: jieba.get_FREQ(t2s.convert(w)) or 0
+    return _word_freq_fn
+
+
+def revert_common_word_edits(src: str, dst: str, freq: Callable[[str], int],
+                             common: int = CSC_COMMON_FREQ) -> Tuple[str, int]:
+    """等長換字 (MacBERT) 的結果裡，把「常用的 2 字詞改成不是詞」的字退回原字；回傳 (文字, 退回幾處)。長度不同就原樣回傳。"""
+    if len(src) != len(dst) or src == dst:
+        return dst, 0
+    out, n = list(dst), 0
+    for i, (a, b) in enumerate(zip(src, dst)):
+        if a == b or not _HAN_RE.match(a):
+            continue
+        for lo in (i - 1, i):
+            if lo < 0 or lo + 2 > len(src):
+                continue
+            old_w, new_w = src[lo:lo + 2], dst[lo:lo + 2]
+            if not (_HAN_RE.match(old_w[0]) and _HAN_RE.match(old_w[1])):
+                continue
+            if freq(old_w) >= common and freq(new_w) <= 0:
+                out[i], n = a, n + 1
+                break
+    return "".join(out), n
+
+
 def accept_homophone_edits(src: str, dst: str,
                            protected: Sequence[Tuple[int, int]] = (), positional: bool = False) -> Tuple[str, Dict[str, int]]:
     """把模型的校對全文 dst 對齊原文 src（difflib），只收「修同音字與漏字」，其餘位置保留原文：
@@ -478,6 +527,10 @@ async def _run_fix_csc(chunk: str, stats: Dict[str, Any], should_stop: Optional[
     new_chunk, edits = accept_homophone_edits(chunk, out, protected_spans(chunk), positional=True)   # MacBERT 只做等長換字
     stats["accepted_edits"] += edits["accepted"]
     stats["rejected_edits"] += edits["rejected"]
+    if CSC_PROTECT_WORDS == "jieba" and (freq := _word_freq()) is not None:   # 常用詞改成非詞：退回 (12-04)
+        new_chunk, reverted = revert_common_word_edits(chunk, new_chunk, freq)
+        stats["accepted_edits"] -= reverted
+        stats["rejected_edits"] += reverted
     return new_chunk
 
 
