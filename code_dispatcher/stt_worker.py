@@ -207,6 +207,7 @@ def _child_main() -> None:
         if cmd == "transcribe":
             audio, language = payload[0], payload[1]
             split_sec = payload[2] if len(payload) > 2 else None   # 12-03：藍牙外語不切 (舊請求只有兩項)
+            task = payload[3] if len(payload) > 3 and payload[3] else "transcribe"   # 12-04：Whisper 翻譯 (demo 即時翻譯)
             try:
                 if engine is None:
                     t0 = time.perf_counter()
@@ -219,7 +220,7 @@ def _child_main() -> None:
                         continue
                     mode = f"shared group {group}" if group else "exclusive"
                     print(f"[SttWorker] Hailo NPU opened ({mode}), Whisper loaded ({(time.perf_counter() - t0) * 1000:.0f} ms)", flush=True)
-                res = engine.transcribe(audio, language=language, initial_prompt=None, temperature=0.0, split_sec=split_sec)
+                res = engine.transcribe(audio, language=language, initial_prompt=None, temperature=0.0, split_sec=split_sec, task=task)
                 _write_frame(proto_out, {"ok": True, "result": res, "shared_group": engine_group})
             except Exception as e:
                 release()
@@ -273,9 +274,10 @@ class SttWorker:
             self._kill()   # 狀態不明 → 砍掉，下次重啟 (子行程結束時 VDevice 隨之釋放)
             raise RuntimeError(f"stt worker {cmd} failed: {e}") from e
 
-    def transcribe(self, audio: Any, language: Optional[str] = None, split_sec: Optional[float] = None) -> Dict[str, Any]:
+    def transcribe(self, audio: Any, language: Optional[str] = None, split_sec: Optional[float] = None,
+                   task: Optional[str] = None) -> Dict[str, Any]:
         """回傳 HailoWhisperEngine.transcribe() 的 dict；NPU 不可用或失敗時 raise RuntimeError。
-        split_sec：None＝引擎照預設切 (Medium 超過 7 s 切兩半)；0＝不切。"""
+        split_sec：None＝引擎照預設切 (Medium 超過 7 s 切兩半)；0＝不切。task：None／transcribe 或 translate (只翻成英文)。"""
         try:
             import numpy as np
             if isinstance(audio, np.ndarray):
@@ -289,7 +291,8 @@ class SttWorker:
         with self._lock:
             self._busy = True
             try:
-                reply = self._call("transcribe", (audio, language) if split_sec is None else (audio, language, split_sec), timeout)
+                args = (audio, language) if split_sec is None and not task else (audio, language, split_sec) if not task                     else (audio, language, split_sec, task)
+                reply = self._call("transcribe", args, timeout)
             finally:
                 self._busy = False
         if not reply.get("ok"):

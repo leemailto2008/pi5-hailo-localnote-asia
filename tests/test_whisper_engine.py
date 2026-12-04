@@ -23,7 +23,7 @@ class _FakeS2T:
 @pytest.fixture()
 def fake_engine(monkeypatch):
     genai = types.ModuleType("hailo_platform.genai")
-    genai.Speech2TextTask = enum.Enum("Speech2TextTask", {"TRANSCRIBE": "transcribe"})
+    genai.Speech2TextTask = enum.Enum("Speech2TextTask", {"TRANSCRIBE": "transcribe", "TRANSLATE": "translate"})
     monkeypatch.setitem(sys.modules, "hailo_platform", types.ModuleType("hailo_platform"))
     monkeypatch.setitem(sys.modules, "hailo_platform.genai", genai)
 
@@ -53,6 +53,21 @@ def test_auto_language_and_repetition_penalty_are_passed(fake_engine):
     kw = e._s2t.calls[0]
     assert kw["language"] is None and kw["repetition_penalty"] == 1.1
     assert r["text"] == "We need two more engineers." and r["language"] == "auto"
+
+
+def test_translate_task_passed_and_english_postprocess(fake_engine):
+    """12-04 demo：Whisper 內建翻譯 (task=translate，只翻成英文)。原文語言照傳、不做自動語言重解、後處理照英文 (片尾幻覺拿掉)。"""
+    e = fake_engine(["We will meet again next week. Thanks for watching!"])
+    r = e.transcribe(_speech(), language="zh", task="translate", split_sec=0)
+    kw = e._s2t.calls[0]
+    assert kw["task"].name == "TRANSLATE" and kw["language"] == "zh"
+    assert r["language"] == "en" and r["task"] == "translate" and r["text"] == "We will meet again next week."
+    e2 = fake_engine(["Hello there."])
+    r2 = e2.transcribe(_speech(), language="auto", task="translate", split_sec=0)
+    assert len(e2._s2t.calls) == 1 and e2._s2t.calls[0]["language"] is None and r2["language"] == "en"
+    e3 = fake_engine(["好"])
+    assert e3.transcribe(_speech(), language="zh")["task"] == "transcribe"
+    assert e3._s2t.calls[0]["task"].name == "TRANSCRIBE"
 
 
 def test_penalty_1_is_not_passed_for_old_hailort(fake_engine):

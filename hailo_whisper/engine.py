@@ -1241,8 +1241,12 @@ class HailoWhisperEngine(WhisperEngineInterface):
         temperature: float = 0.0,
         repetition_penalty: Optional[float] = None,
         split_sec: Optional[float] = None,
+        task: str = "transcribe",
     ) -> Dict[str, Any]:
-        """split_sec：這次要不要／多長才切 (None＝照 whisper_split_sec；0＝不切)。藍牙收音的外語用 0 (12-03，見 voice_pipeline.live_split_override)。"""
+        """split_sec：這次要不要／多長才切 (None＝照 whisper_split_sec；0＝不切)。藍牙收音的外語用 0 (12-03，見 voice_pipeline.live_split_override)。
+        task：transcribe (預設) 或 translate (Whisper 內建翻譯，只會翻成英文；12-04 demo 用 Whisper-Small 即時翻譯，
+        language 給原文語言、不做自動語言重解，後處理照英文)。"""
+        translate = task == "translate"
         if not self.is_hardware_accelerated():
             raise RuntimeError("Hailo-10H Engine not initialized. Please use CPU fallback.")
 
@@ -1280,14 +1284,14 @@ class HailoWhisperEngine(WhisperEngineInterface):
             def generate(audio: Any, code: Optional[str]) -> Tuple[str, Optional[str]]:
                 gen_kwargs: Dict[str, Any] = {
                     "audio_data": audio,
-                    "task": Speech2TextTask.TRANSCRIBE,
+                    "task": Speech2TextTask.TRANSLATE if translate else Speech2TextTask.TRANSCRIBE,
                     "language": code,
                     "timeout_ms": calc_timeout_ms,
                 }
                 if rp != 1.0:   # HailoRT < 5.2.0 沒有這個參數；1.0 時不傳以維持相容
                     gen_kwargs["repetition_penalty"] = rp
                 text = self._s2t.generate_all_text(**gen_kwargs)
-                if code is None:
+                if code is None and not translate:
                     text, code = self._recheck_auto_language(text or "", gen_kwargs)
                 return text or "", code
 
@@ -1307,13 +1311,14 @@ class HailoWhisperEngine(WhisperEngineInterface):
             else:
                 raw_text, lang_code = generate(audio_data, lang_code)
 
-            final_text = postprocess_transcript(raw_text or "", lang_code)
+            final_text = postprocess_transcript(raw_text or "", "en" if translate else lang_code)
 
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             return {
                 "text": final_text,
                 "raw_text": raw_text or "",
-                "language": lang_code or "auto",
+                "language": "en" if translate else (lang_code or "auto"),
+                "task": "translate" if translate else "transcribe",
                 "inference_time_ms": round(elapsed_ms, 2),
                 "backend": "hailo-10h",
                 "model": self.model_name(),
