@@ -188,6 +188,54 @@ def release_llm_for_recording() -> bool:
 
 HEAL_MIN_INTERVAL_SEC = float(os.environ.get("PI5_NPU_HEAL_MIN_INTERVAL", "300"))
 
+# 輪流模式錄音開始載入 Whisper-Medium (1.43 GB HEF)：.228 (8 GB 主機) 4B 載入 (5.66 GB HEF) 後 Whisper HEF 只剩 23–26% 在頁快取，
+# 載入要 19.2–19.9 s、首段即時稿 24 s；先讀進頁快取 (15.5 s) 後載入 6.0 s、首段即時稿 10.3 s (12-05 alt_warm_e2e)。
+# 12-04 00:23–07:18 載入 5.1–5.3 s 就是剛好還在快取。PI5_WHISPER_HEF_PREFETCH=0／false／off／no 關。
+WHISPER_HEF_PREFETCH = os.environ.get("PI5_WHISPER_HEF_PREFETCH", "1").strip().lower() not in ("0", "false", "off", "no")
+_PREFETCH_CHUNK = 8 << 20
+_prefetch_lock = threading.Lock()
+_prefetch_running = [False]
+
+
+def prefetch_whisper_hef(reason: str, recording: Optional[Callable[[], bool]] = None, background: bool = True) -> bool:
+    """輪流模式：把 Whisper HEF (PI5_WHISPER_HEF) 讀進頁快取，下一場錄音開始載入 Whisper 才快。
+    共用模式 (Whisper 常駐)、沒設 HEF、檔案不在、關掉、已經在讀時不做；recording() 為真 (開始錄音) 就停，錄音中不多讀 SD。
+    只佔頁快取 (記憶體不夠時核心會收回)。回傳是否開始讀。"""
+    hef = os.environ.get("PI5_WHISPER_HEF", "").strip()
+    if not WHISPER_HEF_PREFETCH or not hef or not os.path.isfile(hef) or shared_group():
+        return False
+    with _prefetch_lock:
+        if _prefetch_running[0]:
+            return False
+        _prefetch_running[0] = True
+
+    def run() -> None:
+        t0, total, stopped = time.time(), 0, False
+        try:
+            buf = bytearray(_PREFETCH_CHUNK)
+            with open(hef, "rb", buffering=0) as f:
+                while True:
+                    if recording is not None and recording():
+                        stopped = True
+                        break
+                    n = f.readinto(buf)
+                    if not n:
+                        break
+                    total += n
+            note = "，開始錄音就停" if stopped else ""
+            print(f"[NpuShare] {reason}：Whisper HEF 讀進頁快取 {total / 1e9:.2f} GB ({time.time() - t0:.1f} s{note})", flush=True)
+        except OSError as e:
+            logger.warning(f"[NpuShare] Whisper HEF 讀進頁快取失敗 (下一場錄音載入 Whisper 會比較慢)：{e}")
+        finally:
+            with _prefetch_lock:
+                _prefetch_running[0] = False
+
+    if background:
+        threading.Thread(target=run, daemon=True, name="whisper-hef-prefetch").start()
+    else:
+        run()
+    return True
+
 
 def heal_not_loaded(reason: str, prewarm: Optional[Callable[[], Any]] = None) -> bool:
     """hailo-ollama 回「LLM not loaded」(模型載入失敗後就一直這樣，要重啟 hailo-ollama 才好；12-02 .228 兩次) 時在背景重置群組。

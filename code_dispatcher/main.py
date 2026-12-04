@@ -126,6 +126,9 @@ async def startup_event():
                 # 輪流使用 NPU (switch.sh npu alt)：錄音開始會卸掉 LLM 讓 Whisper 用，預熱沒用；剛重啟就錄音時還得等
                 # hailo-ollama 把載到一半的 4B 停下來 (12-02 .228 約 50–57 s，Whisper 這段時間不能用)。第一次用到才載入。
                 print("[Startup] 輪流使用 NPU：不預熱 LLM，第一次用到時才載入")
+                from npu_share import prefetch_whisper_hef
+                from voice_streaming import is_any_recording_active
+                prefetch_whisper_hef("服務啟動", is_any_recording_active)   # 第一場錄音載入 Whisper 不必從 SD 讀
                 return
             try:   # 選項 B 閒置常駐錄音中模型 (12-04)：啟動就先載 1.7B，第一場錄音不必等換模型
                 import llm_backend

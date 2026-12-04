@@ -1793,6 +1793,14 @@ class MeetingJobManager:
                 llm_ticker_task.cancel()
                 if self._live_tr is not None:
                     self._live_tr.resume()   # 紀要出來了：翻錄音結束時還沒翻的段落
+            if llm_load_first:
+                # 輪流 NPU 模式剛載入 4B (5.66 GB HEF) 寫紀要，Whisper HEF 被擠出頁快取：背景讀回來，下一場錄音載入 Whisper
+                # 19.6 → 6.0 s (.228 12-05)；開始錄音就停 (npu_share.prefetch_whisper_hef)
+                try:
+                    from npu_share import prefetch_whisper_hef
+                    prefetch_whisper_hef("紀要寫完", _recording_active)
+                except Exception as e:  # 只影響下一場載入速度
+                    print(f"[MeetingMinutes] Whisper HEF 讀進頁快取沒啟動: {e}")
             raw_markdown = _safe_post(expand_en_month_abbr, raw_markdown, transcript)   # 「Mar 15」→「March 15」(逐字稿有全名才換)
             raw_markdown = _safe_post(ground_todo_table, raw_markdown, transcript)   # 待辦的負責人／時間必須出自逐字稿
             raw_markdown = _safe_post(fix_summary_weekdays, raw_markdown, transcript)   # 條目的星期照待辦表更正 (P72，預設開；PI5_SUMMARY_FIX_BULLET_WEEKDAY=0 關)
