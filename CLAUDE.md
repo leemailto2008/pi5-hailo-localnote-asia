@@ -193,6 +193,15 @@
 - **只在一種語言／收音驗證過的切法不要推到全部**：12-03 a429d1b 只用中文驗證就套到所有語言，同事英法 WER/CER 變差 3–5%。
   改切法時至少驗中文＋一個外語、數位＋藍牙；量法用同母帶重放 (`.cc_scratch/hailo550/reslice_replay.py`) 與 FLEURS (`.cc_scratch/fleurs/`)。
 - **對照論文**：FLEURS 中文 200 句 CER (轉簡體) 12.49% vs 論文 Medium 12.1%；模型原始輸出繁簡混用，照論文算法 23.8%。
+- **Whisper 後處理開關 (12-04 P65／P67，Mac 審查＋.228 實錄量)**：小聲放大 (RMS −70～−55 dBFS、VAD 有語音) 預設要片內語音佔 3 成
+  (`PI5_WHISPER_QUIET_MIN_SPEECH_RATIO`，0 關)；片尾字樣 (Thanks for watching／字幕提供) 只在句尾刪；`drop_repeated_tail` 維持 n=5、
+  有句點也刪 (R1a／R1b 實錄會漏刪重複幻覺)。紀要：`PI5_SUMMARY_EN_OWNER_NAMES` (人名白名單＋前後文) 與
+  `PI5_SUMMARY_FIX_BULLET_WEEKDAY` (摘要錯星期照待辦表更正) 預設開、設 0 關；R4 近似重複核心名詞 (`PI5_SUMMARY_EN_NEAR_DUP_CORE`) 不開。
+- **改 STT 後處理先掃 .228 全部原始輸出**：`tools/risk_options_replay.py` 或 `.cc_scratch/hailo550/postproc_diff.py`，根目錄
+  /home/pi/hailo550、/home/pi/ln_e2e、/home/pi/fleurs (約 3,665 片；只讀 *.live_whisper.json 的 wraw 會漏掉 raws／raw 欄位的實錄片)。
+  別把 pytest 暫存放在這些目錄底下 (會混進測試資料)。
+- **.228 的 /tmp 是 4 GB tmpfs (RAM)**：轉大量 wav 等大檔放 /home/pi (12-04 44 場藍牙長錄音轉 wav 3.8 GB 塞滿 /tmp)。
+  只帶變動檔部署用 `.cc_scratch/tmp/mk_chg.sh <sha> <檔案…>` 打包 (一定含 build_info.py，否則 Issue／版本停在基底 commit)。
 
 ---
 
