@@ -18,7 +18,7 @@ import logging
 import os
 import re
 import time
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from config import DATA_DIR
 from summary_utils import simplified_chars_to_traditional
@@ -293,7 +293,9 @@ def _whisper_translate(audio: Any, language: str) -> str:
 
 class WhisperLiveTranslator(LiveTranslator):
     """同 LiveTranslator 的介面 (網頁、存檔 dump、統計 stats 都不變)，翻譯改成把這片音訊送 Whisper translate。
-    Whisper 只會翻成英文：要翻成英文的段 (target_for → en) 送 NPU；本來就是英文 (→ zh) 或沒有音訊的段照抄原文。
+    Whisper 只會翻成英文：不論網頁選自動或翻成中文，有音訊的段一律送 NPU 翻成英文 (中文、西／法／日…都是)；
+    語系選英文時照抄 (不占 NPU)，語系 auto 遇到英文段 Whisper 會照寫英文。沒有音訊的段照抄原文。
+    (12-04 .228 es_short：原本外語照 target_for 判成「翻中文」→ 14 段全部照抄，沒翻)
     輪流模式錄完要把 NPU 交給 4B 寫紀要 (Whisper-Medium 和 4B 不能同時在 NPU)：錄音結束不暫停、繼續翻尾端，
     紀要前呼叫 drain() 翻完 (最多 WHISPER_TR_DRAIN_SEC 秒) 後封住 NPU，之後剩下的段落只顯示原文、不再叫 Whisper。
     close() 之後尾端切片的段落還會陸續 add()：沒封住前閒置 WHISPER_TR_DRAIN_SEC 秒才結束 (不出紀要的路徑也會結束)。"""
@@ -325,7 +327,25 @@ class WhisperLiveTranslator(LiveTranslator):
         self._event.set()
 
     def stats(self) -> Dict[str, Any]:
-        return {**super().stats(), "live_tr_engine": "whisper"}
+        return {**super().stats(), "live_tr_mode": "en", "live_tr_engine": "whisper"}   # Whisper 一律翻成英文 (網頁選什麼都一樣)
+
+    @staticmethod
+    def _postcheck(src: str, text: str) -> Tuple[Optional[str], Optional[str]]:
+        """Whisper 譯文套 LLM 路徑同一套：postfix (編出的時間、重複、職稱…)，再看有沒有多編數字 (P58，INVENTED_NUMBERS_MODE=keep 時
+        整段改顯示原文：寧可不翻也不翻錯數字)。漏掉數字不擋 (英文聽眾看少一個數字的譯文，比整句中文好)。
+        回傳 (譯文, None) 或 (None, 保留原因)。12-04 .228 10 分前半：postfix 把「晚上…2 小時」譯成的「2 p.m.」改回 in the evening。"""
+        try:
+            fixed = tt.postfix(src, text, "en") or text
+        except Exception:   # 後處理的意外錯誤：用 Whisper 原文，不影響後面的段落
+            logger.exception("[LiveTranslate] Whisper 譯文後處理出錯，用原始譯文")
+            fixed = text
+        try:
+            if tt._invented_blocks(src, fixed, "en"):
+                return None, "invented_number"
+        except Exception:
+            logger.exception("[LiveTranslate] Whisper 譯文數字檢查出錯，顯示原文")
+            return None, "error"
+        return fixed, None
 
     def _keep(self, i: int, reason: str, target: str) -> None:
         self.out[i], self.targets[i] = self.src[i], target
@@ -351,10 +371,9 @@ class WhisperLiveTranslator(LiveTranslator):
             await self._go.wait()
             i = self._done
             src = self.src[i]
-            tgt = target_for(src, self.mode)
             audio = self._audio.pop(i, None)
-            if tgt != "en":
-                self._keep(i, "whisper_en_only", "en")          # Whisper 不會翻成中文：英文原文照抄
+            if self.language == "en":
+                self._keep(i, "whisper_en_only", "en")          # 語系英文：Whisper 只會翻成英文，原文照抄
             elif audio is None or self._npu_sealed:
                 self._keep(i, "sealed" if self._npu_sealed else "no_audio", "zh")
             else:
@@ -367,11 +386,12 @@ class WhisperLiveTranslator(LiveTranslator):
                 except (RuntimeError, OSError, ValueError) as e:
                     logger.warning("[LiveTranslate] 第 %d 段 Whisper 翻譯失敗，顯示原文：%s", i + 1, e)
                     text = ""
-                if text:
-                    self.out[i], self.targets[i] = text, "en"
+                checked, why = self._postcheck(src, text) if text else (None, "whisper_empty")
+                if checked:
+                    self.out[i], self.targets[i] = checked, "en"
                     self.kept_reason.pop(i, None)
                 else:
-                    self._keep(i, "whisper_empty", "zh")
+                    self._keep(i, why or "whisper_empty", "zh")
             self.latencies.append(time.time() - self._added[i])
             self._done = i + 1
             if self._on_update is not None:

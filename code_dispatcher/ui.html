@@ -1756,7 +1756,7 @@ function renderNpuInfo(npu) {
   if (npu.mode === 'alternate' && npuTrWhisper) {
     // 12-04 demo：錄音中的 Whisper 兼做即時翻譯 (Whisper 內建翻譯，只翻成英文)；即時稿用 SenseVoice
     text = `${npu.whisper} ↔ ${npu.llm}（輪流使用 NPU；即時翻譯：${npu.whisper}，只翻成英文）`;
-    title = `錄音中 ${npu.whisper} 獨占 NPU 做即時翻譯（Whisper 內建翻譯，只會翻成英文，英文原文照抄）；`
+    title = `錄音中 ${npu.whisper} 獨占 NPU 做即時翻譯（Whisper 內建翻譯，中文和其他外語一律翻成英文；語系選英文時照抄）；`
       + `錄完放開 Whisper、載入 ${npu.llm} 寫紀要（載入約 1 分鐘）。即時稿建議用 SenseVoice。`;
   } else if (npu.mode === 'alternate') {
     text = `${npu.whisper} ↔ ${npu.llm}（輪流使用 NPU）`;
@@ -1784,7 +1784,7 @@ function applyNpuModeToLiveTr() {
   if (sel.dataset.title === undefined) sel.dataset.title = sel.title || '';
   sel.disabled = trBlocked;
   sel.title = trBlocked ? '輪流使用 NPU 時錄音中不能即時翻譯（Whisper 獨占 NPU）'
-    : (alt ? '即時翻譯用錄音中的 Whisper（只翻成英文；選「翻成中文」時英文原文照抄）' : sel.dataset.title);
+    : (alt ? '即時翻譯用錄音中的 Whisper（一律翻成英文；語系選英文時照抄原文）' : sel.dataset.title);
   const note = $('liveTrAltNote');
   if (note) note.style.display = trBlocked ? '' : 'none';
   const pm = $('liveTrPremap'), lab = pm && pm.closest('label');
