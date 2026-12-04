@@ -1749,6 +1749,7 @@ class MeetingJobManager:
                                                          dual=SUMMARY_DUAL_MAP and summary_lang == "zh",
                                                          big_model="4b" in summary_model.lower(), lang=summary_lang,
                                                          load_s=LLM_LOAD_EST_S if llm_load_first else 0.0)
+            self.status.metrics["summary_est_s"] = round(est_total_llm_sec, 1)   # 進度條預估，e2e 記下來和 llm_duration 比
 
             async def _llm_ticker():
                 while not llm_done_event.is_set() and not self._cancellation_token.is_set():
