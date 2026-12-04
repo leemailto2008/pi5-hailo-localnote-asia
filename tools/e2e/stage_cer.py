@@ -111,10 +111,11 @@ NO_SPACE_LANGS = ("zh", "ja", "ko", "yue")
 
 def words(text, spaced=False):
     """WER 的詞序列：數字正規化 (保留標點給斷詞用) → 台灣繁體 → 簡體 → jieba，丟掉沒有文字數字的詞。
-    spaced (英文等)：NFKC、轉小寫、取單字 (含 don't 這種縮寫)，不斷詞也不轉繁簡。"""
+    spaced (英文等)：英文數字寫法統一、NFKC、轉小寫、取單字 (含 don't 這種縮寫)，不斷詞也不轉繁簡。"""
     if spaced:
         import re
-        return re.findall(r"[^\W_]+(?:'[^\W_]+)*", unicodedata.normalize("NFKC", text or "").lower())
+        # 數字寫法先統一 (scoring.en_num_norm：eight／8、15th／15、percent／%)，同中文 wer_num 用 cn2an 的用意
+        return re.findall(r"[^\W_]+(?:'[^\W_]+)*", scoring.en_num_norm(text))
     import jieba
     import opencc
     global _T2S

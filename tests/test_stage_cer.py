@@ -40,7 +40,16 @@ def test_net_change_matches_edit_distance():
 def test_english_words_and_wer_are_case_insensitive_word_level():
     """12-04：英文等用空白分字的語言照單字算 WER (同事量的英文 WER)，大小寫、標點不算錯，縮寫算一個字。"""
     assert stage_cer.words("Okay, let's start. The FIRST topic: 30 seats!", spaced=True) == \
-        ["okay", "let's", "start", "the", "first", "topic", "30", "seats"]
+        ["okay", "let's", "start", "the", "1", "topic", "30", "seats"]   # 序數也統一成數字 (en_num_norm)
     assert stage_cer.wer_num("The first topic is training.", "the first topic is training", spaced=True) == 0
     assert stage_cer.wer_num("The first topic is training.", "the first topic is the training", spaced=True) == 0.2
     assert "zh" in stage_cer.NO_SPACE_LANGS and "en" not in stage_cer.NO_SPACE_LANGS
+
+
+def test_english_wer_num_ignores_number_writing():
+    """12-04 .228 en_long：WER 5.65% 裡 36/41 錯字是數字寫法 (eight／8、15th／15、percent／%、800 thousand dollars／800,000)。"""
+    ref = "We installed eight warning lights by August 15th, a 6 percent discount, 800 thousand dollars, twenty-two people."
+    hyp = "We installed 8 warning lights by August 15, a 6% discount, $800,000, 22 people."
+    assert stage_cer.wer_num(ref, hyp, spaced=True) == 0
+    assert stage_cer.wer_num("He was the second speaker.", "He was the 2nd speaker.", spaced=True) == 0
+    assert stage_cer.wer_num("eight lights", "nine lights", spaced=True) == 0.5      # 數字本身錯了照算
