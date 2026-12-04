@@ -11,6 +11,8 @@ S3 重放結果會和該場 e2e 存下的逐字稿逐字比對；不一致代表
 
 指標：cer_num／wer_num (中文數字先轉阿拉伯數字；比對前參考稿與各階段都轉台灣繁體，所以簡轉繁本身不算改對)。
 中文沒有詞界，WER 用 jieba 斷詞 (轉簡體後斷詞，參考稿與辨識稿同一套)。
+英文等用空白分字的語言 (fixture lang 不是 zh／ja／ko／yue，12-04 起)：參考稿各行用空白接、WER 轉小寫照單字算 (同事量的英文 WER 是
+Whisper-Medium 即時稿)、不跑 MacBERT 潤稿 (只修中文)。
 改對／改壞＝和上一階段相比，參考稿裡由錯變對／由對變錯的字數；另列多插字數的增減。
 
 用法 (在 Pi 上，需要 opencc、cn2an、jieba、rapidfuzz、pypinyin)：
@@ -104,8 +106,15 @@ def whisper_stages(slices, glossary):
     return finish_stages(join_pieces(raw), join_pieces(ruled), glossary), missing
 
 
-def words(text):
-    """WER 的詞序列：數字正規化 (保留標點給斷詞用) → 台灣繁體 → 簡體 → jieba，丟掉沒有文字數字的詞。"""
+NO_SPACE_LANGS = ("zh", "ja", "ko", "yue")
+
+
+def words(text, spaced=False):
+    """WER 的詞序列：數字正規化 (保留標點給斷詞用) → 台灣繁體 → 簡體 → jieba，丟掉沒有文字數字的詞。
+    spaced (英文等)：NFKC、轉小寫、取單字 (含 don't 這種縮寫)，不斷詞也不轉繁簡。"""
+    if spaced:
+        import re
+        return re.findall(r"[^\W_]+(?:'[^\W_]+)*", unicodedata.normalize("NFKC", text or "").lower())
     import jieba
     import opencc
     global _T2S
@@ -123,9 +132,9 @@ def words(text):
 _T2S = None
 
 
-def wer_num(ref, hyp):
+def wer_num(ref, hyp, spaced=False):
     from rapidfuzz.distance import Levenshtein
-    r, h = words(ref), words(hyp)
+    r, h = words(ref, spaced), words(hyp, spaced)
     return round(Levenshtein.distance(r, h) / max(1, len(r)), 4)
 
 
@@ -193,14 +202,18 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
         asr = json.load(f)
     with open(fixture_path, encoding="utf-8") as f:
         fixture = json.load(f)
-    ref = "".join(t for _, t in fixture["lines"])
+    lang = fixture.get("lang") or "zh"
+    spaced = lang not in NO_SPACE_LANGS
+    ref = (" " if spaced else "").join(t for _, t in fixture["lines"])
     glossary = result.get("glossary_terms") or []
     whisper = any(sl.get("wraw") is not None for sl in asr["slices"]) and not any(sl.get("src") == "sv" for sl in asr["slices"])
     build = whisper_stages if whisper else sv_stages
     texts, missing = build(asr["slices"], glossary)
     plain = generic_text(build, asr["slices"])
     polish_note = ""
-    if polish:
+    if polish and spaced:
+        polish_note = "非中日韓語言不跑 MacBERT 潤稿"
+    elif polish:
         from transcript_polish import quick_fix
         res = asyncio.run(quick_fix(texts["S3"], glossary=glossary))
         if res.get("status") == "done":
@@ -212,7 +225,7 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
         if key not in texts:
             continue
         row = {"stage": key, "label": label, "cer_num": scoring.cer_num(ref, texts[key]),
-               "wer_num": wer_num(ref, texts[key]), "cer_raw": scoring.cer(ref, texts[key])}
+               "wer_num": wer_num(ref, texts[key], spaced), "cer_raw": scoring.cer(ref, texts[key])}
         if prev is not None:
             row.update(compare(ref, texts[prev], texts[key]))
         rows.append(row)
@@ -226,7 +239,7 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
             "record_source": (result.get("route") or {}).get("record") or "",
             "slices_without_raw": missing, "replay_vs_saved_chars": Levenshtein.distance(texts["S3"], saved),
             "saved_cer_num": (result.get("transcript_eval") or {}).get("cer_num"), "polish_note": polish_note,
-            "rows": rows, "generic": {"cer_num": scoring.cer_num(ref, plain), "wer_num": wer_num(ref, plain)}}
+            "rows": rows, "generic": {"cer_num": scoring.cer_num(ref, plain), "wer_num": wer_num(ref, plain, spaced)}}
 
 
 def to_markdown(runs):

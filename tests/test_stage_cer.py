@@ -35,3 +35,12 @@ def test_net_change_matches_edit_distance():
     r = stage_cer.compare(ref, a, b)
     n = stage_cer.scoring.num_norm
     assert r["broken"] - r["fixed"] + r["ins_delta"] == Levenshtein.distance(n(ref), n(b)) - Levenshtein.distance(n(ref), n(a))
+
+
+def test_english_words_and_wer_are_case_insensitive_word_level():
+    """12-04：英文等用空白分字的語言照單字算 WER (同事量的英文 WER)，大小寫、標點不算錯，縮寫算一個字。"""
+    assert stage_cer.words("Okay, let's start. The FIRST topic: 30 seats!", spaced=True) == \
+        ["okay", "let's", "start", "the", "first", "topic", "30", "seats"]
+    assert stage_cer.wer_num("The first topic is training.", "the first topic is training", spaced=True) == 0
+    assert stage_cer.wer_num("The first topic is training.", "the first topic is the training", spaced=True) == 0.2
+    assert "zh" in stage_cer.NO_SPACE_LANGS and "en" not in stage_cer.NO_SPACE_LANGS
