@@ -240,6 +240,7 @@ def run_case(wav, fixture_path, label, bypass_summary=False, out_dir="/tmp", pla
                                           "llm_backend", "llm_duration", "llm_tokens", "llm_tps", "total_latency", "total_elapsed",
                                           # 選項 B (PI5_HAILO_MODEL_LIVE)：錄音中／錄音後的 Hailo 模型、紀要等換模型的秒數；錄音中預先整理用了幾段
                                           "hailo_model_live", "hailo_model_post", "hailo_swap_wait_s", "npu_llm_released", "summary_premap_used",
+                                          "hailo_live_preloaded",   # 選項 B 閒置時已換回錄音中模型 (12-04 d357f3e)
                                           "summary_chunks")},
         "stt_npu_chunks": log.count("Hailo-10H 轉錄完成"), "stt_cpu_chunks": log.count("Zero-Disk Transcribed text"),
         "stt_sv_chunks": log.count("SenseVoice 即時切片："),   # 即時稿選 SenseVoice 時 (11-13)

@@ -1427,6 +1427,10 @@ class MeetingJobManager:
                 self.notify_status_update()
                 return
             rec_finish_time = time.time()
+            if self._live_tr is not None:
+                # 換模型 (重啟 hailo-ollama) 前先暫停即時翻譯：不然這中間送出的下一批會用紀要模型、撞上重啟而斷線
+                # (12-04 .228 選項 B：錄音結束 1 s 後 qwen3:4b「Server disconnected」)；進行中的那批照舊中止、紀要後重翻
+                self._live_tr.pause()
             if (m := _switch_hailo_phase(False)):   # 錄音一結束就開始載入紀要用的模型
                 self.status.metrics["hailo_model_post"] = m
             if lang_guard is not None:

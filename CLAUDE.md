@@ -203,6 +203,7 @@
   別把 pytest 暫存放在這些目錄底下 (會混進測試資料)。
 - **.228 的 /tmp 是 4 GB tmpfs (RAM)**：轉大量 wav 等大檔放 /home/pi (12-04 44 場藍牙長錄音轉 wav 3.8 GB 塞滿 /tmp)。
   只帶變動檔部署用 `.cc_scratch/tmp/mk_chg.sh <sha> <檔案…>` 打包 (一定含 build_info.py，否則 Issue／版本停在基底 commit)。
+  12-04 起包裡自動附 `release_info.json` (網頁「🏷️ 版本」：commit、還沒進 git 的改動、和上一版的改動；`tools/ci/make_release_info.py`)：給 `REL_HOST=<盒子 IP>` (或 `PREV=<sha>`) 才列和那台目前版本之間的改動；`.229` 的 `b1_run.sh` 自己讀。
 
 ---
 
