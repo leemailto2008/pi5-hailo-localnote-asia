@@ -5,13 +5,14 @@ Handles recording lifecycle, non-blocking offline probing, faster-whisper STT,
 and Ollama LLM meeting minutes generation with markdown parsing.
 """
 
+import math
 import os
 import re
 import time
 import asyncio
 import subprocess
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 import threading
 import collections
 from pydantic import BaseModel, Field
@@ -151,6 +152,26 @@ def cpu_should_take_last(hailo_secs: List[float], cpu_secs: List[float], hailo_e
 
 
 LLM_LOAD_EST_S = 70.0   # 輪流 NPU 模式錄完重新載入 qwen3:4b (.228 實測 67–74 s；.229 16 GB 主機較快)
+# 短會議 (不超過單次上限) 也切兩半、4B＋CPU 兩路同時抽重點 (2026-12-05 .228 short_dual_ab／ab2，中文 3／5 分逐字稿 665–1057 字)：
+# 4B 單次整理 107–162 s (約 2 token/s 寫 250–340 token)，比 10 分會議分段兩路還慢；切兩半 (本程式路徑，5 份×2 輪) 40–75 s，
+# 紀要寫到的 fixture 事實 (只算逐字稿有的) 0.615 vs 單次 0.592，recap 都 1.0。4B 每段約 70 s、CPU 約 60 s，跟段長關係小 (看輸出長度)：
+# 切 3 段 (每段 400 字) 時有一路要連做兩段 → 100–130 s，不比單次快，所以固定兩段。
+# 這個字數以上才切 (3 分會議約 665 字；更短的沒量過)；0＝關 (PI5_SUMMARY_SHORT_SPLIT_MIN=0)。
+SUMMARY_SHORT_SPLIT_MIN = int(os.environ.get("PI5_SUMMARY_SHORT_SPLIT_MIN", "500"))
+
+
+def short_split_chunk(transcript: str, lang: str, big_model: bool, dual_ok: bool) -> int:
+    """短會議改成分段兩路時的每段字數 (切兩半)；0＝照舊單次整理。只在中文 (兩路只開中文)、紀要模型是 4B (1.7B 沒量過)、
+    兩路可用 (只有 4B 一路逐段寫沒量過)、切完正好 2 段要交給 LLM (結尾總結直接用原句的那段不算) 時。"""
+    text = (transcript or "").strip()
+    if SUMMARY_SHORT_SPLIT_MIN <= 0 or not (SUMMARY_DUAL_MAP and lang == "zh" and big_model and dual_ok):
+        return 0
+    if not SUMMARY_SHORT_SPLIT_MIN <= len(text) <= LANG_LIMITS[lang]["single_max"]:
+        return 0
+    chunk = math.ceil(len(text) / 2) + 20
+    pieces = split_with_recap(text, chunk)
+    verbatim_recap = len(pieces) > 1 and is_recap_chunk(pieces[-1]) and len(pieces[-1]) <= SUMMARY_RECAP_VERBATIM_MAX
+    return chunk if len(pieces) - int(verbatim_recap) == 2 else 0
 
 
 def estimate_summary_seconds(chars: int, hierarchical: bool, dual: bool = False, big_model: bool = False,
@@ -1707,7 +1728,8 @@ class MeetingJobManager:
             llm_start = time.time()
 
             summary_lang = detect_language(transcript)
-            is_long_hierarchical = bool(len(transcript.strip()) > LANG_LIMITS[summary_lang]["single_max"])
+            summary_plan = await self._summary_plan(transcript)
+            is_long_hierarchical = summary_plan[0]
             # 紀要只用 Hailo 時 CPU 閒著：高精度逐字稿 (CPU) 現在就開始，不等紀要做完 (見 main._auto_refine_early)
             if self.on_transcript_ready is not None:
                 try:
@@ -1749,7 +1771,7 @@ class MeetingJobManager:
                 await self._live_tr.drain()
             llm_ticker_task = asyncio.create_task(_llm_ticker())
             try:
-                raw_markdown = await self._generate_summary_llm(transcript, job_id=job_id)
+                raw_markdown = await self._generate_summary_llm(transcript, job_id=job_id, plan=summary_plan)
             finally:
                 llm_done_event.set()
                 llm_ticker_task.cancel()
@@ -1899,15 +1921,37 @@ class MeetingJobManager:
         asyncio.create_task(_regen_worker())
         return job_id
 
-    async def _generate_hierarchical_summary_llm(self, transcript: str, job_id: Optional[str] = None) -> str:
+    async def _summary_plan(self, transcript: str) -> Tuple[bool, int]:
+        """(要不要分段整理, 每段字數)。超過單次上限照舊分段 (LANG_LIMITS 的 chunk)；
+        短會議符合 short_split_chunk (中文、4B、兩路可用) 也分段；其餘 (False, 0) 單次整理。"""
+        text = (transcript or "").strip()
+        lang = detect_language(text)
+        lim = LANG_LIMITS[lang]
+        if len(text) > lim["single_max"]:
+            return True, lim["chunk"]
+        big = "4b" in _hailo_summary_model().lower()
+        if SUMMARY_SHORT_SPLIT_MIN <= 0 or not (SUMMARY_DUAL_MAP and lang == "zh" and big) or _recording_active():
+            return False, 0
+        try:
+            dual_ok = await asyncio.to_thread(_dual_map_available)
+        except Exception as e:  # 查不到就照舊單次
+            print(f"[MeetingMinutes] 無法確認兩路可用，短會議照舊單次整理: {e}")
+            return False, 0
+        chunk = short_split_chunk(text, lang, big, dual_ok)
+        if chunk:
+            print(f"[MeetingMinutes] 短會議 {len(text)} 字：分段 (每段 <= {chunk} 字) 由 4B＋CPU 兩路整理")
+        return (True, chunk) if chunk else (False, 0)
+
+    async def _generate_hierarchical_summary_llm(self, transcript: str, job_id: Optional[str] = None,
+                                                 chunk_chars: Optional[int] = None) -> str:
         """
-        長逐字稿 (> SUMMARY_SINGLE_MAX_CHARS)：
+        長逐字稿 (> SUMMARY_SINGLE_MAX_CHARS；短會議見 _summary_plan)：
         1. 依句子/子句邊界平均切成 <= SUMMARY_CHUNK_CHARS 的區塊，逐段請 LLM 條列重點 (期間模型常駐 NPU，最後一段釋放)。
         2. 每段重點以 compact_notes() 收斂 (<= 4 條、每條 <= 40 字)，再以 assemble_long_minutes() 組成三段式紀要。
         中途取消或失敗時，finally 會送 keep_alive=0 釋放 NPU，讓下一次錄音的 STT 能開 VDevice。
         """
         try:
-            return await self._hierarchical_summary_body(transcript, job_id)
+            return await self._hierarchical_summary_body(transcript, job_id, chunk_chars)
         finally:
             if self._hailo_pinned:
                 await self._release_hailo()
@@ -1928,7 +1972,7 @@ class MeetingJobManager:
         except Exception as e:
             print(f"[MeetingMinutes] release Hailo NPU failed: {e}")
 
-    async def _hierarchical_summary_body(self, transcript: str, job_id: Optional[str]) -> str:
+    async def _hierarchical_summary_body(self, transcript: str, job_id: Optional[str], chunk_chars: Optional[int] = None) -> str:
         from ws_manager import ws_manager
 
         t_map = time.time()
@@ -1951,11 +1995,16 @@ class MeetingJobManager:
         except Exception as e:      # noqa: BLE001
             print(f"[MeetingMinutes] 正文交辦擷取失敗，長會議待辦表改用各段筆記: {e}")
             body_todos = []
-        chunks = split_with_recap(rest, lim["chunk"]) if rest else []   # 結尾總結自成一段
+        chunk = chunk_chars or lim["chunk"]
+        chunks = split_with_recap(rest, chunk) if rest else []   # 結尾總結自成一段
         total = len(notes) + len(chunks)
         has_recap = bool(chunks) and is_recap_chunk(chunks[-1])
-        limits = summary_limits(summary_limit_chunks(len(transcript), lim["chunk"], total, has_recap))
-        print(f"[MeetingMinutes] 📚 長逐字稿 {len(transcript)} 字 ({lang}) → {total} 段 (每段 <= {lim['chunk']} 字)，逐段整理")
+        limits = summary_limits(summary_limit_chunks(len(transcript), chunk, total, has_recap))
+        if chunk_chars and len(transcript) <= lim["single_max"]:
+            # 短會議切兩半 (_summary_plan)：待辦上限照長會議算是 6 列，5 分會議正文明講的交辦有 7–8 列
+            # (12-05 short_dual_ab 截掉「黃專員週一前回覆客戶」；單次整理時 LLM 寫 8–10 列) → 放寬到正文交辦的列數，最多 10。
+            limits["max_todos"] = max(limits["max_todos"], min(10, len(body_todos)))
+        print(f"[MeetingMinutes] 📚 長逐字稿 {len(transcript)} 字 ({lang}) → {total} 段 (每段 <= {chunk} 字)，逐段整理")
         self.status.metrics["summary_chunks"] = total
         self.status.metrics["summary_premap_used"] = len(notes)
         plan = keep_alive_plan(total, SUMMARY_MAP_SEC_PER_CHUNK, SUMMARY_MAP_KEEP_ALIVE_MAX)
@@ -2169,13 +2218,16 @@ class MeetingJobManager:
         print(f"[MeetingMinutes] 長會議紀要完成：{total} 段，{time.time() - t_map:.1f}s")
         return full_text
 
-    async def _generate_summary_llm(self, transcript: str, job_id: Optional[str] = None) -> str:
-        """Call Ollama LLM to synthesize meeting minutes with real-time SSE token streaming."""
+    async def _generate_summary_llm(self, transcript: str, job_id: Optional[str] = None,
+                                    plan: Optional[Tuple[bool, int]] = None) -> str:
+        """Call Ollama LLM to synthesize meeting minutes with real-time SSE token streaming.
+        plan＝_summary_plan() 的結果 (呼叫端已算過就傳進來，進度條預估與這裡用同一個決定)。"""
         clean_transcript = transcript.strip()
         lang = detect_language(clean_transcript)
         lim = LANG_LIMITS[lang]
-        if len(clean_transcript) > lim["single_max"]:
-            return await self._generate_hierarchical_summary_llm(clean_transcript, job_id=job_id)
+        hierarchical, chunk = plan if plan is not None else await self._summary_plan(clean_transcript)
+        if hierarchical:
+            return await self._generate_hierarchical_summary_llm(clean_transcript, job_id=job_id, chunk_chars=chunk)
 
         from ws_manager import ws_manager
 
