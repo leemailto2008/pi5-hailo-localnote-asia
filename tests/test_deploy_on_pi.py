@@ -254,3 +254,23 @@ def test_warns_when_gpio_driver_differs(env, box, warn):
     r = _deploy(env)
     assert r.returncode == 0 and ("gpio_driver 不會自動部署" in r.stdout) is warn
     assert (gpio / "key_led_driver.py").read_bytes() == box.encode()
+
+
+def test_release_info_installed_or_stale_one_removed(env):
+    """網頁「版本」的說明檔 (12-04)：包裡有就裝；包裡沒有就刪掉盒子上舊的 (免得顯示上一次的說明)。"""
+    _api(env, "/api/status", {"state": "idle"})
+    (env["src"] / "code_dispatcher" / "release_info.json").write_text('{"commit": {"short": "new"}}', encoding="utf-8")
+    assert _deploy(env).returncode == 0
+    assert "new" in (env["dst"] / "release_info.json").read_text(encoding="utf-8")
+    (env["src"] / "code_dispatcher" / "release_info.json").unlink()
+    assert _deploy(env).returncode == 0
+    assert not (env["dst"] / "release_info.json").exists()
+
+
+def test_rollback_restores_release_info(env):
+    _api(env, "/api/status", {"state": "idle"})
+    (env["dst"] / "release_info.json").write_text('{"commit": {"short": "old"}}', encoding="utf-8")
+    (env["src"] / "code_dispatcher" / "release_info.json").write_text('{"commit": {"short": "new"}}', encoding="utf-8")
+    (env["stub"] / "health").write_text("500", encoding="utf-8")
+    r = _deploy(env)
+    assert r.returncode == 1 and "old" in (env["dst"] / "release_info.json").read_text(encoding="utf-8"), r.stdout

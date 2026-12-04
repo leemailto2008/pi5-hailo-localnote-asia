@@ -38,6 +38,7 @@ echo "[deploy] 2/4 備份"
 TS=$(date +%Y%m%d_%H%M%S); BK="$DST/.deploy_backup/$TS"
 mkdir -p "$BK/static" "$BK/hailo_whisper"
 cp -p "$DST"/*.py "$DST"/*.html "$BK/" 2>/dev/null || true
+if [ -f "$DST/release_info.json" ]; then cp -p "$DST/release_info.json" "$BK/"; fi
 cp -rp "$DST"/static/. "$BK/static/" 2>/dev/null || true
 cp -p "$DST"/hailo_whisper/*.py "$BK/hailo_whisper/" 2>/dev/null || true
 
@@ -45,6 +46,8 @@ echo "[deploy] 3/4 安裝"
 cp -f "$SRC"/code_dispatcher/*.py "$SRC"/code_dispatcher/ui.html "$DST"/
 cp -rf "$SRC"/code_dispatcher/static/. "$DST"/static/
 cp -f "$SRC"/hailo_whisper/*.py "$DST"/hailo_whisper/
+# 網頁「🏷️ 版本」的說明 (tools/ci/make_release_info.py 打包時產生，12-04)：這次的包沒有就刪掉舊的，免得顯示上一次的說明
+if [ -f "$SRC/code_dispatcher/release_info.json" ]; then cp -f "$SRC/code_dispatcher/release_info.json" "$DST/"; else rm -f "$DST/release_info.json"; fi
 for f in ui_client.html static/ui_client.html static/index.html; do cp -f "$DST/ui.html" "$DST/$f"; done   # ui.html 為唯一原始檔
 
 echo "[deploy] 4/4 重啟與健康檢查"
@@ -68,6 +71,7 @@ fi
 echo "[deploy] FAILED，回滾到 $BK"
 journalctl -u "$SVC" --since "$T0" --no-pager | tail -20 || true
 cp -f "$BK"/*.py "$BK"/*.html "$DST"/ 2>/dev/null || true
+if [ -f "$BK/release_info.json" ]; then cp -f "$BK/release_info.json" "$DST/"; else rm -f "$DST/release_info.json"; fi
 cp -rf "$BK"/static/. "$DST"/static/ 2>/dev/null || true
 cp -f "$BK"/hailo_whisper/*.py "$DST"/hailo_whisper/ 2>/dev/null || true
 sudo -n systemctl restart "$SVC"

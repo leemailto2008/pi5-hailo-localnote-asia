@@ -1529,6 +1529,14 @@ def _feedback_snapshot() -> Dict[str, Any]:
     from voice_pipeline import load_live_asr_preference, load_mic_preference
     snap: Dict[str, Any] = {"time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "host": socket.gethostname(),
                             "version": build_info.version()}
+    try:   # 版本細節 (12-04)：上一版、部署後在盒子上改過的檔案 (除錯時對 code 用)
+        import release_info
+        vi = release_info.version_info()
+        rel = vi.get("release") or {}
+        snap["release"] = {"prev": (rel.get("changes") or {}).get("prev"), "local_changes": rel.get("local_changes"),
+                           "modified_on_box": vi.get("modified_on_box"), "mismatch": vi.get("mismatch")}
+    except (OSError, ValueError, ImportError) as e:
+        snap["release"] = {"error": str(e)}
     try:
         snap["settings"] = {"asr_language": load_asr_language(), "live_asr": load_live_asr_preference(),
                             "live_translate": load_live_translate_preference(), "mic": load_mic_preference(),
@@ -1585,6 +1593,17 @@ async def post_feedback(req: FeedbackRequest) -> Dict[str, Any]:
     except OSError as e:
         raise HTTPException(status_code=500, detail=f"Issue 回報存檔失敗：{e}")
     return {"id": rid, "folder": os.path.join(issue_feedback.FEEDBACK_DIR, rid)}
+
+
+@app.get("/api/version", tags=["Demo UI"])
+async def api_version() -> Dict[str, Any]:
+    """網頁「🏷️ 版本」(12-04 Andrew)：部署對上的 commit、和上一版之間的改動 (commit 標題)、還沒進 git 的改動
+    (打包時工作目錄的改動、部署後在盒子上改過的檔)。讀 release_info.json (tools/ci/make_release_info.py 打包時產生)。"""
+    import release_info
+    try:
+        return await asyncio.to_thread(release_info.version_info)
+    except (OSError, ValueError) as e:
+        raise HTTPException(status_code=500, detail=f"讀不到版本資訊：{e}")
 
 
 @app.get("/api/feedback", tags=["Demo UI"])

@@ -220,6 +220,7 @@ window.__lnErrors = []; window.__lnToasts = [];
     <span class="pill npu" id="npuPill" style="display:inline-flex;background:linear-gradient(135deg,#0284c7 0%,#0369a1 100%);color:#fff;font-weight:700;box-shadow:0 2px 6px rgba(2,132,199,0.3);border:1px solid #38bdf8;cursor:help" title="AI 加速晶片 (NPU)">⚡ NPU：負載 0% · --°C</span>
     <button class="pill" id="btnToggleNpu" style="cursor:pointer;background:var(--card);border:1px solid var(--line);font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;" title="點擊切換顯示/隱藏 AI 加速晶片 (NPU) 狀態卡片">⚡ NPU 狀態</button>
     <button class="pill" id="btnFeedback" style="cursor:pointer;background:#fff7ed;border:1px solid #fdba74;font-size:12px;color:#9a3412;display:inline-flex;align-items:center;gap:4px;font-weight:700" title="遇到問題按這裡：記下當下狀態、服務 log 和你的描述，事後除錯用">🐞 Issue 回報</button>
+    <button class="pill" id="btnVersion" style="cursor:pointer;background:var(--card);border:1px solid var(--line);font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;font-weight:700" title="這台盒子的程式版本：對上的 commit、和上一版比改了什麼 (更新後請記下 commit)">🏷️ 版本</button>
     <button class="pill" id="btnToggleMetrics" style="cursor:pointer;background:var(--card);border:1px solid var(--line);font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;" title="點擊切換顯示/隱藏核心效能與耗時指標（預設隱藏，Demo 給客戶時不露餡）">📊 效能指標</button>
   </div>
 </header>
@@ -3491,6 +3492,108 @@ function mock(path, body) {
     </details>
   </form>
 </dialog>
+<dialog id="verDialog" style="max-width:640px;width:calc(100% - 32px);border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--card);color:var(--ink)">
+  <div style="display:flex;flex-direction:column;gap:10px">
+    <div class="row" style="justify-content:space-between;align-items:center">
+      <b style="font-size:16px">🏷️ 版本</b>
+      <span>
+        <button type="button" class="btn" id="verCopy" title="複製版本、上一版與改動清單 (純文字)，貼到更新紀錄">📋 複製版本紀錄</button>
+        <button type="button" class="btn" id="verClose">關閉</button>
+      </span>
+    </div>
+    <div id="verBody" style="font-size:13.5px;max-height:70vh;overflow-y:auto">讀取中…</div>
+  </div>
+</dialog>
+<script>
+/* ---------- 版本 (2026-12-04 Andrew)：部署對上的 commit、還沒進 git 的改動、和上一版的改動說明 ---------- */
+(function () {
+  const dlg = document.getElementById('verDialog');
+  const btn = document.getElementById('btnVersion');
+  if (!dlg || !btn) return;
+  const body = document.getElementById('verBody');
+  const esc3 = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const ORDER = ['新功能', '修正', '效能', '文件', '測試', '其他'];
+  let plain = '';
+  function render(v) {
+    const rel = v.release || {};
+    const c = rel.commit || {};
+    const ch = rel.changes || {};
+    const lines = [], txt = [];
+    const sha = v.commit || c.short || 'dev';
+    lines.push(`<div style="font-size:15px"><b>版本 <code style="font-size:15px">${esc3(sha)}</code></b>
+      <span style="color:var(--muted)">${esc3(v.commit_date || c.date || '')}</span></div>`);
+    if (c.subject) lines.push(`<div style="color:var(--muted);margin-top:2px">${esc3(c.subject)}</div>`);
+    txt.push(`版本 ${sha} (${v.commit_date || c.date || ''})`);
+    if (c.subject) txt.push(`  ${c.subject}`);
+    const warn = (title, items) => `<div style="margin-top:10px;padding:8px;border:1px solid #fdba74;background:#fff7ed;border-radius:8px;color:#9a3412">
+      <b>${title}</b><ul style="margin:4px 0 0 18px;padding:0">${items.join('')}</ul></div>`;
+    if (v.mismatch) {
+      lines.push(warn('⚠️ 版本說明和程式對不上', [`<li>${esc3(v.mismatch)}</li>`]));
+      txt.push(`⚠️ ${v.mismatch}`);
+    }
+    const local = rel.local_changes || [];
+    if (local.length) {
+      lines.push(warn(`⚠️ 打包時還沒進 git 的改動 (${local.length} 檔)：版本 = ${esc3(sha)} ＋ 這些改動`,
+        local.map(x => `<li><code>${esc3(x.path)}</code> ${esc3(x.diffstat || x.status)}</li>`)));
+      txt.push(`還沒進 git 的改動：${local.map(x => x.path).join('、')}`);
+    }
+    const mod = v.modified_on_box || [];
+    if (mod.length) {
+      lines.push(warn(`⚠️ 部署後在盒子上被改過的檔案 (${mod.length})`,
+        mod.map(x => `<li><code>${esc3(x.path)}</code> ${x.state === 'missing' ? '不見了' : (x.state === 'modified' ? '內容不同' : esc3(x.state))}</li>`)));
+      txt.push(`部署後在盒子上被改過：${mod.map(x => x.path).join('、')}`);
+    }
+    if (!v.release) {
+      lines.push(`<div style="margin-top:10px;color:var(--muted)">${esc3(v.note || '沒有版本說明')}</div>`);
+    } else {
+      const prev = ch.prev_info || {};
+      if (ch.prev) {
+        lines.push(`<div style="margin-top:12px"><b>和上一版 <code>${esc3(prev.short || ch.prev)}</code></b>
+          <span style="color:var(--muted)">${esc3(prev.date || '')}</span> 比：${ch.count != null ? `${ch.count} 個更新` : ''}
+          ${Object.entries(ch.counts || {}).map(([k, n]) => `<span class="pill" style="font-size:11px;margin-left:4px">${esc3(k)} ${n}</span>`).join('')}</div>`);
+        txt.push(`上一版 ${prev.short || ch.prev}${prev.date ? ` (${prev.date})` : ''}，${ch.count || 0} 個更新：`);
+      }
+      if (ch.note) lines.push(`<div style="margin-top:6px;color:var(--muted)">${esc3(ch.note)}</div>`);
+      const groups = {};
+      (ch.commits || []).forEach(x => { (groups[x.category] = groups[x.category] || []).push(x); });
+      ORDER.filter(k => groups[k]).forEach(k => {
+        lines.push(`<div style="margin-top:8px"><b>${esc3(k)}</b><ul style="margin:4px 0 0 18px;padding:0">` +
+          groups[k].map(x => `<li style="margin:2px 0"><code>${esc3(x.short)}</code> ${esc3(x.subject)}</li>`).join('') + '</ul></div>');
+        txt.push(`[${k}]`);
+        groups[k].forEach(x => txt.push(`  ${x.short} ${x.subject}`));
+      });
+      if (rel.generated_at) lines.push(`<div style="margin-top:10px;font-size:12px;color:var(--muted)">版本說明產生於 ${esc3(rel.generated_at)}（${esc3(rel.generated_on || '')}）</div>`);
+    }
+    body.innerHTML = lines.join('');
+    plain = txt.join('\n');
+  }
+  async function load() {
+    body.textContent = '讀取中…';
+    try {
+      const r = await fetch('/api/version');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      render(await r.json());
+    } catch (e) {
+      body.textContent = '讀不到版本資訊：' + e.message;
+      plain = '';
+    }
+  }
+  btn.addEventListener('click', () => { dlg.showModal(); load(); });
+  document.getElementById('verClose').addEventListener('click', () => dlg.close());
+  document.getElementById('verCopy').addEventListener('click', async () => {
+    if (!plain) return;
+    try {
+      await navigator.clipboard.writeText(plain);
+      toast('已複製版本紀錄', 2000);
+    } catch (e) {   // 不是 https／localhost 時瀏覽器不給寫剪貼簿：改用選取文字讓使用者自己複製
+      const ta = document.createElement('textarea');
+      ta.value = plain; ta.style.cssText = 'width:100%;height:160px;margin-top:8px;font-size:12px';
+      body.appendChild(ta); ta.select();
+      toast('瀏覽器不允許自動複製，已選取文字，請按 Ctrl+C／長按複製', 4000);
+    }
+  });
+})();
+</script>
 <script>
 /* ---------- Issue 回報 (2026-11-20) ---------- */
 (function () {
