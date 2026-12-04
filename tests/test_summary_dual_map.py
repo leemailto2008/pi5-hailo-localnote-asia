@@ -58,6 +58,8 @@ def _setup(monkeypatch, dual=True, recording=lambda: False, cpu_stop_after=None,
 
     monkeypatch.setattr(mm, "stream_map_notes", fake_hailo)
     monkeypatch.setattr(mm, "stream_map_notes_cpu", fake_cpu)
+    # 不必先載入 LLM (共用模式／常駐)：不然單獨跑這個檔時 llm_backend 沒用過 → 當成輪流模式要載入 (第一段多帶 on_first_token)
+    monkeypatch.setattr(mm, "_llm_must_load_now", lambda metrics: False)
     monkeypatch.setattr(mm, "_recording_active", recording)
     monkeypatch.setattr(mm, "_dual_map_available", lambda: True)
     monkeypatch.setattr(mm, "SUMMARY_DUAL_MAP", dual)
