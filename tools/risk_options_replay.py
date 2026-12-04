@@ -11,10 +11,11 @@
   R4  PI5_SUMMARY_EN_NEAR_DUP_CORE=1         長會議英文摘要：核心名詞不同不算重複
 
 輸入 (可混用，資料夾會遞迴找)：
-  *.live_asr.json／*.live_whisper.json   slices[].wraw (Whisper 原始輸出) → R1，同 tools/e2e/stage_cer.py 的
-                                          postprocess_transcript(wraw) (不帶語系)
+  *.json／*.jsonl (R1，P79 起同 PC 的 r1_ab.py)  任何深度、key 是 raws／raw_text／wraw／raw 底下的字串 (或字串 list)，
+                                          去前後空白後去重 → postprocess_transcript(s) 不帶語系。涵蓋 *.live_asr.json／
+                                          *.live_whisper.json 的 slices[].wraw、切片重放結果的 raws、FLEURS 評估 jsonl 的 raw
   e2e_*.json (tools/e2e/e2e.py 的報告)    summary／summary_raw → R3、R4；summary_raw 是 list (長會議逐段重點) → R4
-  *.json／*.jsonl                         物件帶 raw／wraw／raw_text (＋lang) → R1；帶 summary_raw／minutes／markdown → R3；
+  *.json／*.jsonl                         帶 summary_raw／minutes／markdown → R3；
                                           帶 chunk_notes (list) → R4 (assemble_long_minutes)
   *.md／*.txt                             紀要 markdown：每個「- 」條目 → R3；整份的條目兩兩 → R4
   *.wav (16-bit PCM)                      每 8 s 一片量 R2 的增益 (VAD 用 engine.speech_seconds；沒有 Silero 時照引擎 None＝不放大)
@@ -78,21 +79,49 @@ def norm(p):
 
 
 # ---------- 讀資料 ----------
+# STT 原始輸出的掃法 (P79)：同 PC 的 r1_ab.py／.cc_scratch/hailo550/postproc_diff.py 的 strings()：
+# 遞迴走訪整個 JSON，只收 key 是這幾個底下的字串 (值可以是字串或字串 list，任何深度)；去前後空白後去重。
+# 12-04 PC 實錄：R1a 誤傷的片不在 *.live_whisper.json 的 wraw，而在切片重放結果的 raws、FLEURS 評估 jsonl 的 raw
+STT_KEYS = ("raws", "raw_text", "wraw", "raw")
+
+
+def stt_strings(obj):
+    """obj 底下所有 STT_KEYS 欄位的字串 → [(key, 字串)] (未去重)。"""
+    out = []
+    def walk(o, key=None):
+        if isinstance(o, dict):      # dict 裡看自己的 key (外層的 raws 不往 dict 裡延伸：「raw: {meta: …}」的 meta 不收)
+            for k, v in o.items():
+                walk(v, k if k in STT_KEYS else None)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v, key)
+        elif isinstance(o, str) and key in STT_KEYS and o.strip():
+            out.append((key, o.strip()))
+    walk(obj)
+    return out
+
+
 class Data:
     def __init__(self):
-        self.raws = []        # (來源, raw, lang)
+        self.raws = []        # (來源, raw, lang)：STT 原始輸出，去重後
+        self._raw_seen = set()
+        self.raw_by_key = {}  # 每種欄位掃到幾片 (去重後第一次出現的那個欄位)
+        self.raw_dups = 0     # 重複出現 (同一片在不同檔或同檔多處) 略過的次數
         self.lines = []       # (來源, 紀要條目)
         self.notes = []       # (來源, [chunk_notes])
         self.bullets = []     # (來源, [條目])：整份兩兩比 R4
         self.audio = []       # (來源, float32 ndarray 8 s 一片)
 
     def add_json_obj(self, o, src):
+        for key, t in stt_strings(o):     # P79：任何深度的 raws／raw_text／wraw／raw (同 r1_ab.py)
+            if t in self._raw_seen:
+                self.raw_dups += 1
+                continue
+            self._raw_seen.add(t)
+            self.raw_by_key[key] = self.raw_by_key.get(key, 0) + 1
+            self.raws.append((f"{src}:{key}", t, None))   # 同 r1_ab.py／stage_cer：postprocess_transcript 不帶語系
         if not isinstance(o, dict):
             return
-        for k in ("wraw", "raw", "raw_text"):
-            if isinstance(o.get(k), str) and o[k].strip():
-                self.raws.append((src, o[k], o.get("lang") or o.get("language")))
-                break
         # tools/e2e/e2e.py 的 e2e_*.json (replay_diff 用的紀要)：summary＝後處理後的紀要；summary_raw＝LLM 原文，
         # 長會議走分段路徑時是逐段重點 (list → assemble_long_minutes 重組，R4)
         for k in ("summary", "summary_raw", "minutes", "markdown"):
@@ -102,12 +131,18 @@ class Data:
             self.notes.append((f"{src}:summary_raw", [str(x) for x in o["summary_raw"]]))
         if isinstance(o.get("chunk_notes"), list):
             self.notes.append((src, [str(x) for x in o["chunk_notes"]]))
-        if isinstance(o.get("slices"), list):
-            lang = o.get("language")
-            for i, s in enumerate(o["slices"]):
-                if isinstance(s, dict) and isinstance(s.get("wraw"), str) and s["wraw"].strip():
-                    # 同 tools/e2e/stage_cer.py：postprocess_transcript(wraw) 不帶語系
-                    self.raws.append((f"{src}#{i}", s["wraw"], None))
+
+    def add_raw(self, src, text, key="raw"):
+        """直接加一片 STT 原始輸出 (dry-run 用)；同樣去重、計數。"""
+        t = (text or "").strip()
+        if not t:
+            return
+        if t in self._raw_seen:
+            self.raw_dups += 1
+            return
+        self._raw_seen.add(t)
+        self.raw_by_key[key] = self.raw_by_key.get(key, 0) + 1
+        self.raws.append((src, t, None))
 
     def add_markdown(self, md, src):
         items = [l.strip() for l in md.splitlines() if l.strip().startswith(("-", "*", "•"))]
@@ -158,7 +193,7 @@ class Data:
                         self.add_markdown(fh.read(), src)
                 elif low.endswith(".wav"):
                     self.add_wav(f, src)
-            except (OSError, ValueError, wave.Error) as e:
+            except (OSError, ValueError, UnicodeDecodeError, wave.Error) as e:   # 同 r1_ab.py：壞檔整個跳過
                 print(f"跳過 {src}：{type(e).__name__}: {e}")
         return self
 
@@ -235,8 +270,8 @@ RUNNERS = {"R1": run_r1, "R2": run_r2, "R3": run_r3, "R4": run_r4}
 
 def report(data, show):
     res = {}
-    print(f"資料：Whisper 原始輸出 {len(data.raws)} 片、紀要條目 {len(data.lines)} 行、長會議重點 {len(data.notes)} 場、"
-          f"整份條目 {len(data.bullets)} 份、音訊 {len(data.audio)} 片 (8 s)")
+    print(f"資料：Whisper 原始輸出 {len(data.raws)} 片 (不重複；各欄位 {data.raw_by_key}、重複略過 {data.raw_dups})、"
+          f"紀要條目 {len(data.lines)} 行、長會議重點 {len(data.notes)} 場、整份條目 {len(data.bullets)} 份、音訊 {len(data.audio)} 片 (8 s)")
     for key, (desc, env) in OPTIONS.items():
         diffs, total = RUNNERS[key[:2]](data, env)
         res[key] = {"desc": desc, "env": env, "units": total, "changed": len(diffs), "examples": diffs}
@@ -263,14 +298,15 @@ def dry_run_data():
         cjk = bool(re.search(r"[一-鿿぀-ヿ]", "".join(lines)))
         for w in (1, 2, 3):
             for i in range(len(lines) - w + 1):
-                d.raws.append((f"{name}:{i}+{w}", ("" if cjk else " ").join(lines[i:i + w]), None))
+                d.add_raw(f"{name}:{i}+{w}", ("" if cjk else " ").join(lines[i:i + w]), "fixture")
         if not cjk:
             d.add_markdown("\n".join("- " + l for l in lines), name)
             d.notes.append((name, ["\n".join("- " + l for l in lines[i:i + 3]) for i in range(0, len(lines), 3)]))
-    d.raws += [("反例:重複", "We need the report by the end of the month. Please send it by the end of the month.", "en"),
-               ("反例:確認", "John will reply to the customer by Wednesday. Yes, John will reply to the customer by Wednesday.", "en"),
-               ("真實:1acc0a2", "which is 14 days late. Tom will confirm with the supplier and report back on Friday. "
-                               "The next day, the supplier will be able to confirm with the supplier and report back", "en")]
+    for src, t in (("反例:重複", "We need the report by the end of the month. Please send it by the end of the month."),
+                   ("反例:確認", "John will reply to the customer by Wednesday. Yes, John will reply to the customer by Wednesday."),
+                   ("真實:1acc0a2", "which is 14 days late. Tom will confirm with the supplier and report back on Friday. "
+                                   "The next day, the supplier will be able to confirm with the supplier and report back")):
+        d.add_raw(src, t, "反例")
     d.add_markdown("- Clement will send the report by Friday\n- Ness will book the room by Monday\n"
                    "- Payment will be made by Friday\n- Kevin runs regression tests on 100 units before March 15\n"
                    "- Kevin runs performance tests on 100 units before March 15", "反例:紀要")
