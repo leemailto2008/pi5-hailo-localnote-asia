@@ -64,7 +64,7 @@ def fix_meeting_terms(text: str) -> str:
 from summary_utils import (assemble_long_minutes, clean_summary_markdown, compact_notes, ensure_sections, fill_decisions_from_transcript,
                            cut_glued_topic_numbers, detect_language, drop_listed_todos_from_summary, drop_meeting_meta_bullets, drop_placeholder_items, drop_recap_echo_bullets,
                            drop_duplicate_bullets,
-                           drop_unspoken_years, expand_en_month_abbr, fill_missing_topics, fix_summary_weekdays,
+                           drop_unspoken_dates, drop_unspoken_years, expand_en_month_abbr, fill_missing_topics, fix_summary_weekdays,
                            strip_unspoken_example_labels,
                            ground_todo_table, is_recap_chunk, keep_alive_plan, localize_minutes,
                            merge_body_todos, merge_recap_into_minutes, recap_notes, to_internal_sections, transcript_todo_rows,
@@ -1678,6 +1678,7 @@ class MeetingJobManager:
             raw_markdown = _safe_post(ground_todo_table, raw_markdown, transcript)   # 待辦的負責人／時間必須出自逐字稿
             raw_markdown = _safe_post(fix_summary_weekdays, raw_markdown, transcript)   # 條目的星期照待辦表更正 (P72，預設開；PI5_SUMMARY_FIX_BULLET_WEEKDAY=0 關)
             raw_markdown = _safe_post(drop_unspoken_years, raw_markdown, transcript)  # 模型自己補的年份 (逐字稿沒說) 拿掉
+            raw_markdown = _safe_post(drop_unspoken_dates, raw_markdown, transcript)  # 逐字稿沒講過的日期片語 (P92，預設開；PI5_SUMMARY_DROP_UNSPOKEN_DATES=0 關)
             raw_markdown = _safe_post(strip_unspoken_example_labels, raw_markdown, transcript, MAP_EXAMPLE_LABELS)   # 照抄提示詞範例的標籤
             raw_markdown = _safe_post(fill_decisions_from_transcript, raw_markdown, transcript)   # 決議段空白但逐字稿有明講
             raw_markdown = _safe_post(drop_listed_todos_from_summary, raw_markdown)   # 摘要裡已列在待辦表的「待辦事項是…」半句拿掉
@@ -1779,6 +1780,7 @@ class MeetingJobManager:
                 raw_markdown = _safe_post(ground_todo_table, raw_markdown, transcript)
                 raw_markdown = _safe_post(fix_summary_weekdays, raw_markdown, transcript)
                 raw_markdown = _safe_post(drop_unspoken_years, raw_markdown, transcript)
+                raw_markdown = _safe_post(drop_unspoken_dates, raw_markdown, transcript)
                 raw_markdown = _safe_post(strip_unspoken_example_labels, raw_markdown, transcript, MAP_EXAMPLE_LABELS)
                 raw_markdown = _safe_post(fill_decisions_from_transcript, raw_markdown, transcript)
                 raw_markdown = _safe_post(drop_listed_todos_from_summary, raw_markdown)

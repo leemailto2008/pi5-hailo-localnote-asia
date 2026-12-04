@@ -1105,6 +1105,235 @@ _EN_WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _EN_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _EN_DUE_DAY_RE = re.compile(r"\b(mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)[a-z]*\b", re.I)
 _EN_DUE_DATE_RE = re.compile(r"\b(?:(\d{1,2})\s+([a-z]{3})[a-z]*\.?|([a-z]{3})[a-z]*\.?\s+(\d{1,2}))\b", re.I)
+# ---------- P92：摘要／決議條目裡逐字稿沒講過的數字日期 (原型，預設關) ----------
+# ar_short 中文紀要寫了「31/02/2023」「04/02/2023」，逐字稿只講過 2 سبتمبر、15 أغسطس、15 مارس、28 فبراير。
+# 只拿掉日期片語 (含前面的「於／在／on／by…」、後面的「前」、括號、只剩標籤的「日期：」)，不刪整條；年份交給 drop_unspoken_years。
+_DATE_ENV = "PI5_SUMMARY_DROP_UNSPOKEN_DATES"
+_EN_MONTH_FULL = "january february march april may june july august september october november december"
+_DATE_MONTH_EXTRA = {   # 逐字稿那邊多認的月份名 (只用來「認得講過」，認多不會刪錯)
+    "ar_levant": "كانون الثاني|شباط|آذار|نيسان|أيار|حزيران|تموز|آب|أيلول|تشرين الأول|تشرين الثاني|كانون الأول",
+    "nl": "januari februari maart april mei juni juli augustus september oktober november december",
+    "tr": "ocak şubat mart nisan mayıs haziran temmuz ağustos eylül ekim kasım aralık",
+    "pl": "stycznia lutego marca kwietnia maja czerwca lipca sierpnia września października listopada grudnia",
+    "sv": "januari februari mars april maj juni juli augusti september oktober november december",
+}
+
+
+def _month_name_table(transcript_side: bool) -> List[Tuple[str, int]]:
+    pairs = [(w, i) for i, w in enumerate(_EN_MONTH_FULL.split())]
+    pairs += [(a, i) for i, a in enumerate(_EN_MONTHS) if a != "may"] + [("sept", 8)]
+    for v in _MONTH_I18N.values():
+        pairs += [(w, i) for i, w in enumerate(v.split())]
+    if transcript_side:
+        for k, v in _DATE_MONTH_EXTRA.items():
+            pairs += [(w, i) for i, w in enumerate(v.split("|") if "|" in v else v.split())]
+    return sorted(set(pairs), key=lambda p: -len(p[0]))
+
+
+def _month_alt(transcript_side: bool) -> str:
+    return "|".join(re.escape(w) for w, _ in _month_name_table(transcript_side))
+
+
+_MONTH_INDEX = {w: i for w, i in _month_name_table(True)}
+_MD_MONTH = _month_alt(False)
+_TR_MONTH_NAME_RE = re.compile(rf"(?<![^\W\d_])(?:[وبلف])?({_month_alt(True)})(?![^\W\d_])", re.I)   # 逐字稿：阿拉伯文前面可黏 و／ب／ل／ف
+_ORD = r"(?:st|nd|rd|th)?"
+# 紀要裡的日期：(種類, regex)。名字邊界用「前後不是字母」，阿拉伯文前面可黏 و／ب／ل／ف。
+_DATE_CAND_RES = [
+    ("ymd", re.compile(r"(?<![A-Za-z0-9/.:#-])(\d{4})([/.-])(\d{1,2})\2(\d{1,2})(?![A-Za-z0-9/:-]|\.\d)")),
+    ("dmy", re.compile(r"(?<![A-Za-z0-9/.:#-])(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})(?![A-Za-z0-9/:-]|\.\d)")),
+    ("dmy", re.compile(r"(?<![A-Za-z0-9/.:#-])(\d{1,2})([.-])(\d{1,2})\2(\d{4})(?![A-Za-z0-9/:-]|\.\d)")),
+    # 月、日各自全是數字或全是國字；前面緊接數字／國字數字時不算 (「百分之九十1月13日」「九十九月二日」：月份會吞掉前面的數)
+    ("cjk", re.compile(r"(?<![\d一二三四五六七八九十百千萬万兩两〇零.])(?:(\d{4})\s*年\s*)?(\d{1,2}|十[一二]?|[一二三四五六七八九])\s*月\s*"
+                       r"(\d{1,2}|[一二三]?十[一二三四五六七八九]?|[一二三四五六七八九])\s*[日號号]")),
+    ("name", re.compile(rf"(?<![A-Za-z0-9.,/:])(\d{{1,2}}){_ORD}\s+(?:de\s+|of\s+)?({_MD_MONTH})\.?(?:,?\s+(?:de\s+)?(\d{{4}}))?(?![A-Za-z\u00c0-\u024f])", re.I)),
+    ("name_md", re.compile(rf"(?<![A-Za-z\u00c0-\u024f])({_MD_MONTH})\.?\s+(\d{{1,2}}){_ORD}(?![\d:/.]\d|[A-Za-z\u00c0-\u024f]|\d)(?:,?\s+(\d{{4}}))?", re.I)),
+    ("md", re.compile(r"(?<![A-Za-z0-9/.:#,-])(\d{1,2})/(\d{1,2})(?![A-Za-z0-9/:%-]|\.\d|\s*(?:of\b|的|以上|左右|%))")),
+]
+# 兩段的 m/d (3/4) 和分數長一樣：只有前後是日期語境才算日期
+_MD_CONTEXT_BEFORE_RE = re.compile(r"(?:\b(?:on|before|until|till|due|dated|since)|於|在|訂於|定於|預計於?|截止|截至)\s*$", re.I)
+_MD_CONTEXT_AFTER_RE = re.compile(r"^\s*(?:前|之前|以前|截止|當天|上線|出貨|交貨|到期)")
+_DATE_VERSION_BEFORE_RE = re.compile(r"(?:\b(?:version|ver\.?|v|rev\.?|build|release|firmware|fw|no\.?)|版本|版號|編號|型號|#)\s*$", re.I)
+_DATE_RANGE_AFTER_RE = re.compile(r"^\s*(?:[-–—~～至到]|to\b|through\b|thru\b)", re.I)
+_DATE_RANGE_BEFORE_RE = re.compile(r"(?:[-–—~～至到]|\bto|\bthrough|\bthru)\s*$", re.I)
+_DATE_PREP_BEFORE_RE = re.compile(r"(?:(?:預計|將|訂|定)?(?<![現存實正所])[於在]|截止日?期?(?:為|是)?|截至|日期(?:為|是)?|\b(?:scheduled\s+)?(?:on|by|before|until|till|from|dated|since|as\s+of|effective|for)(?:\s+the)?)\s*$", re.I)
+_DATE_PREP_AFTER_RE = re.compile(r"^\s*(?:之前|以前|前|當天|当天|起)")
+_DATE_LABEL_BEFORE_RE = re.compile(r"(?:^|(?<=[，,；;。]))\s*[^\s，,。；;：:]{1,12}\s*[：:]\s*$")
+
+
+def _date_on() -> bool:
+    # 12-04 PC 實錄 (.228 1,408 份：拿掉的全是逐字稿沒講過的錯日期，10月1日／10月11日、31/02/2023…，誤刪 0) 後改預設開；
+    # 關閉寫法同 P80 (0／false／off／no)
+    return not _env_off(_DATE_ENV)
+
+
+def _date_norm_digits(text: str) -> str:
+    return (text or "").translate(str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹０１２３４５６７８９", "0123456789" * 3))
+
+
+def _date_known_scripts(text: str) -> bool:
+    """逐字稿只用拉丁、中日韓、阿拉伯文字 (月份名認得的文字)；泰文、俄文…對照不了。"""
+    for ch in text:
+        if ch.isalpha():
+            o = ord(ch)
+            if not (o < 0x250 or 0x1E00 <= o <= 0x1EFF or 0x0600 <= o <= 0x06FF or 0x0750 <= o <= 0x077F
+                    or 0xFB50 <= o <= 0xFEFF or 0x3040 <= o <= 0x30FF or 0x3400 <= o <= 0x9FFF
+                    or 0xAC00 <= o <= 0xD7AF or 0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F or 0xFF00 <= o <= 0xFFEF):
+                return False
+    return True
+
+
+def _valid_md(m: int, d: int) -> bool:
+    return 1 <= m <= 12 and 1 <= d <= (29 if m == 2 else 30 if m in (4, 6, 9, 11) else 31)
+
+
+def _spoken_dates(transcript: str):
+    """逐字稿講過的日期：(月, 日) 集合、講了月份但日子對不出來的月份、只講了日子的日子。認多不認少 (認多只會少刪)。"""
+    import transcript_translate as tt     # 延後載入：transcript_translate 也會載入本模組
+    t = tt.cn_numerals_to_digits(_date_norm_digits(transcript)).lower()
+    pairs, month_only, day_only = set(), set(), set()
+    mask = list(t)
+    for m in _TR_MONTH_NAME_RE.finditer(t):
+        mi = _MONTH_INDEX[m.group(1).lower()] + 1
+        before = re.search(r"(\d{1,2})(?:st|nd|rd|th|er|e|º|°|ª)?\.?\s*(?:de\s+|of\s+(?:the\s+)?|du\s+)?$", t[max(0, m.start() - 16):m.start()])
+        after = re.match(r"\.?\s*(?:the\s+)?(\d{1,2})(?!\d)", t[m.end():])
+        days = [int(x.group(1)) for x in (before, after) if x]
+        for d in days:
+            pairs.add((mi, d))
+        if not days:
+            month_only.add(mi)
+        lo = m.start() - (len(before.group(0)) if before else 0)
+        hi = m.end() + (len(after.group(0)) if after else 0)
+        mask[lo:hi] = " " * (hi - lo)
+    for m in re.finditer(r"(\d{1,2})\s*月\s*(\d{1,2})\s*[日號号]|(\d{1,2})\s*월\s*(\d{1,2})\s*일|ngày\s*(\d{1,2})\s*tháng\s*(\d{1,2})", t):
+        g = [int(x) for x in m.groups() if x]
+        pairs.add((g[1], g[0]) if m.group(5) else (g[0], g[1]))
+        mask[m.start():m.end()] = " " * (m.end() - m.start())
+    for m in re.finditer(r"(?<![\d.])(\d{1,2})\s*(?:月|월)(?!\s*\d)|tháng\s*(\d{1,2})(?!\d)", t):
+        month_only.add(int(m.group(1) or m.group(2)))
+    for m in re.finditer(r"(?<![\d.])(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?!\d)", t):
+        pairs.add((int(m.group(2)), int(m.group(3))))
+        mask[m.start():m.end()] = " " * (m.end() - m.start())
+    for m in re.finditer(r"(?<![\d.])(\d{1,2})[/.-](\d{1,2})(?:[/.-]\d{2,4})?(?!\d)", t):
+        a, b = int(m.group(1)), int(m.group(2))
+        pairs.update({(a, b), (b, a)})
+    rest = "".join(mask)
+    for m in re.finditer(r"(?<![\d.月월])(\d{1,2})\s*[日號号일](?!本|間|间|内|以)|\bthe\s+(\d{1,2})(?:st|nd|rd|th)\b|\b(?:le|el|am|il|on the)\s+(\d{1,2})(?:er|e|\.)?(?![\d%.,]\d|\d|\s*(?:%|por|pour|per))|يوم\s+(\d{1,2})(?!\d)", rest):
+        day_only.add(int(next(x for x in m.groups() if x)))
+    return pairs, month_only, day_only
+
+
+def _date_candidates(text: str):
+    """條目裡的日期：[(start, end, {(月, 日)…})]。日期語境、版本號、範圍的判斷都在這裡。"""
+    import transcript_translate as tt
+    out, taken = [], []
+    for kind, rx in _DATE_CAND_RES:
+        for m in rx.finditer(text):
+            s, e = m.span()
+            if any(s < te and ts < e for ts, te in taken):
+                continue
+            before, after = text[max(0, s - 16):s], text[e:e + 12]
+            if _DATE_VERSION_BEFORE_RE.search(before) or _DATE_RANGE_AFTER_RE.match(after) or _DATE_RANGE_BEFORE_RE.search(before):
+                continue
+            g = m.groups()
+            if kind == "ymd":
+                interp = {(int(g[2]), int(g[3]))}
+            elif kind == "dmy":
+                a, b = (int(g[0]), int(g[1])) if len(g) == 3 else (int(g[0]), int(g[2]))
+                interp = {(b, a), (a, b)}
+            elif kind == "md":
+                if not (_MD_CONTEXT_BEFORE_RE.search(before) or _MD_CONTEXT_AFTER_RE.match(after)):
+                    continue
+                a, b = int(g[0]), int(g[1])
+                interp = {(a, b), (b, a)}
+                if (a, b) == (24, 7) or not any(1 <= x <= 12 and 1 <= y <= 31 for x, y in interp):
+                    continue          # 「24/7」「50/50」不是日期 (「30/2」看起來是日期、只是不存在：照樣對照)
+            elif kind == "cjk":
+                md_ = re.search(r"(\d+)\s*月\s*(\d+)", tt.cn_numerals_to_digits(m.group(0)))
+                interp = {(int(md_.group(1)), int(md_.group(2)))} if md_ else {(0, 0)}
+            elif kind == "name":
+                interp = {(_MONTH_INDEX[g[1].lower()] + 1, int(g[0]))}
+            else:
+                interp = {(_MONTH_INDEX[g[0].lower()] + 1, int(g[1]))}
+            taken.append((s, e))
+            out.append((s, e, interp))
+    return sorted(out)
+
+
+def _date_said(interp, pairs, month_only, day_only) -> bool:
+    for mo, d in interp:
+        if not _valid_md(mo, d):
+            continue
+        if (mo, d) in pairs or mo in month_only or d in day_only:
+            return True
+    return False
+
+
+def _cut_date_phrase(body: str, s: int, e: int) -> str:
+    """拿掉 body[s:e] 的日期，連同前面的介系詞／「於」、後面的「前」、包住它的括號；後面緊接標點或結尾時，前面只剩「X日期：」的標籤也拿掉。
+    只整理接縫處 (不動條目其他地方的標點)。"""
+    left, right = body[:s], body[e:]
+    if left.rstrip().endswith(("(", "（")) and right.lstrip().startswith((")", "）")):
+        left, right = left.rstrip()[:-1], right.lstrip()[1:]
+    mp = _DATE_PREP_BEFORE_RE.search(left)
+    if re.match(r"^\s*的", right) and mp and re.search(r"[於在]\s*$", left):
+        right, mp = right.lstrip()[1:], None          # 「在 7月19日的週會上」→「在週會上」
+    elif re.match(r"^\s*(?:晚上|上午|下午|早上|中午|凌晨|傍晚)", right):
+        mp = None                                      # 「訂在 9月4日晚上」→「訂在晚上」
+    if mp:
+        left = left[:mp.start()]
+    ma = _DATE_PREP_AFTER_RE.match(right)
+    if ma:
+        right = right[ma.end():]
+    if re.match(r"^\s*(?:[，,；;。.]|$)", right):
+        ml = _DATE_LABEL_BEFORE_RE.search(left)
+        if ml:
+            left = left[:ml.start()]
+    left, right = left.rstrip(), right.lstrip()
+    if left.endswith(",") and right.startswith(","):      # 英文插入語「Mary, by Feb 30, sends」：兩個逗號一起拿掉
+        left, right = left[:-1].rstrip(), right[1:].lstrip()
+    if not left:
+        right = right.lstrip("，,；;：: ")
+    elif left[-1] in "，,；;：:、" and (not right or right[0] in "。.，,；;)）"):
+        left = left[:-1].rstrip()
+    sep = " " if left and right and re.match(r"[^\W_]", left[-1]) and re.match(r"[^\W_]", right[0]) \
+        and not (_CJK_RE.match(left[-1]) or _CJK_RE.match(right[0])) else ""
+    return left + sep + right
+
+
+def drop_unspoken_dates(md: str, transcript: str) -> str:
+    """P92 (12-04 起預設開；PI5_SUMMARY_DROP_UNSPOKEN_DATES=0 關，關＝原樣回傳)：摘要／決議條目裡的數字日期
+    (d/m/y、y-m-d、m/d (要有日期語境)、月日、英文和各語言月份名加日) 拿去對照逐字稿 (任何語言的寫法：月份名、月日、數字、
+    阿拉伯－印度數字、國字)；講過 (任一種讀法對得上)、只講了月份或只講了日子 (判斷不了) 都不動，沒講過的只拿掉日期片語。
+    不動：待辦表 (ground_todo_table 管)、年份 (drop_unspoken_years 管)、版本號、範圍、時間、比例、沒有日期語境的分數。
+    逐字稿有認不得月份名的文字 (泰文、俄文…) 整份不動。條目只剩標籤時 (「會議日期：31/02/2023」) 整條拿掉。"""
+    if not _date_on() or not md or not transcript or not _date_known_scripts(transcript):
+        return md
+    pairs, month_only, day_only = _spoken_dates(transcript)
+    out, section = [], None
+    for line in md.splitlines():
+        s = line.strip()
+        if s.startswith("## "):
+            section = s[3:].strip()
+        mk = re.match(r"^\s*(?:[-*•]|\d+[.)、])\s+", line)
+        if section not in ("摘要", "決議") or not mk:
+            out.append(line)
+            continue
+        head, body = line[:mk.end()], line[mk.end():]
+        new = body
+        for st, en, interp in reversed(_date_candidates(body)):
+            if not _date_said(interp, pairs, month_only, day_only):
+                new = _cut_date_phrase(new, st, en)
+        if new != body:
+            if len(re.sub(r"[\W_]", "", new)) < 2:
+                continue                      # 只剩標籤：整條沒有內容
+            if body[:1].isupper() and new[:1].islower():
+                new = new[0].upper() + new[1:]
+        out.append(head + new)
+    res = "\n".join(out)
+    # 沒拿掉任何日期就原樣回傳 (PC 12-04：「# 會議紀要」後面的空行這種空紀要，原本被吃掉結尾換行)
+    return md if res == "\n".join(md.splitlines()) else res
+
 
 
 def _due_said_in_other_language(cell: str, transcript: str) -> bool:
