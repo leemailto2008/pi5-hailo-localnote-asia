@@ -26,6 +26,8 @@ def _quick_fix_with(monkeypatch, src, corrected):
 
     mod = types.SimpleNamespace(CscCorrector=FakeCorrector, LABEL="fake", unavailable_reason=lambda *a: None)
     monkeypatch.setitem(sys.modules, "csc_corrector", mod)
+    # 這裡測重複字對齊；常用詞保護 (677504a，裝了 jieba 才生效) 會把假 MacBERT 的「好好→號好」退回，有裝 jieba 的機器 (Pi) 就失敗
+    monkeypatch.setattr(tp, "CSC_PROTECT_WORDS", "off")
     return asyncio.run(tp.quick_fix(src))
 
 
