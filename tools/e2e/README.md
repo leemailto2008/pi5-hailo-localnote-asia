@@ -13,6 +13,7 @@
 | `gen_lang_fixtures.py`／`gen_lang_audio.py` | 產生上面四份外語 fixture／依 fixture 的 `voices` 逐句 edge-tts 合成 16 kHz 音檔（同人 0.5 s、換人 0.9 s；限流時改用同場其他聲線）。合成後把 `audio.sha256`、`duration_s` 寫回 fixture。ja、ms 只有兩個母語聲線，第三人是多語聲線 (帶外國口音) |
 | `scoring.py` | 純函式評分：CER、CER（不計數字寫法，`cer_num`，需 cn2an）、事實召回、summary 結構／重複／總結召回／議題覆蓋、門檻判定 |
 | `stage_cer.py` | 即時逐字稿各階段 (模型原始輸出 → 引擎規則 → 整理規則 → 會議詞彙 → 潤稿) 的 CER／WER 與改對／改壞字數；拿錄音時存的原始切片重放 (SenseVoice `*.live_asr.json`；Whisper `*.live_whisper.json` 的 `wraw`)。注意：固定測試會議的詞彙表詞全在參考稿裡、`fix_meeting_terms` 部分規則照它調過，S2／S3 的改善偏樂觀 |
+| `en_wer.py` | 英文 (等空白分字語言) WER，同時給「原始」與「數字寫法統一後」兩個數字＋最常見錯字：`python tools/e2e/en_wer.py <參考稿.txt> <辨識稿.txt>` (要 rapidfuzz)。同事量英文 WER 時兩個都報才和分階段報告可比——12-04 .228 en_long Whisper-Medium 原始 5.65%、統一後 0.70% (41 錯字裡 36 個只是 eight／8、15th／15、percent／%、800 thousand dollars／800,000)。數字統一用 `scoring.en_num_norm`，不是 Whisper 論文的 EnglishTextNormalizer (拼法、縮寫不統一) |
 | `e2e.py` | 單一案例：null sink 注入 (`/dev/shm/ln_force_source`) → `/api/record` → 即時播放 → 評分 + `mon.py` 資源取樣 |
 | `run_suite.py` | 多案例：套 `thresholds.json`，輸出 `suite.json`、`summary.md`、`junit.xml`；任一失敗 exit 1 |
 | `speaker_selftest.py` | 聲學自測（在接喇叭的電腦上執行）：喇叭播放講稿 → 耳麥 → 藍牙 mSBC → app，錄完用 fixture 評分；只用標準函式庫 |
