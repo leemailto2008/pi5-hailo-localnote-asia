@@ -225,7 +225,8 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
     for key, label in STAGES:
         if key not in texts:
             continue
-        row = {"stage": key, "label": label, "cer_num": scoring.cer_num(ref, texts[key]),
+        cer = scoring.cer_num(scoring.en_num_norm(ref), scoring.en_num_norm(texts[key])) if spaced else scoring.cer_num(ref, texts[key])
+        row = {"stage": key, "label": label, "cer_num": cer,
                "wer_num": wer_num(ref, texts[key], spaced), "cer_raw": scoring.cer(ref, texts[key])}
         if prev is not None:
             row.update(compare(ref, texts[prev], texts[key]))
@@ -240,7 +241,8 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
             "record_source": (result.get("route") or {}).get("record") or "",
             "slices_without_raw": missing, "replay_vs_saved_chars": Levenshtein.distance(texts["S3"], saved),
             "saved_cer_num": (result.get("transcript_eval") or {}).get("cer_num"), "polish_note": polish_note,
-            "rows": rows, "generic": {"cer_num": scoring.cer_num(ref, plain), "wer_num": wer_num(ref, plain, spaced)}}
+            "rows": rows, "generic": {"cer_num": scoring.cer_num(*((scoring.en_num_norm(ref), scoring.en_num_norm(plain)) if spaced else (ref, plain))),
+                        "wer_num": wer_num(ref, plain, spaced)}}
 
 
 def to_markdown(runs):
