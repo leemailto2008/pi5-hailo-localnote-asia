@@ -127,6 +127,27 @@
   "perisian",
   "pesanan"
  ],
+ "topic_keywords_alt": [
+  [
+   "training",
+   "訓練",
+   "研修"
+  ],
+  [
+   "safety",
+   "security",
+   "安全",
+   "公安"
+  ],
+  [
+   "firmware",
+   "韌體"
+  ],
+  [
+   "order",
+   "訂單"
+  ]
+ ],
  "n_topics": 4,
  "voices": {
   "A": "ms-MY-OsmanNeural",

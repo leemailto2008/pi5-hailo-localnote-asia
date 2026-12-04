@@ -191,12 +191,16 @@ RECAP_ANY = {"R訓練-負責人": ["Mary", "Marie", "瑪麗", "瑪莉", "麥莉"
              "R訂單-負責人": ["John", "約翰", "ジョン", "جون"],
              "R訂單-期限": ["Wednesday", "Wed", "週三", "星期三", "水曜", "mercredi", "miércoles", "Rabu", "الأربعاء"]}
 
+# 議題關鍵字的其他寫法 (和 topic_keywords 同順序)：外語會議的紀要是英文 (es／fr／ms／ar) 或中文 (ja)，只比原文關鍵字時
+# es_short 的英文紀要議題覆蓋率永遠 0.25 (12-04 smoke：只有 firmware 同形)
+TOPIC_ANY = [["training", "訓練", "研修"], ["safety", "security", "安全", "公安"], ["firmware", "韌體"], ["order", "訂單"]]
+
 for lang, d in LANGS.items():
     assert len(d["lines"]) == len(SPK), lang
     for k, vs in RECAP_ANY.items():
         d["recap_facts"][k] = d["recap_facts"].get(k, []) + [v for v in vs if v not in d["recap_facts"].get(k, [])]
     fx = {"schema": 1, "title": d["title"], "minutes": 2.3, "lang": lang, "facts": d["facts"], "recap_facts": d["recap_facts"],
-          "topic_keywords": d["topic_keywords"], "n_topics": 4, "voices": d["voices"],
+          "topic_keywords": d["topic_keywords"], "topic_keywords_alt": TOPIC_ANY, "n_topics": 4, "voices": d["voices"],
           "lines": [[s, t] for s, t in zip(SPK, d["lines"])],
           "audio": {"file": f"meeting_{lang}_short.wav", "sr": 16000, "tts": "edge-tts", "gen": "tools/e2e/gen_lang_audio.py"}}
     path = os.path.join(OUT, f"meeting_{lang}_short.json")

@@ -41,6 +41,18 @@ def test_summary_checks():
     assert b["placeholder_echo"] and not b["sections_ok"] and b["duplicate_lines"] == 1
 
 
+def test_topic_keywords_alt_for_foreign_minutes():
+    """外語會議 (es) 的紀要是英文：原文關鍵字只有 firmware 同形，其他寫法 (topic_keywords_alt) 也算 (12-04 es_short 一直 0.25)。"""
+    md = ("## Summary\n- Training: 8 spots left.\n- Safety: 8 warning lights installed.\n- Firmware: fix due March 15.\n"
+          "- Client Order: 30-unit trial order agreed.")
+    fx = {"topic_keywords": ["formación", "seguridad", "firmware", "pedido"]}
+    assert scoring.summary_checks(md, fx)["topic_coverage"] == 0.25
+    fx["topic_keywords_alt"] = [["training", "訓練"], ["safety", "security", "安全"], ["firmware", "韌體"], ["order", "訂單"]]
+    c = scoring.summary_checks(md, fx)
+    assert c["topic_coverage"] == 1.0 and c["topics_hit"] == ["formación", "seguridad", "firmware", "pedido"]
+    assert scoring.summary_checks("## Summary\n- Firmware fix.", fx)["topic_coverage"] == 0.25     # 沒寫到的議題照樣不算
+
+
 def _result(**over):
     r = {"state": "done", "audio_s": 180, "summary_latency_s": 60, "stt_npu_chunks": 20, "stt_cpu_chunks": 0, "hailo_busy_errors": 0,
          "metrics": {"stt_tail_wait": 1.0}, "errors": [],

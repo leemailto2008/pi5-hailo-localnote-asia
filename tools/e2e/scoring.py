@@ -142,7 +142,9 @@ def summary_checks(summary: str, fixture: dict, transcript: str = None) -> dict:
     """transcript 有給時，另算 recap_recall_rel：只以逐字稿中確實出現的總結事實為分母 (ASR 聽錯的字 LLM 不可能寫對)。"""
     s = summary or ""
     kws = fixture.get("topic_keywords") or []
-    kw_hit = [k for k in kws if k.lower() in s.lower()]
+    # topic_keywords_alt：同順序的其他寫法 (外語會議的英文／中文紀要)，任一個出現就算這個議題有寫到
+    alts = fixture.get("topic_keywords_alt") or []
+    kw_hit = [k for i, k in enumerate(kws) if any(x.lower() in s.lower() for x in [k] + list(alts[i] if i < len(alts) else []))]
     denom = min(len(kws), 5) or 1
     lines = [l.strip() for l in s.splitlines() if l.strip() and not l.strip().startswith(("## ", "|---", "| ---"))]
     rh = fact_hits(s, fixture.get("recap_facts") or {})
