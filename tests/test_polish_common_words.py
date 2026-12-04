@@ -57,3 +57,19 @@ def test_no_jieba_means_no_guard(monkeypatch):
         return real_import(name, *a, **k)
     monkeypatch.setattr(builtins, "__import__", fake_import)
     assert tp._word_freq() is None
+
+
+def test_glossary_terms_are_not_changed_by_macbert(monkeypatch):
+    """會議詞彙 (使用者給的人名) 套好之後 MacBERT 不能再改 (12-04：60 分固定測試「楊工程師」被改成「洋工程師」×2)。"""
+    class FakeCorrector:
+        label = "fake"
+
+        def correct(self, text, should_stop=None):
+            return text.replace("楊", "洋").replace("任體", "韌體")
+    monkeypatch.setattr(tp, "CSC_PROTECT_WORDS", "off")
+    stats = {"accepted_edits": 0, "rejected_edits": 0}
+    out = asyncio.run(tp._run_fix_csc("請楊工程師更新任體", stats, None, FakeCorrector(), terms=["楊工程師"]))
+    assert out == "請楊工程師更新韌體" and stats["rejected_edits"] >= 1
+    stats = {"accepted_edits": 0, "rejected_edits": 0}
+    assert asyncio.run(tp._run_fix_csc("請楊工程師更新任體", stats, None, FakeCorrector())) == "請洋工程師更新韌體"   # 沒給詞彙：照舊
+    assert tp.term_spans("楊工程師找楊工程師", ["楊工程師", "楊"]) == [(0, 4), (5, 9)]   # 1 字的詞不保護

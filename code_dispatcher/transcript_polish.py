@@ -147,6 +147,20 @@ def protected_spans(text: str) -> List[Tuple[int, int]]:
     return [(m.start(), m.end()) for m in _LABEL_RE.finditer(text)]
 
 
+def term_spans(text: str, terms: Sequence[str]) -> List[Tuple[int, int]]:
+    """會議詞彙 (2 字以上) 在 text 裡每次出現的位置：MacBERT 不能改使用者給的詞 (12-04：60 分固定測試詞彙有「楊工程師」，
+    會議詞彙套好之後 MacBERT 又把楊改成洋，改壞 2 處)。"""
+    spans = []
+    for t in terms:
+        if len(t) < 2:
+            continue
+        k = text.find(t)
+        while k >= 0:
+            spans.append((k, k + len(t)))
+            k = text.find(t, k + 1)
+    return spans
+
+
 def _touches(i1: int, i2: int, spans: Sequence[Tuple[int, int]]) -> bool:
     """原文 [i1, i2) 的修改是否碰到 spans；i1 == i2 是插入點，落在標籤內部才算。"""
     if i2 > i1:
@@ -517,14 +531,15 @@ async def _run_fix(chunk: str, stats: Dict[str, Any], should_stop: Optional[Call
 
 
 async def _run_fix_csc(chunk: str, stats: Dict[str, Any], should_stop: Optional[Callable[[], bool]],
-                       corrector: Any) -> Optional[str]:
+                       corrector: Any, terms: Sequence[str] = ()) -> Optional[str]:
     """MacBERT4CSC 引擎：在背景執行緒跑（onnxruntime 是同步的，不能卡住 API 的事件迴圈）。"""
     from csc_corrector import LABEL
     stats["backend"] = getattr(corrector, "label", LABEL)
     out = await asyncio.to_thread(corrector.correct, chunk, should_stop)
     if out is None:
         return None
-    new_chunk, edits = accept_homophone_edits(chunk, out, protected_spans(chunk), positional=True)   # MacBERT 只做等長換字
+    # MacBERT 只做等長換字；說話人標籤與會議詞彙 (terms) 不動
+    new_chunk, edits = accept_homophone_edits(chunk, out, protected_spans(chunk) + term_spans(chunk, terms), positional=True)
     stats["accepted_edits"] += edits["accepted"]
     stats["rejected_edits"] += edits["rejected"]
     if CSC_PROTECT_WORDS == "jieba" and (freq := _word_freq()) is not None:   # 常用詞改成非詞：退回 (12-04)
@@ -700,10 +715,10 @@ async def _polish_transcript(
             base = work
             try:
                 if corrector is not None:
-                    new_chunk = await _run_fix_csc(work, stats, should_stop, corrector)
+                    new_chunk = await _run_fix_csc(work, stats, should_stop, corrector, terms)
                 else:
                     if pre_corrector is not None:
-                        base = await _run_fix_csc(work, pre_stats, should_stop, pre_corrector)
+                        base = await _run_fix_csc(work, pre_stats, should_stop, pre_corrector, terms)
                     if base is not None:
                         run = _run_fix if mode == "fix" else _run_rewrite
                         new_chunk = await run(base, stats, should_stop)
