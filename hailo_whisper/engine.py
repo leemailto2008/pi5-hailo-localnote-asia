@@ -728,7 +728,11 @@ def _ascii_punct_if_english(text: str) -> str:
         share = min(1.0, sum(1 for w in words if w.lower() in _EN_FUNCTION_WORDS) / (0.35 * max(1, len(words))))
         if latin * share <= 2 * cjk:
             return text
-    return re.sub(r" {2,}", " ", _FULLWIDTH_RE.sub(lambda m: _FULLWIDTH_PUNCT[m.group(0)[0]], text)).rstrip()
+    out = re.sub(r" {2,}", " ", _FULLWIDTH_RE.sub(lambda m: _FULLWIDTH_PUNCT[m.group(0)[0]], text))
+    # 「。，」換成半形是「. ,」：標點後面隔著空白的逗號是停頓雜訊 (P81 fuzz：第二次又被收成「.,」，做兩次結果不同)。
+    # 只拿「標點＋空白＋逗號」(全形換半形才會出現)：「the U.S., and Britain」緊貼的逗號、句尾逗號照留 (PC .228 實錄：
+    # Mac 原版拿掉所有句點後逗號與句尾逗號，3,637 片多改 9 片真話)
+    return re.sub(r"([.!?:;,])\s+,+", r"\1", out).rstrip()
 
 
 # 日期寫法統一：Whisper 常把「二月十五日」寫成「2.15日」或「2 月 15 日」(10-31 228 69 份逐字稿：分別 119 與 233 次，
@@ -768,12 +772,16 @@ def drop_repeated_tail(text: str, n: Optional[int] = None) -> str:
         n = int(_env_float("PI5_WHISPER_REPEAT_TAIL_N") or 5)
     if os.environ.get("PI5_WHISPER_REPEAT_TAIL_KEEP_PUNCT", "").strip() == "1" and re.search(r"[.!?][\"')\]]*$", parts[-1]):
         return t
-    last = [w.lower() for w in _TAIL_WORD_RE.findall(parts[-1])]
-    prev = [w.lower() for w in _TAIL_WORD_RE.findall(" ".join(parts[:-1]))]
-    seen = {tuple(prev[i:i + n]) for i in range(len(prev) - n + 1)}
-    if any(tuple(last[i:i + n]) in seen for i in range(len(last) - n + 1)):
-        return " ".join(parts[:-1])
-    return t
+    # 句尾連續重複 (重複迴圈：同一句 3 次以上) 一次收完 (P81 fuzz：原本每次只拿最後一句，做兩次結果不同)；
+    # 只從句尾往前拿，碰到不重複的句子就停，至少留一句
+    while len(parts) >= 2:
+        last = [w.lower() for w in _TAIL_WORD_RE.findall(parts[-1])]
+        prev = [w.lower() for w in _TAIL_WORD_RE.findall(" ".join(parts[:-1]))]
+        seen = {tuple(prev[i:i + n]) for i in range(len(prev) - n + 1)}
+        if not any(tuple(last[i:i + n]) in seen for i in range(len(last) - n + 1)):
+            break
+        parts = parts[:-1]
+    return " ".join(parts)
 _REPEATED_DAY_RE = re.compile(r"(?<![\d.])(1[0-2]|[1-9])\s*月\s*(3[01]|[12]\d|[1-9])\s*[\-日]\s*\2\s*日")
 _DAY_AS_MONTH_RE = re.compile(r"(?<![\d.])(1[0-2]|[1-9])\s*月\s*(3[01]|[12]\d|[1-9])\s*月(?=\s*(?:前|之前|上|開|到))")
 _DAY_BEFORE_RE = re.compile(r"(?<![\d.])(1[0-2]|[1-9])\s*月\s*(3[01]|[12]\d|[1-9])\s*之前")
@@ -925,7 +933,12 @@ def postprocess_transcript(raw_text: str, language: Optional[str] = None) -> str
     final_text = re.sub(r"\b([^\W\d])\1{3,}\b", r"\1", final_text)
     # 整句重複幻覺：含 4 個以上中文字、6 字以上的同一段緊接著出現兩次只留一次 (12-02 .228 Medium 5.7 s 切片：
     # 「第二個議題是新版ERP系統上線第二個議題是新版ERP系統上線」)。.228 已存 1,785 片原始輸出只有這 1 片會改；英文不動。
-    final_text = _DUP_PHRASE_RE.sub(lambda m: m.group(1) if len(_CJK_CHAR_RE.findall(m.group(1))) >= 4 else m.group(0), final_text)
+    # 3 份以上一次只收掉相鄰兩份 (P81 fuzz：做兩次結果不同)：收到不再變 (最多 8 次)
+    for _ in range(8):
+        dedup = _DUP_PHRASE_RE.sub(lambda m: m.group(1) if len(_CJK_CHAR_RE.findall(m.group(1))) >= 4 else m.group(0), final_text)
+        if dedup == final_text:
+            break
+        final_text = dedup
     # 英文等：片尾重複幻覺 (12-04 en 同母帶重放：en_long_A 不切兩半 cer_num 0.0794 → 0.0607)
     final_text = drop_repeated_tail(final_text)
 
