@@ -18,6 +18,13 @@ REFINE = ("說話人1：好，我們開始今天的週會。第一個議題是�
 UNITS = [u for _s, us in tt.parse_lines(REFINE) for u in us]   # 英文假翻譯用單位編號「EN<k>」(不能含中文字，否則算沒翻完)
 
 
+@pytest.fixture(autouse=True)
+def _invented_numbers_off(monkeypatch):
+    """假翻譯器的譯文用「EN<0>」「EN<3>」這種帶數字的標記，P58 多編數字檢查 (12-04 起預設 keep) 會把 0／1／3 當成多編、
+    改成保留原文。這個檔測的是切段、照抄、重翻、兩路分工，不是多編數字 (那個在 test_translate_invented_numbers.py)。"""
+    monkeypatch.setattr(tt, "INVENTED_NUMBERS_MODE", "off")
+
+
 def _fake(responses=None, drop=(), stop_after=None):
     """假的模型：把每行「N| 原文」翻成「N| EN<單位編號>」(翻中文則「中(原文)」)；drop 裡的原文故意不輸出 (測重翻)；stop_after 段後回 None (錄音開始)。"""
     calls = []

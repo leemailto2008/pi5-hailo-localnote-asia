@@ -1,4 +1,4 @@
-"""P58：譯文多出原文沒有的數字 (通用偵測)。原文有的數字換了寫法不能算；設定 PI5_TRANSLATE_INVENTED_NUMBERS 預設 off。"""
+"""P58：譯文多出原文沒有的數字 (通用偵測)。原文有的數字換了寫法不能算；設定 PI5_TRANSLATE_INVENTED_NUMBERS 預設 keep (12-04 N2 起；原本 off)。"""
 import asyncio
 
 import pytest
@@ -112,3 +112,14 @@ def test_audit_tool_on_dump(tmp_path, capsys):
     assert n == 3 and [(h["seg"], h["invented"]) for h in hits] == [(0, ["2023"]), (3, ["50"])]
     assert au.main([str(tmp_path), "--json", str(tmp_path / "o.json")]) == 0
     assert "標記 2 段" in capsys.readouterr().out
+
+
+def test_default_mode_is_keep(monkeypatch):
+    """12-04 N2：真實 dump 53,955 段標記 76 段全是真的翻錯、誤攔 0 → 預設 keep；設 off 回到舊行為。"""
+    import importlib
+    monkeypatch.delenv("PI5_TRANSLATE_INVENTED_NUMBERS", raising=False)
+    assert importlib.reload(tt).INVENTED_NUMBERS_MODE == "keep"
+    monkeypatch.setenv("PI5_TRANSLATE_INVENTED_NUMBERS", "off")
+    assert importlib.reload(tt).INVENTED_NUMBERS_MODE == "off"
+    monkeypatch.delenv("PI5_TRANSLATE_INVENTED_NUMBERS", raising=False)
+    importlib.reload(tt)

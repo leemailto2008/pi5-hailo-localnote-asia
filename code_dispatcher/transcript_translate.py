@@ -30,10 +30,12 @@ UNIT_CHARS = 140          # 每個翻譯單位最多幾個字（太長的句子�
 CHUNK_CHARS = 360         # 每個請求的原文字數上限：Hailo qwen3:1.7b 約 4.5 tok/s，中翻英一段約 60 s
 FIRST_CHUNK_CHARS = 120   # 第一個請求的原文字數上限 (先讓網頁出現第一段)
 REQUEST_TIMEOUT_SEC = 180.0
-# 譯文多出原文沒有的數字 (P58 invented_in_translation)：off＝不檢查 (預設，行為不變)；log＝只記 log 與統計
-# (_translate_flat 回傳 invented_units)；keep＝當成沒翻好 (單獨重翻，仍多編就保留原文，同數值對不上)。
+# 譯文多出原文沒有的數字 (P58 invented_in_translation)：off＝不檢查；log＝只記 log 與統計
+# (_translate_flat 回傳 invented_units)；keep＝當成沒翻好 (單獨重翻，仍多編就保留原文，同數值對不上；12-04 起預設)。
 # Mac 上量：真實／PC 構造的 29 對抓對 8、誤攔 0；fixture 人工譯文 260 對誤攔 0；但沒有用 PC 的真實譯文 dump 重放過，先開 log。
-INVENTED_NUMBERS_MODE = os.environ.get("PI5_TRANSLATE_INVENTED_NUMBERS", "off").strip().lower()
+# 12-04 N2 真實 dump 重放 (--postfix)：.228 32,870 段標記 52、PC 21,085 段標記 24，逐段看全是真的翻錯 (編出日期／版本、
+# 「二五日」讀成 5th)，誤攔 0 → 預設改 keep (寧可保留原文也不翻錯數字，CLAUDE.md 重點十)；設 off 回到舊行為。
+INVENTED_NUMBERS_MODE = os.environ.get("PI5_TRANSLATE_INVENTED_NUMBERS", "keep").strip().lower()
 POLL_SEC = 0.5            # 檢查「開始錄音了沒」的間隔
 LOOP_CHECK_TOKENS = 8     # 每幾個 token 檢查一次重複迴圈
 LOOP_TAIL_TOKENS = 64     # 只看最後幾個 token (迴圈單位最長 20 字 × 4 次)
