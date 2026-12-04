@@ -2,13 +2,29 @@
 
 > **版本 (Version):** 1.3.0  
 > **系統架構 (Architecture):** Raspberry Pi 5 (8GB) | Debian 13 Bookworm/Trixie | PipeWire Bluetooth mSBC | faster-whisper (Small, int8) | Hailo-8 NPU (26 TOPS) | Ollama Qwen 3B | FastAPI  
-> **最後更新 (Last Updated):** 2026-11-19（新增「〇、目前優先事項」）  
+> **最後更新 (Last Updated):** 2026-12-04（「〇、目前優先事項」加 12-04 現況；舊的 11-20～11-27 內容留在下面當歷史）  
 
 本清單依據系統架構深度、可維護性 (Maintainability)、使用者體驗與極致效能，規劃 30 個具體、結構化且可落地的改良任務。
 
 ---
 
 ## 〇、目前優先事項（2026-11-20 14:25 更新；細節與量測見 `claude_context/BIG_CHANGE_STATUS.md` #58、#59）
+
+### 12-04 現況（localnote@pc；細節 `.cc_scratch/hailo550/RESULTS.md`、`.cc_scratch/loop/DAILY_20261204.md`）
+- **主線**（Andrew 12-02）：.228 輪流 NPU 模式——錄音中 Whisper-Medium 獨占 NPU 出即時稿、錄完載 qwen3:4b 寫紀要；網頁標明引擎。
+  錄音中不做即時翻譯、不量 1.7B，之後要做也用 4B（Andrew 12-04）。
+- **版本**：.228＝06faabe（tools 0df6d54＋47e0778）；.229＝06faabe（12-04 10:18 更新，Andrew 同意）。
+- **量測基準**（12-04 08:36 分階段報告）：中文數位 SenseVoice S3 1.26%／Medium S3 1.56%（CER）；藍牙 SenseVoice 1.56%／Medium 4.28%。
+  英文 en_long Medium：WER 原始 5.65%、數字寫法統一後 0.70%（同事量的是 Whisper-Medium 英文即時稿，兩個都報；`tools/e2e/en_wer.py`）。
+  FLEURS en 10.88–11.10%（論文 Medium 4.4%；差距主要是 Hailo 10 s 窗口／UINT8／小聲錄音，不是寫法）。
+- **今天收進**（Mac 審查與 fuzz，PC 用 .228 實錄驗證後才收）：P65／P67／P70–P72／P79–P82／P88／P89／P92；
+  預設開的開關：小聲放大語音佔比、人名白名單、摘要錯星期更正、摘要拿掉逐字稿沒講過的日期（都可設 0 關）。
+- **等 Andrew 決定**：外語中文紀要人名照原文（`.cc_scratch/hailo550/foreign_name_hint.patch`）；外語紀要 CPU 兩路（建議不開）；
+  Whisper 官方 EnglishTextNormalizer 重算 FLEURS（PC pip 安裝被權限擋）。
+- **已否決**：錄完先用 CPU 3B 出快速稿（3 分只早 56 s、10 分反而慢）。
+- **下一步候選**（不需 Andrew）：英文藍牙分階段（`stage_cer/d10_bt_en.sh` 已備）；紀要條目裡逐字稿沒講過的數量／金額稽核（日期已由 P92 處理）；
+  Mac P100（補內容函式的 fuzz）收進。
+
 
 ### 11-27 晚現況（細節見 BIG_CHANGE_STATUS #61、`.cc_scratch/feedback/analysis_229_20261126.md`）
 - .228 裝最新 main；.229 `4d7e54f`（缺：日文／提示詞外洩修正、上一場翻譯讓路、KEY5 退回與切回家用 Wi-Fi、國字數字、中翻英編造時間、ASR 日期／數量修正）。
