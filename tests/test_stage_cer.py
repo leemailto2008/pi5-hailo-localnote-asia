@@ -53,3 +53,15 @@ def test_english_wer_num_ignores_number_writing():
     assert stage_cer.wer_num(ref, hyp, spaced=True) == 0
     assert stage_cer.wer_num("He was the second speaker.", "He was the 2nd speaker.", spaced=True) == 0
     assert stage_cer.wer_num("eight lights", "nine lights", spaced=True) == 0.5      # 數字本身錯了照算
+
+
+def test_english_raw_and_normalized_wer_both_reported(tmp_path):
+    """12-04：英文 WER 原始與數字寫法統一後兩個都報 (stage_cer 的 wer_raw、en_wer.py)，同事的量法才可比。"""
+    ref = "We installed eight lights by August 15th."
+    hyp = "We installed 8 lights by August 15."
+    assert stage_cer.wer_num(ref, hyp, spaced=True) == 0
+    assert stage_cer.wer_num(ref, hyp, spaced=True, numnorm=False) == round(2 / 7, 4)
+    import en_wer
+    (tmp_path / "r.txt").write_text(ref, encoding="utf-8")
+    (tmp_path / "h.txt").write_text(hyp, encoding="utf-8")
+    assert en_wer.main([str(tmp_path / "r.txt"), str(tmp_path / "h.txt"), "--top", "3"]) == 0

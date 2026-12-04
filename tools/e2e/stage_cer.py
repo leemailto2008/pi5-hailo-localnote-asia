@@ -109,13 +109,14 @@ def whisper_stages(slices, glossary):
 NO_SPACE_LANGS = ("zh", "ja", "ko", "yue")
 
 
-def words(text, spaced=False):
+def words(text, spaced=False, numnorm=True):
     """WER 的詞序列：數字正規化 (保留標點給斷詞用) → 台灣繁體 → 簡體 → jieba，丟掉沒有文字數字的詞。
     spaced (英文等)：英文數字寫法統一、NFKC、轉小寫、取單字 (含 don't 這種縮寫)，不斷詞也不轉繁簡。"""
     if spaced:
         import re
         # 數字寫法先統一 (scoring.en_num_norm：eight／8、15th／15、percent／%)，同中文 wer_num 用 cn2an 的用意
-        return re.findall(r"[^\W_]+(?:'[^\W_]+)*", scoring.en_num_norm(text))
+        t = scoring.en_num_norm(text) if numnorm else unicodedata.normalize("NFKC", text or "").lower()
+        return re.findall(r"[^\W_]+(?:'[^\W_]+)*", t)
     import jieba
     import opencc
     global _T2S
@@ -133,9 +134,9 @@ def words(text, spaced=False):
 _T2S = None
 
 
-def wer_num(ref, hyp, spaced=False):
+def wer_num(ref, hyp, spaced=False, numnorm=True):
     from rapidfuzz.distance import Levenshtein
-    r, h = words(ref, spaced), words(hyp, spaced)
+    r, h = words(ref, spaced, numnorm), words(hyp, spaced, numnorm)
     return round(Levenshtein.distance(r, h) / max(1, len(r)), 4)
 
 
@@ -228,6 +229,8 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
         cer = scoring.cer_num(scoring.en_num_norm(ref), scoring.en_num_norm(texts[key])) if spaced else scoring.cer_num(ref, texts[key])
         row = {"stage": key, "label": label, "cer_num": cer,
                "wer_num": wer_num(ref, texts[key], spaced), "cer_raw": scoring.cer(ref, texts[key])}
+        if spaced:   # 英文等：原始 WER (數字寫法不統一) 也記，和同事沒做正規化的量法比 (12-04)
+            row["wer_raw"] = wer_num(ref, texts[key], spaced, numnorm=False)
         if prev is not None:
             row.update(compare(ref, texts[prev], texts[key]))
         rows.append(row)
@@ -267,6 +270,10 @@ def to_markdown(runs):
         g = run["generic"]
         out.append("")
         out.append(f"對照 (不套 fix_meeting_terms、不給詞彙)：CER {g['cer_num']:.2%}、WER {g['wer_num']:.2%}")
+        raw = [r for r in run["rows"] if "wer_raw" in r]
+        if raw:
+            out.append("原始 (數字寫法不統一，同事若沒做正規化就是這個)：" + "；".join(
+                f"{r['stage']} CER {r['cer_raw']:.2%}、WER {r['wer_raw']:.2%}" for r in raw if r["stage"] in ("S0", "S3")))
         out.append("")
     return "\n".join(out)
 
