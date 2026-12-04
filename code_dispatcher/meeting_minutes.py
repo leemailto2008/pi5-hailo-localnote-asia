@@ -106,10 +106,12 @@ SUMMARY_PREMAP_POLL_S = 10.0
 NO_SPEECH_TEXTS = frozenset({"（未能辨識出清晰人聲語音）", "（錄音結束，未能從耳麥中辨識出清晰人聲語音）"})
 
 
-async def stream_map_notes(prompt: str, keep_alive: Optional[int] = None, hailo_only: bool = False, lang: str = "zh"):
+async def stream_map_notes(prompt: str, keep_alive: Optional[int] = None, hailo_only: bool = False, lang: str = "zh",
+                           on_first_token: Optional[Callable[[], None]] = None):
     """長會議逐段抽重點：串流生成，compact_notes() 會留下的 4 條都寫完就停 (map_notes_complete)。
     取消串流時 hailo-ollama 會立刻停止生成 (2026-11-01 228 實測)；非串流必須等 num_predict 用完，模型常多寫一兩條被丟掉。
-    Hailo 在第一個 token 前失敗 (例如 hailo-ollama 正在重啟) 時，每 5 s 重試、最多 2 次，才改用 CPU 後端。回傳 (文字, backend)。"""
+    Hailo 在第一個 token 前失敗 (例如 hailo-ollama 正在重啟) 時，每 5 s 重試、最多 2 次，才改用 CPU 後端。回傳 (文字, backend)。
+    on_first_token：第一個字出來時呼叫一次 (模型載完了；網頁狀態拿掉「先載入」)。"""
     from contextlib import aclosing
     acc, backend = "", None
     lim = LANG_LIMITS.get(lang, LANG_LIMITS["zh"])
@@ -119,6 +121,8 @@ async def stream_map_notes(prompt: str, keep_alive: Optional[int] = None, hailo_
         async for tok, _done, b in stream:
             backend = b
             if tok:
+                if not acc and on_first_token is not None:
+                    on_first_token()
                 acc += tok
                 if map_notes_complete(acc, max_len=lim["note_len"]):
                     break
@@ -1754,6 +1758,7 @@ class MeetingJobManager:
                                                          big_model="4b" in summary_model.lower(), lang=summary_lang,
                                                          load_s=LLM_LOAD_EST_S if llm_load_first else 0.0)
             self.status.metrics["summary_est_s"] = round(est_total_llm_sec, 1)   # 進度條預估，e2e 記下來和 llm_duration 比
+            self._map_progress_cap = 0   # 分段整理時由 _hierarchical_summary_body 設
 
             async def _llm_ticker():
                 while not llm_done_event.is_set() and not self._cancellation_token.is_set():
@@ -1767,6 +1772,12 @@ class MeetingJobManager:
                             self.status.msg = f"🔄 正在載入 {summary_model or '紀要模型'} 寫紀要（輪流使用 NPU，約 1 分鐘）{int(elapsed_llm)}s..."
                         else:
                             self.status.msg = f"🎧 逐字稿已就緒！AI 正在提煉紀要（串流打字中 {int(elapsed_llm)}s）..."
+                    else:
+                        # 分段整理：進度原本只在每段做完時跳 (12-05 .228 3 分輪流模式 65% 停約 105 s)；計時器照預估慢慢走，
+                        # 但不超過下一段做完時的進度 (每段跳的進度仍有意義、預估偏低時不會先衝到 96%)
+                        cap = getattr(self, "_map_progress_cap", 0)
+                        if cap:
+                            self.status.progress = max(self.status.progress, min(cap, pct))
                     self.status.eta = round(rem_eta, 1)
                     self.status.metrics["llm_elapsed"] = round(elapsed_llm, 1)
                     self.notify_status_update()
@@ -2028,6 +2039,11 @@ class MeetingJobManager:
             slots[-1] = recap_notes(chunks[-1])
             todo.pop()
             print(f"[MeetingMinutes] 段 {total}/{total}: 結尾總結 {len(chunks[-1])} 字，直接採用原句")
+
+        def progress_cap(done: int) -> int:
+            """下一段做完時 finish 會設的進度減 1 (全部做完 95)：_llm_ticker 慢慢走的上限。"""
+            return 95 if done >= total else int(60 + (done + 1) / max(1, total) * 35) - 1
+        self._map_progress_cap = progress_cap(sum(1 for s in slots if s is not None))
         lock = asyncio.Lock()
         cpu_done: List[int] = []
         cpu_inflight: List[int] = []    # CPU 那一路正在做的段
@@ -2062,7 +2078,8 @@ class MeetingJobManager:
             slots[slot] = text
             done = sum(1 for s in slots if s is not None)
             print(f"[MeetingMinutes] 段 {slot + 1}/{total}: {len(piece)} → {len(text)} 字 ({secs:.1f}s, {label})")
-            self.status.progress = int(60 + done / max(1, total) * 35)
+            self.status.progress = max(self.status.progress, int(60 + done / max(1, total) * 35))
+            self._map_progress_cap = progress_cap(done)
             self.notify_status_update()
             # 逐段把目前組出的紀要推給前端，使用者不必等全部完成
             partial = localize_minutes(assemble_long_minutes([s for s in slots if s is not None],
@@ -2141,15 +2158,25 @@ class MeetingJobManager:
                         await hailo_race(busy[0])
                         continue
                     return
-                note = f" ({load_note.pop()})" if load_note else ""   # 只有第一段要載入
-                self.status.msg = f"📝 {kind}：第 {slot + 1}/{total} 段{note}..."
+                plain_msg = f"📝 {kind}：第 {slot + 1}/{total} 段..."
+                extra: Dict[str, Any] = {}
+                if load_note:   # 只有第一段要載入；第一個字出來＝載完，拿掉「先載入」
+                    self.status.msg = loading_msg = f"📝 {kind}：第 {slot + 1}/{total} 段 ({load_note.pop()})..."
+
+                    def loaded(loading_msg=loading_msg, plain_msg=plain_msg) -> None:
+                        if self.status.msg == loading_msg:
+                            self.status.msg = plain_msg
+                            self.notify_status_update()
+                    extra["on_first_token"] = loaded
+                else:
+                    self.status.msg = plain_msg
                 self.notify_status_update()
                 ka = plan[slot]   # None = 這是載入視窗的最後一段，完成即卸載
                 t_req, text, label = time.time(), "", "-"
                 try:
                     self._hailo_pinned = True
                     text, backend = await stream_map_notes(map_user_prompt(chunks[slot - base], slot + 1, total, lang),
-                                                           keep_alive=ka, lang=lang)
+                                                           keep_alive=ka, lang=lang, **extra)
                     if backend is not None:
                         self.status.metrics["llm_backend"] = label = backend.label
                     if ka is None and backend is not None and backend.is_hailo:

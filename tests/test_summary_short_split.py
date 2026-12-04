@@ -101,13 +101,18 @@ def _map_msgs(monkeypatch, text, chunk_chars, must_load):
     job._hailo_pinned = False
     job._premap_notes, job._premap_prefix, job._premap_lang = [], "", ""
     job.notify_status_update = lambda: None
-    msgs = []
+    job.status.progress = 65          # 主流程進紀要階段時設的進度
+    msgs, progress = [], []
 
     class _Backend:
         is_hailo, label = True, "Hailo fake"
 
-    async def fake_hailo(prompt, keep_alive=None, hailo_only=False, lang="zh"):
+    async def fake_hailo(prompt, keep_alive=None, hailo_only=False, lang="zh", on_first_token=None):
         msgs.append(job.status.msg)
+        progress.append((job.status.progress, job._map_progress_cap))
+        if on_first_token is not None:   # 第一個字出來＝模型載完
+            on_first_token()
+            msgs.append(job.status.msg)
         return "- 王專員追蹤交期", _Backend()
 
     async def broadcast(*a, **k):
@@ -118,20 +123,35 @@ def _map_msgs(monkeypatch, text, chunk_chars, must_load):
     monkeypatch.setattr(mm, "_llm_must_load_now", lambda metrics: must_load)
     monkeypatch.setitem(sys.modules, "ws_manager", types.SimpleNamespace(ws_manager=types.SimpleNamespace(broadcast=broadcast)))
     asyncio.run(job._hierarchical_summary_body(text, None, chunk_chars))
-    return msgs
+    progress.append((job.status.progress, job._map_progress_cap))
+    return msgs, progress
 
 
 def test_map_status_text_short_split_and_model_load(monkeypatch):
     """短會議切兩半不叫「長會議」；輪流 NPU 模式要先載入 4B 時，只有第一段寫出在載入哪個模型。"""
     text = _fixture_text("meeting_3min.json")
     chunk = math.ceil(len(text) / 2) + 20
-    msgs = _map_msgs(monkeypatch, text, chunk, must_load=True)
-    assert len(msgs) == 2 and all(m.startswith("📝 分段整理：第") for m in msgs)
-    assert "先載入 qwen3:4b" in msgs[0] and "載入" not in msgs[1]
-    msgs = _map_msgs(monkeypatch, text, chunk, must_load=False)
+    msgs, _ = _map_msgs(monkeypatch, text, chunk, must_load=True)
+    assert len(msgs) == 3 and all(m.startswith("📝 分段整理：第") for m in msgs)
+    assert "先載入 qwen3:4b" in msgs[0]
+    assert msgs[1] == "📝 分段整理：第 1/3 段..."              # 第一個字出來就拿掉「先載入」
+    assert "載入" not in msgs[2]
+    msgs, _ = _map_msgs(monkeypatch, text, chunk, must_load=False)
     assert msgs and not any("載入" in m for m in msgs)
-    msgs = _map_msgs(monkeypatch, text * 3, None, must_load=False)
+    msgs, _ = _map_msgs(monkeypatch, text * 3, None, must_load=False)
     assert msgs and all(m.startswith("📝 長會議分段整理：第") for m in msgs)
+
+
+def test_map_progress_cap_below_next_chunk_level(monkeypatch):
+    """計時器慢慢走的上限＝下一段做完時的進度減 1：3 分切兩半＋結尾總結直接採用 (3 段，1 段已有)
+    → 一開始最多 82、第 1 段做完 83 (上限 94)、全部做完 95；進度不倒退。"""
+    text = _fixture_text("meeting_3min.json")
+    _, progress = _map_msgs(monkeypatch, text, math.ceil(len(text) / 2) + 20, must_load=False)
+    assert progress == [(65, 82), (83, 94), (95, 95)]
+    _, progress = _map_msgs(monkeypatch, text * 3, None, must_load=False)
+    levels = [p for p, _cap in progress]
+    assert levels == sorted(levels) and levels[-1] == 95
+    assert all(cap < 95 for _p, cap in progress[:-1]) and progress[-1][1] == 95
 
 
 def test_estimate_short_split_with_model_load():
