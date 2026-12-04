@@ -22,7 +22,7 @@
 - **等 Andrew 決定**：外語中文紀要人名照原文（`.cc_scratch/hailo550/foreign_name_hint.patch`）；外語紀要 CPU 兩路（建議不開）；
   Whisper 官方 EnglishTextNormalizer 重算 FLEURS（PC pip 安裝被權限擋）。
 - **已否決**：錄完先用 CPU 3B 出快速稿（3 分只早 56 s、10 分反而慢）。
-- **下一步候選**（不需 Andrew）：英文藍牙分階段（`stage_cer/d10_bt_en.sh` 已備）；紀要條目裡逐字稿沒講過的數量／金額稽核（日期已由 P92 處理）；
+- **下一步候選**（不需 Andrew）：英文藍牙分階段（`stage_cer/d10_bt_en.sh` 已備）；~~紀要條目裡沒講過的數量／金額~~（12-04 稽核：中文 0 處真的編造，外語要多語數字解析，暫不做）；
   Mac P100（補內容函式的 fuzz）收進。
 
 
