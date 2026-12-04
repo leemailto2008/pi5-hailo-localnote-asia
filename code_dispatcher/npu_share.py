@@ -90,7 +90,9 @@ def npu_models() -> Dict[str, Any]:
     return {"mode": "shared" if shared else "alternate",
             "whisper": os.path.splitext(os.path.basename(hef))[0] if hef else "Whisper",
             "llm": llm_backend.HAILO_MODEL,
-            "llm_live": (llm_backend.HAILO_MODEL_LIVE or None) if shared else None}
+            "llm_live": (llm_backend.HAILO_MODEL_LIVE or None) if shared else None,
+            # 即時翻譯引擎 (12-04 demo)：llm＝Hailo LLM 翻譯 (輪流模式錄音中不能用)；whisper＝錄音中的 Whisper 兼做翻譯 (只翻成英文)
+            "live_translate_engine": os.environ.get("PI5_LIVE_TRANSLATE_ENGINE", "llm").strip().lower() or "llm"}
 
 
 def parse_ram_used_mb(ram_usage: Any) -> Optional[int]:

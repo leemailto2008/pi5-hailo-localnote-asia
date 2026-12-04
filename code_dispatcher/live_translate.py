@@ -141,7 +141,8 @@ class LiveTranslator:
         self._npu_busy = npu_busy
         self._npu_shared = npu_shared   # 這場即時稿也用 NPU：落後時批次上限用 BATCH_MAX_CHARS_NPU
 
-    def add(self, text: str) -> None:
+    def add(self, text: str, audio: Any = None) -> None:
+        """audio：這段的切片音訊 (Whisper 翻譯引擎用；LLM 翻譯吃文字，不用)。"""
         if text and text.strip():
             self.src.append(text.strip())
             self._added.append(time.time())
@@ -273,3 +274,117 @@ class LiveTranslator:
                     await self._on_update(self)
                 except Exception as e:   # 網頁推送失敗不影響翻譯
                     logger.warning("[LiveTranslate] 更新網頁失敗：%s", e)
+
+
+# ---------- 12-04 demo 暫時方案：即時翻譯改用 Hailo Whisper 內建翻譯 (task=translate) ----------
+# Andrew 12-04：「先用 Whisper (NPU, translate) 暫時 demo，而且要保留之後方便換掉的方案」。
+# PI5_LIVE_TRANSLATE_ENGINE：llm (預設，原本的 LLM 翻譯)／whisper。換回 LLM 只改這個設定。
+# .228 可行性 (whisper_tr_probe)：Medium 8 s 切片每片 p50 4–5 s、RTF 0.56–0.69，中文 5 分數字 60/62；Small 較快但「十二萬」→ 12,000。
+LIVE_TRANSLATE_ENGINE = os.environ.get("PI5_LIVE_TRANSLATE_ENGINE", "llm").strip().lower()
+WHISPER_TR_DRAIN_SEC = float(os.environ.get("PI5_WHISPER_TR_DRAIN_SEC", "20"))
+
+
+def _whisper_translate(audio: Any, language: str) -> str:
+    """一片音訊 → 英文 (stt_worker 子行程的 Hailo Whisper，task=translate；不切兩半)。失敗 raise RuntimeError。"""
+    from stt_worker import stt_worker
+    res = stt_worker.transcribe(audio, language=language or "auto", split_sec=0, task="translate")
+    return (res.get("text") or "").strip()
+
+
+class WhisperLiveTranslator(LiveTranslator):
+    """同 LiveTranslator 的介面 (網頁、存檔 dump、統計 stats 都不變)，翻譯改成把這片音訊送 Whisper translate。
+    Whisper 只會翻成英文：要翻成英文的段 (target_for → en) 送 NPU；本來就是英文 (→ zh) 或沒有音訊的段照抄原文。
+    輪流模式錄完要把 NPU 交給 4B 寫紀要 (Whisper-Medium 和 4B 不能同時在 NPU)：錄音結束不暫停、繼續翻尾端，
+    紀要前呼叫 drain() 翻完 (最多 WHISPER_TR_DRAIN_SEC 秒) 後封住 NPU，之後剩下的段落只顯示原文、不再叫 Whisper。
+    close() 之後尾端切片的段落還會陸續 add()：沒封住前閒置 WHISPER_TR_DRAIN_SEC 秒才結束 (不出紀要的路徑也會結束)。"""
+
+    def __init__(self, mode: str, on_update: Optional[Callable[["LiveTranslator"], Awaitable[None]]] = None,
+                 should_stop: Callable[[], bool] = lambda: False, npu_busy: Callable[[], bool] = lambda: False,
+                 language: str = "auto", translate_fn: Optional[Callable[[Any, str], str]] = None) -> None:
+        super().__init__(mode, on_update=on_update, should_stop=should_stop, npu_busy=npu_busy)
+        self.language = language or "auto"
+        self._audio: Dict[int, Any] = {}
+        self._translate_fn = translate_fn or _whisper_translate
+        self._npu_sealed = False
+
+    def add(self, text: str, audio: Any = None) -> None:
+        if text and text.strip():
+            if audio is not None:
+                self._audio[len(self.src)] = audio
+            super().add(text)
+
+    def pause(self) -> None:
+        """錄音結束時不暫停 (LLM 版要把 NPU 讓給尾端切片／紀要)：Whisper 本來就在 NPU 上，尾端照翻，紀要前 drain()。"""
+
+    async def drain(self, timeout: float = WHISPER_TR_DRAIN_SEC) -> None:
+        """翻完已收到的段落 (最多 timeout 秒)，之後封住 NPU：剩下的段落只顯示原文 (把 NPU 交給紀要的 LLM 前呼叫)。"""
+        end = time.time() + max(0.0, timeout)
+        while self.pending() and time.time() < end and not self._should_stop():
+            await asyncio.sleep(0.2)
+        self._npu_sealed = True
+        self._event.set()
+
+    def stats(self) -> Dict[str, Any]:
+        return {**super().stats(), "live_tr_engine": "whisper"}
+
+    def _keep(self, i: int, reason: str, target: str) -> None:
+        self.out[i], self.targets[i] = self.src[i], target
+        self.kept += 1
+        self.kept_reason[i] = reason
+
+    async def run(self) -> None:
+        while True:
+            if self._should_stop():
+                return
+            if self._done >= len(self.src):
+                if self._closed and self._npu_sealed:
+                    return
+                self._event.clear()
+                if not self._closed:
+                    await self._event.wait()
+                    continue
+                try:
+                    await asyncio.wait_for(self._event.wait(), WHISPER_TR_DRAIN_SEC)
+                except asyncio.TimeoutError:
+                    return
+                continue
+            await self._go.wait()
+            i = self._done
+            src = self.src[i]
+            tgt = target_for(src, self.mode)
+            audio = self._audio.pop(i, None)
+            if tgt != "en":
+                self._keep(i, "whisper_en_only", "en")          # Whisper 不會翻成中文：英文原文照抄
+            elif audio is None or self._npu_sealed:
+                self._keep(i, "sealed" if self._npu_sealed else "no_audio", "zh")
+            else:
+                while self._npu_busy() and not self._should_stop():
+                    await asyncio.sleep(0.3)
+                self.requests += 1
+                self.llm_calls += 1
+                try:
+                    text = await asyncio.to_thread(self._translate_fn, audio, self.language)
+                except (RuntimeError, OSError, ValueError) as e:
+                    logger.warning("[LiveTranslate] 第 %d 段 Whisper 翻譯失敗，顯示原文：%s", i + 1, e)
+                    text = ""
+                if text:
+                    self.out[i], self.targets[i] = text, "en"
+                    self.kept_reason.pop(i, None)
+                else:
+                    self._keep(i, "whisper_empty", "zh")
+            self.latencies.append(time.time() - self._added[i])
+            self._done = i + 1
+            if self._on_update is not None:
+                try:
+                    await self._on_update(self)
+                except Exception as e:   # 網頁推送失敗不影響翻譯
+                    logger.warning("[LiveTranslate] 更新網頁失敗：%s", e)
+
+
+def make_live_translator(mode: str, engine: Optional[str] = None, language: str = "auto", **kw) -> LiveTranslator:
+    """依 PI5_LIVE_TRANSLATE_ENGINE (或 engine 參數) 建即時翻譯器：llm → LiveTranslator；whisper → WhisperLiveTranslator。"""
+    if (engine or LIVE_TRANSLATE_ENGINE) == "whisper":
+        return WhisperLiveTranslator(mode, language=language, on_update=kw.get("on_update"),
+                                     should_stop=kw.get("should_stop", lambda: False), npu_busy=kw.get("npu_busy", lambda: False))
+    return LiveTranslator(mode, **kw)
+

@@ -9,6 +9,8 @@
 #   門檻 (npu_share.RESET_MB，預設 4500) 是照 1.7B＋Whisper 常駐約 3.7 GB 訂的；4B 的 HEF 就 5.7 GB，不改會一直被判成殘留而重置。
 #   4B 一定要給，值＝實測 4B＋Whisper 常駐量＋約 600 MB。
 # bash switch.sh npu alt|shared：輪流 (Whisper-Medium 錄音中獨占 NPU、錄完載 LLM) 或共用 (Whisper-Small＋LLM 同時常駐)；不重開機
+# bash switch.sh tr whisper|llm：即時翻譯引擎 (12-04 demo)。whisper＝錄音中的 Whisper 兼做翻譯 (Whisper 內建翻譯，只翻成英文，
+#   輪流模式也能翻)；llm＝原本的 Hailo LLM 翻譯 (預設)。只改網頁服務的 PI5_LIVE_TRANSLATE_ENGINE 後重啟服務，npu／model 切換不會蓋掉。
 set -euo pipefail
 TARGET=${1:?550|530}
 MODEL=${2:-qwen3:1.7b}
@@ -114,7 +116,18 @@ npu)   # 已在 5.5.0：NPU 共用 (shared：Whisper-Small＋LLM 同時常駐) �
   echo "SWITCH NPU $MODEL DONE"
   exit 0
   ;;
-*) echo "usage: switch.sh 550|530|model [model] [reset_mb] [live] ｜ switch.sh npu alt|shared"; exit 2;;
+tr)    # 即時翻譯引擎：whisper (12-04 demo 暫時方案) ｜ llm (原本的；換回只要 bash switch.sh tr llm)
+  [ -f $API_DROP ] || { echo "SWITCH ABORT: 不在 5.5.0 (沒有 $API_DROP)"; exit 1; }
+  case "$MODEL" in whisper|llm) ;; *) echo "usage: switch.sh tr whisper|llm"; exit 2;; esac
+  sudo sed -i -e '/^Environment=PI5_LIVE_TRANSLATE_ENGINE=/d' $API_DROP
+  [ "$MODEL" = whisper ] && echo "Environment=PI5_LIVE_TRANSLATE_ENGINE=whisper" | sudo tee -a $API_DROP >/dev/null
+  sudo systemctl daemon-reload
+  sudo systemctl restart pi5-dispatcher-api
+  grep -h "PI5_LIVE_TRANSLATE_ENGINE" $API_DROP || echo "(沒設：即時翻譯用 LLM)"
+  echo "SWITCH TR $MODEL DONE"
+  exit 0
+  ;;
+*) echo "usage: switch.sh 550|530|model [model] [reset_mb] [live] ｜ switch.sh npu alt|shared ｜ switch.sh tr whisper|llm"; exit 2;;
 esac
 sudo systemctl daemon-reload
 echo "SWITCH $TARGET READY：sudo reboot，開機後跑 verify.sh $TARGET"

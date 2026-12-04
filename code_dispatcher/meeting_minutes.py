@@ -42,7 +42,8 @@ AUDIO_CACHE_DIR = get_in_memory_cache_dir()
 # LLM backend selection (Hailo-10H qwen3:1.7b preferred, CPU Ollama fallback) lives in llm_backend.py
 from llm_backend import aiter_chat_stream, LLMError
 from transcript_translate import english_minutes_lines, fix_mixed_numbers
-from live_translate import (LiveTranslator, load_live_translate_preference, load_premap_with_translate,
+from live_translate import (LiveTranslator, WhisperLiveTranslator, load_live_translate_preference, load_premap_with_translate,
+                            make_live_translator, LIVE_TRANSLATE_ENGINE,
                             effective_mode as effective_live_translate_mode)
 from meeting_glossary import apply_to_text as apply_meeting_glossary
 try:
@@ -1175,7 +1176,7 @@ class MeetingJobManager:
                                     live_segments.append(clean_t)
                                     live_seg_recs.append(live_rec)
                                     if self._live_tr is not None:
-                                        self._live_tr.add(self._prep_for_translate(clean_t))
+                                        self._live_tr.add(self._prep_for_translate(clean_t), audio=pcm_np)   # 音訊給 Whisper 翻譯引擎 (12-04)
                                     # 智慧雙語拼接 (Bilingual live stream preview)
                                     if len(live_segments) == 1:
                                         curr_preview = clean_t
@@ -1227,6 +1228,8 @@ class MeetingJobManager:
             if (m := _switch_hailo_phase(True)):
                 self.status.metrics["hailo_model_live"] = m
             self._start_live_translate(job_id, npu_busy=_live_npu_busy, npu_shared=_live_npu_shared)
+            if isinstance(self._live_tr, WhisperLiveTranslator):   # Whisper 翻譯引擎錄音中用 NPU：輪流模式先卸 LLM (12-04 demo)
+                _ensure_npu_for_whisper()
             chunk_worker_task = asyncio.create_task(_chunk_stt_worker())
             self._chunk_worker_task = chunk_worker_task
 
@@ -1666,6 +1669,9 @@ class MeetingJobManager:
                     self.status.metrics["llm_elapsed"] = round(elapsed_llm, 1)
                     self.notify_status_update()
 
+            if isinstance(self._live_tr, WhisperLiveTranslator):
+                # Whisper 翻譯引擎 (12-04 demo)：Whisper 和紀要的 LLM 不能同時在 NPU，先翻完尾端再交出 NPU
+                await self._live_tr.drain()
             llm_ticker_task = asyncio.create_task(_llm_ticker())
             try:
                 raw_markdown = await self._generate_summary_llm(transcript, job_id=job_id)
@@ -2204,7 +2210,8 @@ class MeetingJobManager:
             return
         try:
             from npu_share import shared_group
-            if not shared_group():
+            # Whisper 翻譯引擎 (PI5_LIVE_TRANSLATE_ENGINE=whisper，12-04 demo) 用 stt_worker 的 Whisper，不需要 LLM 共用群組
+            if LIVE_TRANSLATE_ENGINE != "whisper" and not shared_group():
                 print("[MeetingMinutes] 即時翻譯未啟用：沒有 Hailo (錄音中不可用 CPU 翻譯)")
                 self.status.metrics["live_tr_mode"] = "unavailable"
                 return
@@ -2226,11 +2233,12 @@ class MeetingJobManager:
             await ws_manager.broadcast("translation_stream", {"job_id": job_id, "text": self.status.translation_live})
             self.notify_status_update()
 
-        tr = LiveTranslator(mode, on_update=on_update, should_stop=self._cancellation_token.is_set, npu_busy=npu_busy,
-                            npu_shared=npu_shared)
+        tr = make_live_translator(mode, language=getattr(self, "_asr_lang", "auto"), on_update=on_update,
+                                  should_stop=self._cancellation_token.is_set, npu_busy=npu_busy, npu_shared=npu_shared)
+        self.status.metrics["live_tr_engine"] = "whisper" if isinstance(tr, WhisperLiveTranslator) else "llm"
         self._live_tr = tr
         self._live_tr_task = asyncio.create_task(tr.run())
-        print(f"[MeetingMinutes] 即時翻譯：{mode}")
+        print(f"[MeetingMinutes] 即時翻譯：{mode}（{self.status.metrics['live_tr_engine']}）")
 
     @staticmethod
     def _prep_for_translate(segment: str) -> str:

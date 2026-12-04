@@ -19,19 +19,25 @@ def _lb():
 def test_alternate_mode_shows_medium_and_4b(monkeypatch):
     lb = _lb()
     monkeypatch.setenv("PI5_WHISPER_HEF", "/home/pi/models/hailo10h-550/Whisper-Medium.hef")
+    monkeypatch.delenv("PI5_LIVE_TRANSLATE_ENGINE", raising=False)
     monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: None)
     monkeypatch.setattr(lb, "HAILO_MODEL", "qwen3:4b")
     monkeypatch.setattr(lb, "HAILO_MODEL_LIVE", "qwen3:1.7b")      # 輪流模式不用選項 B：不顯示
-    assert npu_share.npu_models() == {"mode": "alternate", "whisper": "Whisper-Medium", "llm": "qwen3:4b", "llm_live": None}
+    assert npu_share.npu_models() == {"mode": "alternate", "whisper": "Whisper-Medium", "llm": "qwen3:4b", "llm_live": None,
+                                      "live_translate_engine": "llm"}
+    monkeypatch.setenv("PI5_LIVE_TRANSLATE_ENGINE", "whisper")   # 12-04 demo：即時翻譯用 Whisper 內建翻譯 (switch.sh tr whisper)
+    assert npu_share.npu_models()["live_translate_engine"] == "whisper"
 
 
 def test_shared_mode_with_option_b(monkeypatch):
     lb = _lb()
     monkeypatch.setenv("PI5_WHISPER_HEF", "/home/pi/models/hailo10h-550/Whisper-Small.hef")
+    monkeypatch.delenv("PI5_LIVE_TRANSLATE_ENGINE", raising=False)
     monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: "HAILO_OLLAMA_SHARED")
     monkeypatch.setattr(lb, "HAILO_MODEL", "qwen3:4b")
     monkeypatch.setattr(lb, "HAILO_MODEL_LIVE", "qwen3:1.7b")
-    assert npu_share.npu_models() == {"mode": "shared", "whisper": "Whisper-Small", "llm": "qwen3:4b", "llm_live": "qwen3:1.7b"}
+    assert npu_share.npu_models() == {"mode": "shared", "whisper": "Whisper-Small", "llm": "qwen3:4b", "llm_live": "qwen3:1.7b",
+                                      "live_translate_engine": "llm"}
     monkeypatch.setattr(lb, "HAILO_MODEL_LIVE", "")
     assert npu_share.npu_models()["llm_live"] is None
     monkeypatch.delenv("PI5_WHISPER_HEF")
