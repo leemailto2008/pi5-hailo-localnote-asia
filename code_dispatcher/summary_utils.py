@@ -206,9 +206,9 @@ def split_translation_sections(text: str) -> List[tuple]:
 # 英文紀要在模型輸出後先換成內部標題，處理完再換回英文。
 SECTION_MISSING_NOTE_EN = "(Not generated: the model ran out of output length. Please refer to the transcript.)"
 _EN_HEADINGS = {"摘要": "Summary", "待辦": "Action Items", "決議": "Decisions"}
-_EN_HEADING_RE = re.compile(r"^\s*#{1,4}\s*\**\s*(summary|key points|recap|overview|highlights|key takeaways|action items?|to-?dos?|tasks"
-                            r"|decisions?)\s*\**\s*:?\s*$", re.I | re.M)      # 「## Recap」(11-05 a6da144 en_long 多寫一段) 併進摘要
-_EN_TODO_HEADER_RE = re.compile(r"^\|\s*(?:item|task|action(?: item)?)\s*\|\s*(?:owner|assignee|responsible)\s*\|\s*(?:due|deadline|time|date|when)\s*\|\s*$", re.I | re.M)
+_EN_HEADING_RE = re.compile(r"^[ \t]*#{1,4}[ \t]*\**[ \t]*(summary|key points|recap|overview|highlights|key takeaways|action items?|to-?dos?|tasks"
+                            r"|decisions?)[ \t]*\**[ \t]*:?[ \t]*(?=\r?$)", re.I | re.M)   # 只吃行內空白：「^\s*」「\s*$」會吃掉前後的空行 (P100)      # 「## Recap」(11-05 a6da144 en_long 多寫一段) 併進摘要
+_EN_TODO_HEADER_RE = re.compile(r"^\|\s*(?:item|task|action(?: item)?)\s*\|\s*(?:owner|assignee|responsible)\s*\|\s*(?:due|deadline|time|date|when)\s*\|[ \t]*(?=\r?$)", re.I | re.M)
 
 
 # 摘要標題的同義寫法：模型偶爾寫「## 要」「## 重點」等 (11-06 3 分鐘 e2e)
@@ -243,11 +243,12 @@ def to_internal_sections(md: str) -> str:
         return f"## {name}"
     md = _EN_HEADING_RE.sub(head, md)
     md = _EN_TODO_HEADER_RE.sub("| 事項 | 負責人 | 時間 |", md)
+    md = md.replace(SECTION_MISSING_NOTE_EN, SECTION_MISSING_NOTE)     # localize_minutes 換出去的整句換回來 (P100：換回內部格式要回到原樣)
     md = re.sub(r"^\|\s*(?:none|n/a)\s*\|", "| 無 |", md, flags=re.I | re.M)
     # 「- - None」「- - 某事」：雙重項目符號收成一個 (12-01 Qwen3-4B 紀要 12 份有 3 份，1.7B 0 份)；
     # 不收的話「None」佔位認不得，畫面上留一行「- - None」。「- - -」(分隔線) 不動。
     md = re.sub(r"^([ \t]*)[-*•][ \t]+(?:[-*•][ \t]+)+(?=[^-*•\s])", r"\1- ", md, flags=re.M)
-    return re.sub(r"^(\s*[-*•]\s*)(?:none|n/a)\.?\s*$", r"\1無", md, flags=re.I | re.M)
+    return re.sub(r"^([ \t]*[-*•][ \t]*)(?:none|n/a)\.?(?=[ \t]*\r?$)", r"\1無", md, flags=re.I | re.M)   # 只吃行內空白 (P100：「\s*$」吃掉後面的空行)
 
 
 def localize_minutes(md: str, lang: str) -> str:
@@ -255,10 +256,10 @@ def localize_minutes(md: str, lang: str) -> str:
     if lang != "en" or not md:
         return md or ""
     for zh, en in _EN_HEADINGS.items():
-        md = re.sub(rf"^## {zh}\s*$", f"## {en}", md, flags=re.M)
+        md = re.sub(rf"^## {zh}[ \t]*(?=\r?$)", f"## {en}", md, flags=re.M)   # 「\s*$」會連後面的空行一起吃掉 (P100)
     md = md.replace("| 事項 | 負責人 | 時間 |", "| Item | Owner | Due |").replace(SECTION_MISSING_NOTE, SECTION_MISSING_NOTE_EN)
     md = re.sub(r"^\|\s*無\s*\|", "| None |", md, flags=re.M)
-    return re.sub(r"^(\s*-\s*)無\s*$", r"\1None", md, flags=re.M)
+    return re.sub(r"^([ \t]*-[ \t]*)無(?=[ \t]*\r?$)", r"\1None", md, flags=re.M)
 
 
 # 紀要裡的日期也去掉空白：小模型常把逐字稿的「6月14日」寫成「6月14 日」或「6 月 14 日」(10-31 10 分鐘 e2e)
@@ -2118,14 +2119,15 @@ def fill_decisions_from_transcript(md: str, transcript: str, max_items: int = 3)
     """
     if not md or not transcript:
         return md
+    orig = md
     if re.search(r"^## 決議[ \t]*\Z", md, re.M):
         md += "\n"                     # 2026-10-31 e2e：模型輸出以「## 決議」結尾、後面沒有換行也沒有條目
     m = re.search(r"(^## 決議[ \t]*\n)(.*?)(?=^## |\Z)", md, re.S | re.M)
     if not m:
-        return md
+        return orig
     items = [l.strip()[2:].strip() for l in m.group(2).splitlines() if l.strip().startswith("- ")]
     if any(x and x not in ("無", SECTION_MISSING_NOTE) for x in items):
-        return md
+        return orig
     # 已經以同一句條列在其他段落的不再重複 (e2e 門檻 duplicate_lines = 0)
     existing = {re.sub(r"\s+", "", l.strip()[2:]) for l in md.splitlines() if l.strip().startswith("- ")}
     found: List[str] = []
@@ -2134,7 +2136,7 @@ def fill_decisions_from_transcript(md: str, transcript: str, max_items: int = 3)
         if d and d not in found and re.sub(r"\s+", "", d) not in existing:
             found.append(d)
     if not found:
-        return md
+        return orig                    # 沒補任何東西：原樣回傳 (P100：上面為了比對補的換行不留)
     body = "\n".join(f"- {d}" for d in found[:max_items])
     rest = md[m.end():]
     return md[:m.start(2)] + body + ("\n\n" + rest if rest else "")
@@ -2896,6 +2898,7 @@ def merge_recap_into_minutes(md: str, transcript: str, max_rows: int = 6, max_de
     """
     if not md or not transcript:
         return md
+    orig = md
     parts = split_with_recap(transcript)
     if len(parts) < 2 or not is_recap_chunk(parts[-1]):
         return md
@@ -2965,7 +2968,9 @@ def merge_recap_into_minutes(md: str, transcript: str, max_rows: int = 6, max_de
             rest = md[m.end():]
             body = "\n".join((real or ["- 無"] if not add else real) + [f"- {x}" for x in add])
             md = md[:m.start(2)] + body + ("\n\n" + rest.lstrip("\n") if rest.strip() else "\n")
-    return md.rstrip() + "\n" if md.endswith("\n") else md.rstrip()
+    out = md.rstrip() + "\n" if md.endswith("\n") else md.rstrip()
+    # 沒補任何東西 (只有結尾空白不同) 時原樣回傳 (P100：結尾的「\n\n」「 \n」被收成一個「\n」，第二次整理才穩定)
+    return orig if out.rstrip() == orig.rstrip() else out
 
 
 
