@@ -102,8 +102,10 @@ SUMMARY_MAP_KEEP_ALIVE_MAX = 1800
 SUMMARY_PREMAP = os.environ.get("PI5_SUMMARY_PREMAP", "1") == "1"
 SUMMARY_PREMAP_LAG = int(os.environ.get("PI5_SUMMARY_PREMAP_LAG", "1000"))     # 尾端保留不預先整理的字數
 SUMMARY_PREMAP_POLL_S = 10.0
-# 輪流 NPU 模式也預先整理 (只在這場用不到 Whisper、LLM 還常駐時)；PI5_SUMMARY_PREMAP_ALT=0／false／off／no 關。
-SUMMARY_PREMAP_ALT = os.environ.get("PI5_SUMMARY_PREMAP_ALT", "1").strip().lower() not in ("0", "false", "off", "no")
+# 輪流 NPU 模式也預先整理 (只在這場用不到 Whisper、LLM 還常駐時)；PI5_SUMMARY_PREMAP_ALT=1／true／on／yes 開。
+# 預設關 (12-05 .228 30 分 SenseVoice：紀要 331.6 → 153.7 s、recap／topic 1.0，但 fixture facts 115 → 105：
+# 4B 逐段整理有時只列「- 議題名稱：X」(重跑那兩段 3 次有 1–2 次)，預先整理讓更多段交給 4B → 先修這個再評估)。
+SUMMARY_PREMAP_ALT = os.environ.get("PI5_SUMMARY_PREMAP_ALT", "0").strip().lower() in ("1", "true", "on", "yes")
 # 沒有辨識到人聲時的逐字稿 (即時切片與母帶轉錄都空)：不送 LLM 出紀要 (2026-12-01 .229 試按出 bug)
 NO_SPEECH_TEXTS = frozenset({"（未能辨識出清晰人聲語音）", "（錄音結束，未能從耳麥中辨識出清晰人聲語音）"})
 
