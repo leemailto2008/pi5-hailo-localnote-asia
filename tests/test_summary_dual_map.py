@@ -28,16 +28,22 @@ NOTE = ("- 第{idx}段重點：王專員追蹤交期並在週五前回報主管\
 
 
 def _setup(monkeypatch, dual=True, recording=lambda: False, cpu_stop_after=None, cpu_template_only=False,
-           transcript=None, premap=None, cpu_delay=0.025, hailo_delay=0.01, hailo_empty_for=(), cpu_tiny=False):
+           transcript=None, premap=None, cpu_delay=0.025, hailo_delay=0.01, hailo_empty_for=(), cpu_tiny=False,
+           load_delay=0.0, retry_on=()):
     calls = {"hailo": [], "cpu": [], "cpu_stopped": [], "hailo_cancelled": []}
     monkeypatch.setattr(mm, "map_user_prompt", lambda piece, idx, total, lang="zh": f"IDX={idx}")
     monkeypatch.setattr(mm, "DUAL_MAP_POLL_S", 0.005)
 
-    async def fake_hailo(prompt, keep_alive=None, hailo_only=False, lang="zh", source=None, on_retry=None):
+    async def fake_hailo(prompt, keep_alive=None, hailo_only=False, lang="zh", source=None, on_retry=None, on_first_token=None):
         idx = int(re.search(r"IDX=(\d+)", prompt).group(1))
         calls["hailo"].append(idx)
         try:
+            if on_first_token is not None:   # 輪流模式錄完第一段：先載入模型，第一個字出來＝載完
+                await asyncio.sleep(load_delay)
+                on_first_token()
             await asyncio.sleep(hailo_delay(idx) if callable(hailo_delay) else hailo_delay)
+            if idx in retry_on and on_retry is not None:   # 寫壞要重寫 (stream_map_notes 重寫前呼叫 on_retry)
+                on_retry()
         except asyncio.CancelledError:
             calls["hailo_cancelled"].append(idx)
             raise
@@ -65,7 +71,8 @@ def _setup(monkeypatch, dual=True, recording=lambda: False, cpu_stop_after=None,
     monkeypatch.setattr(mm, "stream_map_notes", fake_hailo)
     monkeypatch.setattr(mm, "stream_map_notes_cpu", fake_cpu)
     # 不必先載入 LLM (共用模式／常駐)：不然單獨跑這個檔時 llm_backend 沒用過 → 當成輪流模式要載入 (第一段多帶 on_first_token)
-    monkeypatch.setattr(mm, "_llm_must_load_now", lambda metrics: False)
+    monkeypatch.setattr(mm, "_llm_must_load_now", lambda metrics: load_delay > 0)
+    monkeypatch.setattr(mm, "_hailo_summary_model", lambda: "qwen3:4b")
     monkeypatch.setattr(mm, "_recording_active", recording)
     monkeypatch.setattr(mm, "_dual_map_available", lambda: True)
     monkeypatch.setattr(mm, "SUMMARY_DUAL_MAP", dual)
@@ -295,3 +302,37 @@ def test_cpu_keeps_working_after_one_bad_chunk(monkeypatch):
     assert job.status.metrics["summary_cpu_chunks"] >= 1
     found = [int(n) for n in re.findall(r"第(\d+)段重點", out)]
     assert found == sorted(found) and len(found) == len(set(found)) and total in found
+
+
+def test_dual_map_extra_shared_with_cpu_lane():
+    """Hailo 多花的時間 (重寫、CPU 交回的段)：CPU 那一路還在做、也還有段可拿時兩路分攤，整體只晚 secs×c/(h+c)。"""
+    f = mm.dual_map_extra
+    assert f(50.0, [80.0], [100.0], False) == 50.0
+    assert abs(f(90.0, [80.0], [100.0], True) - 50.0) < 1e-9
+    prior = mm.SUMMARY_MAP_SEC_PER_CHUNK
+    assert abs(f(prior, [], [], True) - prior * mm.DUAL_MAP_CPU_PRIOR_S / (prior + mm.DUAL_MAP_CPU_PRIOR_S)) < 1e-9
+    # 12-05 .228 Whisper 60 分 (aecadcb)：預估 528.1 s；CPU 交回 1 段 (當時 Hailo 只做完含載入的第一段、CPU 一段 132.7 s)、
+    # Hailo 第 11 段第一次寫 48 s 重寫；實際 586.2 s (原本的加法約 754 s)
+    est = 528.1 + f(prior, [], [132.7], True) + f(48.0, [81.4], [132.7, 68.4], True)
+    assert abs(est - 586.2) / 586.2 < 0.05
+
+
+def test_model_load_not_counted_when_first_chunk_retries(monkeypatch):
+    """輪流模式錄完第一段要先載入 4B：那段重寫時只加第一個字出來之後的時間 (預估本來就含載入)。"""
+    added = []
+    monkeypatch.setattr(mm.MeetingJobManager, "_add_est_extra", lambda self, secs: added.append(secs))
+    _setup(monkeypatch, dual=False, load_delay=0.3, hailo_delay=0.02, retry_on={1})
+    assert len(added) == 1 and 0 <= added[0] < 0.15
+
+
+def test_cpu_handback_extra_uses_hailo_chunks_without_model_load(monkeypatch):
+    """CPU 交回的段：剩餘時間照 Hailo 不含載入模型的每段秒數加 (12-05 Whisper 60 分：照含載入的第一段加了 177.8 s)。"""
+    added = []
+    monkeypatch.setattr(mm.MeetingJobManager, "_add_est_extra", lambda self, secs: added.append(secs))
+    probe = _transcript()
+    job, calls, out = _setup(monkeypatch, cpu_tiny={0}, transcript=probe)   # 先量總段數
+    total = job.status.metrics["summary_chunks"]
+    added.clear()
+    job, calls, out = _setup(monkeypatch, cpu_tiny={total}, transcript=probe, load_delay=0.3, hailo_delay=0.05, cpu_delay=0.5)
+    assert calls["cpu"][0] == total and total in calls["hailo"]
+    assert len(added) == 1 and 0 < added[0] < 0.1          # 含載入的第一段約 0.35 s 不算進去
