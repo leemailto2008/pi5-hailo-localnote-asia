@@ -240,6 +240,20 @@ def dual_map_extra(secs: float, hailo_secs: List[float], cpu_secs: List[float], 
     return secs * c / (h + c)
 
 
+def inflight_eta(now: float, hailo_t0: Optional[float], hailo_loading: bool, hailo_secs: List[float],
+                 cpu_t0s: List[float], cpu_secs: List[float]) -> float:
+    """分段整理最後 (每段都已經有人在做) 還要多久：兩路手上那段照各路每段平均秒數 (Hailo 不含載入) 還剩多少，取最大 (至少 0)；
+    Hailo 那段還在載入模型就再加 LLM_LOAD_EST_S。總預估偏低時網頁原本停在「剩 1 秒」(12-06 .228 Whisper 30 分：
+    預估 303 s、實際 327 s，94%「剩 1 秒」約 30 s；最後一段 4B 剛做 61 s、平均 79 s → 這裡算剩 18 s)。"""
+    h = sum(hailo_secs) / len(hailo_secs) if hailo_secs else float(SUMMARY_MAP_SEC_PER_CHUNK)
+    c = sum(cpu_secs) / len(cpu_secs) if cpu_secs else DUAL_MAP_CPU_PRIOR_S
+    rem = [0.0]
+    if hailo_t0 is not None:
+        rem.append(h + (LLM_LOAD_EST_S if hailo_loading else 0.0) - (now - hailo_t0))
+    rem += [c - (now - t0) for t0 in cpu_t0s]
+    return max(rem)
+
+
 LLM_LOAD_EST_S = 70.0   # 輪流 NPU 模式錄完重新載入 qwen3:4b (.228 實測 67–74 s；.229 16 GB 主機較快)
 # 短會議 (不超過單次上限) 也切兩半、4B＋CPU 兩路同時抽重點 (2026-12-05 .228 short_dual_ab／ab2，中文 3／5 分逐字稿 665–1057 字)：
 # 4B 單次整理 107–162 s (約 2 token/s 寫 250–340 token)，比 10 分會議分段兩路還慢；切兩半 (本程式路徑，5 份×2 輪) 40–75 s，
@@ -882,6 +896,7 @@ class MeetingJobManager:
         self._premap_lang: str = ""            # 預先整理用的提示詞語言 (detect_language)；跟錄音後整份逐字稿的語言不同就不沿用
         self._hailo_pinned: bool = False   # map 階段讓 hailo-ollama 模型常駐 NPU 中
         self._map_progress_cap: int = 0        # 分段整理時進度條計時器的上限 (下一段做完時的進度減 1)
+        self._map_tail_eta: Optional[Callable[[], Optional[float]]] = None   # 分段整理最後還要多久 (_hierarchical_summary_body 設)
         self._summary_est_extra: float = 0.0   # 分段整理中 CPU 交回 Hailo 的段加的預估秒數 (網頁剩餘時間)
         # 一場會議整理完成 (state=done) 後呼叫 on_meeting_done(job_id)：main.py 用來自動跑高精度逐字稿
         self.on_meeting_done: Optional[Callable[[str], None]] = None
@@ -1879,6 +1894,7 @@ class MeetingJobManager:
                                                          load_s=LLM_LOAD_EST_S if llm_load_first else 0.0)
             self.status.metrics["summary_est_s"] = round(est_total_llm_sec, 1)   # 進度條預估，e2e 記下來和 llm_duration 比
             self._map_progress_cap = 0   # 分段整理時由 _hierarchical_summary_body 設
+            self._map_tail_eta = None     # 同上：每段都有人在做之後，照兩路手上那段算剩幾秒
             self._summary_est_extra = 0.0   # 分段整理中 CPU 交回 Hailo 的段：網頁剩餘時間加上 Hailo 多做的時間
 
             async def _llm_ticker():
@@ -1887,7 +1903,8 @@ class MeetingJobManager:
                     elapsed_llm = time.time() - llm_start
                     est_now = est_total_llm_sec + self._summary_est_extra
                     pct = min(96, int(65 + (elapsed_llm / est_now) * 30))
-                    rem_eta = max(1.0, est_now - elapsed_llm)
+                    tail = self._map_tail_eta() if is_long_hierarchical and self._map_tail_eta is not None else None
+                    rem_eta = max(1.0, est_now - elapsed_llm if tail is None else tail)
                     if not is_long_hierarchical:
                         self.status.progress = pct
                         if llm_load_first and not self.status.summary_stream:   # 還沒出第一個字：在載入模型，不是在打字
@@ -2200,6 +2217,16 @@ class MeetingJobManager:
         cpu_rejected: set = set()       # CPU 寫壞交回 Hailo 的段 (CPU 不再拿)
         hailo_plain: List[float] = []   # Hailo 每段秒數，不含要先載入模型的那段 (網頁剩餘時間用)
         cpu_alive = [False]             # CPU 那一路還在做
+        hailo_now: Dict[str, Any] = {"t0": None, "loading": False}   # Hailo 手上那段開始寫的時間、是否還在載入 (剩餘時間用)
+        cpu_started: Dict[int, float] = {}                          # CPU 手上那段 → 開始時間
+
+        def tail_eta() -> Optional[float]:
+            """每段都有人在做了 (todo 空)：照兩路手上那段算還要幾秒；還有段沒人拿就 None (照總預估)。"""
+            if todo:
+                return None
+            return inflight_eta(time.time(), hailo_now["t0"], hailo_now["loading"], hailo_plain,
+                                list(cpu_started.values()), durations["cpu"])
+        self._map_tail_eta = tail_eta
 
         def cancelled() -> bool:
             return bool(self._cancellation_token and self._cancellation_token.is_set())
@@ -2319,11 +2346,13 @@ class MeetingJobManager:
                 t_req, text, label = time.time(), "", "-"
                 t_work = [t_req]          # 這段開始寫的時間；要先載入模型的那段＝第一個字出來 (載完)
                 loading = bool(load_note)
+                hailo_now["t0"], hailo_now["loading"] = t_req, loading
                 if load_note:   # 只有第一段要載入；第一個字出來＝載完，拿掉「先載入」
                     self.status.msg = loading_msg = f"📝 {kind}：第 {slot + 1}/{total} 段 ({load_note.pop()})..."
 
                     def loaded(loading_msg=loading_msg, plain_msg=plain_msg, t_work=t_work) -> None:
                         t_work[0] = time.time()
+                        hailo_now["t0"], hailo_now["loading"] = t_work[0], False
                         if self.status.msg == loading_msg:
                             self.status.msg = plain_msg
                             self.notify_status_update()
@@ -2334,7 +2363,10 @@ class MeetingJobManager:
                 ka = plan[slot]   # None = 這是載入視窗的最後一段，完成即卸載
                 # 這段寫壞要重寫：網頁剩餘時間加上第一次用掉的時間 (12-05 D 30 分：錄完最後一段 4B 重寫，預估 67 s、實際 125 s)；
                 # 載入模型的時間不算 (預估本來就含載入)
-                extra["on_retry"] = lambda t_work=t_work: hailo_extra(time.time() - t_work[0])
+                def retried(t_work=t_work) -> None:
+                    hailo_extra(time.time() - t_work[0])
+                    hailo_now["t0"] = time.time()   # 重寫＝再寫一段
+                extra["on_retry"] = retried
                 try:
                     self._hailo_pinned = True
                     text, backend = await stream_map_notes(map_user_prompt(chunks[slot - base], slot + 1, total, lang),
@@ -2349,6 +2381,7 @@ class MeetingJobManager:
                 if not loading:
                     hailo_plain.append(time.time() - t_req)
                 hailo_started[0] = None
+                hailo_now["t0"], hailo_now["loading"] = None, False
                 if await claim(slot):
                     await finish(slot, text, label, time.time() - t_req)
                 if ka is None and todo:
@@ -2361,6 +2394,7 @@ class MeetingJobManager:
                     return
                 t_req = time.time()
                 cpu_inflight.append(slot)
+                cpu_started[slot] = t_req
                 try:
                     text, backend, stopped = await stream_map_notes_cpu(
                         map_user_prompt(chunks[slot - base], slot + 1, total, lang), lang=lang,
@@ -2370,6 +2404,7 @@ class MeetingJobManager:
                     print(f"[MeetingMinutes] 第 {slot + 1}/{total} 段 CPU 整理失敗，交回 Hailo: {e}")
                 finally:
                     cpu_inflight.remove(slot)
+                    cpu_started.pop(slot, None)
                 if slot in finished:   # Hailo 同時做同一段、先寫完了 (hailo_race)：CPU 那一路收工
                     print(f"[MeetingMinutes] 第 {slot + 1}/{total} 段 Hailo 先寫完，CPU 那一路收工 ({time.time() - t_req:.1f}s)")
                     return
@@ -2424,6 +2459,7 @@ class MeetingJobManager:
         if todo and not cancelled():   # CPU 那一路在 Hailo 做完之後才交回的段
             await hailo_worker()
         if cancelled():
+            self._map_tail_eta = None
             return ""
         self.status.metrics["summary_cpu_chunks"] = len(cpu_done)
         self.status.metrics["summary_hailo_raced"] = len(hailo_raced)
@@ -2437,6 +2473,7 @@ class MeetingJobManager:
 
         self.status.metrics["summary_map_s"] = round(time.time() - t_map, 1)
         # 最後一段優先 (tail_lines) 是為了結尾總結；沒有總結的會議 (podcast) 各段平均挑，不讓最後幾分鐘佔掉一半摘要
+        self._map_tail_eta = None
         full_text = assemble_long_minutes(notes, body_todos=body_todos, tail_lines=4 if has_recap else 0, **limits)
         self.status.summary_stream = localize_minutes(full_text, lang)
         print(f"[MeetingMinutes] 長會議紀要完成：{total} 段，{time.time() - t_map:.1f}s")

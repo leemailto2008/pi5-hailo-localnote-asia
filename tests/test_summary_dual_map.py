@@ -30,7 +30,7 @@ NOTE = ("- 第{idx}段重點：王專員追蹤交期並在週五前回報主管\
 
 def _setup(monkeypatch, dual=True, recording=lambda: False, cpu_stop_after=None, cpu_template_only=False,
            transcript=None, premap=None, cpu_delay=0.025, hailo_delay=0.01, hailo_empty_for=(), cpu_tiny=False,
-           load_delay=0.0, retry_on=()):
+           load_delay=0.0, retry_on=(), on_hailo=None):
     calls = {"hailo": [], "cpu": [], "cpu_stopped": [], "hailo_cancelled": []}
     monkeypatch.setattr(mm, "map_user_prompt", lambda piece, idx, total, lang="zh": f"IDX={idx}")
     monkeypatch.setattr(mm, "DUAL_MAP_POLL_S", 0.005)
@@ -45,6 +45,8 @@ def _setup(monkeypatch, dual=True, recording=lambda: False, cpu_stop_after=None,
             await asyncio.sleep(hailo_delay(idx) if callable(hailo_delay) else hailo_delay)
             if idx in retry_on and on_retry is not None:   # 寫壞要重寫 (stream_map_notes 重寫前呼叫 on_retry)
                 on_retry()
+            if on_hailo is not None:
+                on_hailo(idx, job)
         except asyncio.CancelledError:
             calls["hailo_cancelled"].append(idx)
             raise
@@ -373,3 +375,22 @@ def test_cpu_keeps_going_after_two_bad_chunks_when_most_are_good(monkeypatch):
     assert all(b in calls["hailo"] for b in bad)
     found = [int(n) for n in re.findall(r"第(\d+)段重點", out)]
     assert found == sorted(found) and len(found) == len(set(found))
+
+
+def test_inflight_eta():
+    """每段都有人在做之後：照兩路手上那段算剩幾秒 (12-06 .228 Whisper 30 分：預估 303、實際 327 s，94%「剩 1 秒」約 30 s)。"""
+    f = mm.inflight_eta
+    assert abs(f(100.0, 39.0, False, [79.4], [], []) - 18.4) < 1e-9       # 最後一段 4B 剛做 61 s、平均 79.4 s
+    prior = mm.SUMMARY_MAP_SEC_PER_CHUNK
+    assert abs(f(100.0, 90.0, True, [], [], []) - (prior + mm.LLM_LOAD_EST_S - 10)) < 1e-9   # 還在載入 4B
+    assert abs(f(100.0, None, False, [80.0], [80.0], [60.0]) - 40.0) < 1e-9   # 只剩 CPU 那段
+    assert f(100.0, 0.0, False, [80.0], [10.0], [60.0]) == 0.0               # 都超過平均：0 (網頁顯示至少 1 秒)
+
+
+def test_tail_eta_only_when_every_chunk_is_taken(monkeypatch):
+    seen = {}
+    job, calls, out = _setup(monkeypatch, dual=False, on_hailo=lambda idx, j: seen.setdefault(idx, j._map_tail_eta()))
+    total = job.status.metrics["summary_chunks"]
+    assert all(seen[i] is None for i in range(1, total))                    # 還有段沒人拿：照總預估
+    assert seen[total] is not None and 0 <= seen[total] < 1                 # 最後一段：照 Hailo 平均每段秒數算
+    assert job._map_tail_eta is None                                        # 做完清掉
