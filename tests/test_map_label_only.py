@@ -59,3 +59,21 @@ def test_no_retry_for_good_notes_or_english(monkeypatch):
     seen = _calls(monkeypatch, [LABEL_ONLY])
     asyncio.run(mm.stream_map_notes("P", lang="en"))
     assert len(seen) == 1
+
+
+SOURCE = "第五個議題是客戶訂單。" + "臺中的聯華精密希望在3月17日前拿到500臺車用鏡頭樣品，他們對單價有意見，希望降價10%。" * 12
+
+
+def test_retry_when_too_little_is_kept(monkeypatch):
+    """不是「- 議題名稱：」的寫壞形式 (12-05 B2 預先整理第 2 段 998 → 33 字)：給了這段逐字稿就看 compact_notes 後剩多少。"""
+    tiny = "- 溫控模組\n- 供應商"
+    seen = _calls(monkeypatch, [tiny, GOOD])
+    assert asyncio.run(mm.stream_map_notes("P", lang="zh", source=SOURCE))[0] == GOOD and len(seen) == 2
+    seen = _calls(monkeypatch, [tiny, "- 預算"])                            # 重寫的留下更少：用第一次的
+    assert asyncio.run(mm.stream_map_notes("P", lang="zh", source=SOURCE))[0] == tiny
+    seen = _calls(monkeypatch, [tiny])                                     # 這段本來就短 (< 500 字)：不重寫
+    asyncio.run(mm.stream_map_notes("P", lang="zh", source=SOURCE[:200]))
+    assert len(seen) == 1
+    seen = _calls(monkeypatch, [GOOD])                                     # 寫得好：不重寫
+    asyncio.run(mm.stream_map_notes("P", lang="zh", source=SOURCE))
+    assert len(seen) == 1

@@ -107,7 +107,7 @@ def _map_msgs(monkeypatch, text, chunk_chars, must_load):
     class _Backend:
         is_hailo, label = True, "Hailo fake"
 
-    async def fake_hailo(prompt, keep_alive=None, hailo_only=False, lang="zh", on_first_token=None):
+    async def fake_hailo(prompt, keep_alive=None, hailo_only=False, lang="zh", on_first_token=None, source=None):
         msgs.append(job.status.msg)
         progress.append((job.status.progress, job._map_progress_cap))
         if on_first_token is not None:   # 第一個字出來＝模型載完

@@ -123,15 +123,30 @@ def label_only_notes(text: str) -> bool:
     return sum(1 for ln in lines if _LABEL_ONLY_LINE.match(ln)) * 2 >= len(lines)
 
 
+MAP_RETRY_SOURCE_MIN, MAP_RETRY_KEPT_MIN = 500, 50   # 這麼長的一段 (字) 整理完 (compact_notes 後) 不到這麼多字就重寫
+
+
 async def stream_map_notes(prompt: str, keep_alive: Optional[int] = None, hailo_only: bool = False, lang: str = "zh",
-                           on_first_token: Optional[Callable[[], None]] = None):
-    """逐段抽重點 (_stream_map_notes_once)；中文只列出議題名稱時 (label_only_notes) 補一句要求寫內容再寫一次 (只重寫一次)。"""
+                           on_first_token: Optional[Callable[[], None]] = None, source: Optional[str] = None):
+    """逐段抽重點 (_stream_map_notes_once)；中文寫壞時補一句要求寫內容、重寫一次：只列出議題名稱 (label_only_notes)，
+    或給了這段逐字稿 (source，>= MAP_RETRY_SOURCE_MIN 字) 而 compact_notes 後不到 MAP_RETRY_KEPT_MIN 字
+    (12-05 B2 預先整理第 2 段 998 → 33 字、寫滿 160 token，形式不是「- 議題名稱：」，只看格式抓不到)。
+    重寫的結果不是只列名稱、而且留下的比第一次多才用。"""
     text, backend = await _stream_map_notes_once(prompt, keep_alive, hailo_only, lang, on_first_token)
-    if lang == "zh" and label_only_notes(text):
-        print("[MeetingMinutes] 逐段重點只列了議題名稱，要求寫出內容再寫一次")
+    if lang != "zh":
+        return text, backend
+    note_len = LANG_LIMITS["zh"]["note_len"]
+
+    def kept(t: str) -> int:
+        return len(compact_notes(t or "", max_len=note_len, source=source)) if source else 0
+    first_kept = kept(text)
+    short = bool(source) and len(source) >= MAP_RETRY_SOURCE_MIN and first_kept < MAP_RETRY_KEPT_MIN
+    if label_only_notes(text) or short:
+        why = "只列了議題名稱" if label_only_notes(text) else f"整理完只剩 {first_kept} 字"
+        print(f"[MeetingMinutes] 逐段重點{why}，要求寫出內容再寫一次 (第一次：{(text or '')[:80]!r})")
         retry, retry_backend = await _stream_map_notes_once(prompt + "\n" + MAP_LABEL_ONLY_RETRY_NOTE, keep_alive, hailo_only,
                                                             lang, None)
-        if retry and not label_only_notes(retry):
+        if retry and not label_only_notes(retry) and (not source or kept(retry) > first_kept):
             return retry, retry_backend
     return text, backend
 
@@ -1411,7 +1426,7 @@ class MeetingJobManager:
                         # 用串流：錄音結束時取消串流，hailo-ollama 會立刻停止生成 (非串流請求取消後伺服器仍會跑完，
                         # 228 實測下一個請求要多等 32 s)，NPU 才能馬上回去處理最後幾段逐字稿
                         text, _backend = await stream_map_notes(map_user_prompt(piece, idx, 0, lang_now), hailo_only=True,
-                                                                lang=lang_now)   # 錄音中不可退回 CPU
+                                                                lang=lang_now, source=piece)   # 錄音中不可退回 CPU
                     except LLMError as e:
                         print(f"[MeetingMinutes] 錄音中預先整理第 {idx} 段失敗，停止預先整理: {e}")
                         return
@@ -2176,7 +2191,7 @@ class MeetingJobManager:
             t_req = time.time()
             self._hailo_pinned = True
             task = asyncio.ensure_future(stream_map_notes(map_user_prompt(chunks[slot - base], slot + 1, total, lang),
-                                                          keep_alive=plan[slot], lang=lang))
+                                                          keep_alive=plan[slot], lang=lang, source=chunks[slot - base]))
             while not task.done():
                 await asyncio.wait({task}, timeout=DUAL_MAP_POLL_S)
                 if not task.done() and (slot in finished or cancelled()):
@@ -2234,7 +2249,7 @@ class MeetingJobManager:
                 try:
                     self._hailo_pinned = True
                     text, backend = await stream_map_notes(map_user_prompt(chunks[slot - base], slot + 1, total, lang),
-                                                           keep_alive=ka, lang=lang, **extra)
+                                                           keep_alive=ka, lang=lang, source=chunks[slot - base], **extra)
                     if backend is not None:
                         self.status.metrics["llm_backend"] = label = backend.label
                     if ka is None and backend is not None and backend.is_hailo:
