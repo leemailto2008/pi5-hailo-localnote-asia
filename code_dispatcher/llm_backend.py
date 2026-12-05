@@ -180,6 +180,7 @@ class LLMBackend:
         num_predict: int = 200,
         top_p: Optional[float] = None,
         hailo_keep_alive: Optional[int] = None,
+        cpu_keep_alive: int = 0,
     ) -> Dict[str, Any]:
         options: Dict[str, Any] = {"temperature": temperature, "num_predict": num_predict}
         if top_p is not None:
@@ -211,8 +212,9 @@ class LLMBackend:
                 payload["keep_alive"] = max(ka, HAILO_KEEP_ALIVE)
         else:
             # 2026-10-27：LLM 以 Hailo NPU 為主，CPU Ollama 只是備援。原本 "24h" 讓 qwen2.5:3b 一旦被用到就常駐 2.4 GB
-            # 到隔天 (e2e RAM 峰值 4.1 GB、swap +247 MB)；改為用完即卸載。
-            payload["keep_alive"] = 0
+            # 到隔天 (e2e RAM 峰值 4.1 GB、swap +247 MB)；改為用完即卸載。cpu_keep_alive：連續送好幾段的呼叫端 (紀要分段兩路
+            # 的 CPU 那一路) 留幾秒，下一段不必重新載入 (12-06 .228：每段重開 llama-server 約 5.3 s)；最後一段後幾秒內就卸。
+            payload["keep_alive"] = max(0, int(cpu_keep_alive))
             options["num_thread"] = 4
         return payload
 
@@ -473,6 +475,7 @@ async def aiter_chat_stream(
     hailo_retry_wait: float = 5.0,
     hailo_only: bool = False,
     cpu_first: bool = False,
+    cpu_keep_alive: int = 0,
 ) -> AsyncIterator[Tuple[str, bool, LLMBackend]]:
     """hailo_retries：Hailo 在第一個 token 前就失敗時，先等 hailo_retry_wait 秒重試幾次，再換下一個後端。
     2026-11-02 228 容錯測試：長會議整理途中重啟 hailo-ollama，原本立刻改用 CPU Ollama (qwen2.5:3b)，
@@ -488,7 +491,8 @@ async def aiter_chat_stream(
         for attempt in range(attempts):
             if backend.is_hailo:
                 await asyncio.to_thread(_free_npu_for_llm)
-            payload = backend.build_chat_payload(messages, stream=True, temperature=temperature, num_predict=num_predict, hailo_keep_alive=hailo_keep_alive)
+            payload = backend.build_chat_payload(messages, stream=True, temperature=temperature, num_predict=num_predict,
+                                                 hailo_keep_alive=hailo_keep_alive, cpu_keep_alive=cpu_keep_alive)
             emitted = False
             try:
                 async with _hailo_activity(backend.is_hailo, backend.name), httpx.AsyncClient(timeout=timeout) as client:

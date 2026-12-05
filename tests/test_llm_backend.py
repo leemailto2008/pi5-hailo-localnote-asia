@@ -54,6 +54,9 @@ def test_cpu_payload(monkeypatch):
     assert p["keep_alive"] == 0 and p["stream"] is True
     assert p["options"] == {"temperature": 0.2, "num_predict": 200, "top_p": 0.9, "num_thread": 4}
     assert "think" not in p
+    p = lb.CPU_BACKEND.build_chat_payload([{"role": "user", "content": "x"}], stream=True, cpu_keep_alive=20)
+    assert p["keep_alive"] == 20                              # 紀要分段兩路的 CPU 那一路：下一段不必重新載入
+    assert lb.CPU_BACKEND.build_chat_payload([{"role": "user", "content": "x"}], stream=True, cpu_keep_alive=-5)["keep_alive"] == 0
 
 
 def test_hailo_payload_exclusive_and_shared(monkeypatch):

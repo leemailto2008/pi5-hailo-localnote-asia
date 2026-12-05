@@ -138,7 +138,14 @@ def label_only_notes(text: str) -> bool:
 
 
 MAP_RETRY_SOURCE_MIN, MAP_RETRY_KEPT_MIN = 500, 50   # 這麼長的一段 (字) 整理完 (compact_notes 後) 不到這麼多字就重寫
-CPU_MAP_REJECT_MAX = 2   # 分段兩路：CPU 寫壞 (交回 Hailo) 這麼多段就收工
+CPU_MAP_REJECT_MAX = 2   # 分段兩路：CPU 寫壞 (交回 Hailo) 這麼多段、而且不比寫好的段少，就收工
+
+
+def cpu_lane_should_quit(rejected: int, accepted: int) -> bool:
+    """CPU 那一路寫壞 rejected 段、寫好 accepted 段時要不要收工：寫壞至少 CPU_MAP_REJECT_MAX 段、而且不比寫好的少
+    (podcast 那種整場內容不合 CPU 模型、每段都只照抄範例標籤)。12-06 .228 regenerate WH60 C 逐字稿：CPU 寫好 4 段、
+    寫壞 2 段 (0／42 字) 就整路收工，剩 3 段 4B 一個人做，紀要 794 s (同逐字稿實錄兩路 509 s)。"""
+    return rejected >= CPU_MAP_REJECT_MAX and rejected >= accepted
 
 
 async def stream_map_notes(prompt: str, keep_alive: Optional[int] = None, hailo_only: bool = False, lang: str = "zh",
@@ -208,6 +215,9 @@ DUAL_MAP_POLL_S = 0.5
 # 最後剩一段時給「預計比較早做完」的那一路 (2026-11-15 服務內 GS3 30 分：Hailo 做完第 3 段的同一秒 CPU 搶到第 4 段，
 # CPU 做了 58 s、Hailo 閒著 → 整理 172 s；同一份實驗稿 Hailo 4 段、CPU 2 段時 142–146 s)。還沒量到時用 .228 實測的每段秒數。
 DUAL_MAP_HAILO_PRIOR_S, DUAL_MAP_CPU_PRIOR_S = 36.0, 60.0
+# CPU 那一路每段請求留 qwen2.5:3b 幾秒 (llm_backend 預設 0＝用完即卸)：下一段接著送，不必每段重開 llama-server
+# (12-06 .228 regenerate WH60 C：每段載入約 5.3 s)。那一路最後一段之後幾秒就卸，不跟會後高精度逐字稿搶記憶體。0＝照舊。
+DUAL_MAP_CPU_KEEP_ALIVE = int(os.environ.get("PI5_DUAL_MAP_CPU_KEEP_ALIVE", "20"))
 
 
 def cpu_should_take_last(hailo_secs: List[float], cpu_secs: List[float], hailo_elapsed: Optional[float]) -> bool:
@@ -460,7 +470,7 @@ async def stream_map_notes_cpu(prompt: str, lang: str = "zh", should_stop: Optio
         acc, backend = "", None
         async with aclosing(aiter_chat_stream(prompt, system=lim["map_sys"], temperature=0.2,
                                               num_predict=160 if lang == "zh" else 220, timeout=180.0,
-                                              cpu_first=True)) as stream:
+                                              cpu_first=True, cpu_keep_alive=DUAL_MAP_CPU_KEEP_ALIVE)) as stream:
             async for tok, _done, b in stream:
                 backend = b
                 if tok:
@@ -2386,9 +2396,9 @@ class MeetingJobManager:
                             # 4B 做完第 5 段 94.9 s 再做第 6 段 135.1 s，錄完 230 s)；CPU 還會繼續做別段時兩路分攤 (hailo_extra)
                             took = hailo_plain
                             hailo_extra(sum(took) / len(took) if took else float(SUMMARY_MAP_SEC_PER_CHUNK),
-                                        shared=len(cpu_rejected) < CPU_MAP_REJECT_MAX)
+                                        shared=not cpu_lane_should_quit(len(cpu_rejected), len(cpu_done)))
                     print(f"[MeetingMinutes] 第 {slot + 1}/{total} 段 CPU 沒有寫出重點 (整理完 {len(cpu_kept)} 字)，交回 Hailo")
-                    if len(cpu_rejected) >= CPU_MAP_REJECT_MAX:   # 一直寫壞 (例如內容不合 CPU 模型)：不再佔 CPU
+                    if cpu_lane_should_quit(len(cpu_rejected), len(cpu_done)):   # 一直寫壞 (例如內容不合 CPU 模型)：不再佔 CPU
                         print(f"[MeetingMinutes] CPU 那一路寫壞 {len(cpu_rejected)} 段，收工")
                         return
                     continue

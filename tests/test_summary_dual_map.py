@@ -1,6 +1,7 @@
 """長會議逐段整理同時用 Hailo 與 CPU Ollama (2026-11-15)：Hailo 從前面、CPU 從後面，每段只整理一次、順序不亂；
 開始錄音時 CPU 那一路停下、把那段交回 Hailo；關掉或 CPU 不可用時跟以前一樣全部給 Hailo。"""
 import asyncio
+import os
 import re
 import sys
 import types
@@ -336,3 +337,39 @@ def test_cpu_handback_extra_uses_hailo_chunks_without_model_load(monkeypatch):
     job, calls, out = _setup(monkeypatch, cpu_tiny={total}, transcript=probe, load_delay=0.3, hailo_delay=0.05, cpu_delay=0.5)
     assert calls["cpu"][0] == total and total in calls["hailo"]
     assert len(added) == 1 and 0 < added[0] < 0.1          # 含載入的第一段約 0.35 s 不算進去
+
+
+def test_cpu_lane_keeps_model_between_chunks(monkeypatch):
+    """CPU 那一路每段請求帶 keep_alive (DUAL_MAP_CPU_KEEP_ALIVE)：下一段不必重開 llama-server (12-06 .228 每段約 5.3 s)。"""
+    seen = {}
+
+    async def fake_stream(prompt, **kwargs):
+        seen.update(kwargs)
+        yield "- 採購：供應商下週到貨，王專員追蹤", True, _Backend(False)
+
+    monkeypatch.setattr(mm, "aiter_chat_stream", fake_stream)
+    text, backend, stopped = asyncio.run(mm.stream_map_notes_cpu("IDX=1"))
+    assert not stopped and text and seen["cpu_first"] is True
+    assert seen["cpu_keep_alive"] == mm.DUAL_MAP_CPU_KEEP_ALIVE == int(os.environ.get("PI5_DUAL_MAP_CPU_KEEP_ALIVE", "20"))
+
+
+def test_cpu_lane_quits_only_when_bad_chunks_dominate():
+    q = mm.cpu_lane_should_quit
+    assert not q(1, 0)                          # 寫壞 1 段：繼續
+    assert q(2, 0) and q(2, 1) and q(2, 2)      # 寫壞 2 段、不比寫好的少：收工 (podcast 每段照抄範例標籤)
+    assert not q(2, 4) and not q(3, 4)          # 12-06 regenerate：寫好 4 段、寫壞 2 段原本就收工
+    assert q(4, 4)
+
+
+def test_cpu_keeps_going_after_two_bad_chunks_when_most_are_good(monkeypatch):
+    """CPU 前面幾段寫好、之後寫壞 2 段：不收工，繼續拿別段 (每段只採用一次、順序不亂)。"""
+    probe = _transcript() * 2                   # 約 14 段 (寫壞 2 段之後還有段可拿)
+    job, calls, out = _setup(monkeypatch, transcript=probe)   # 先量總段數
+    total = job.status.metrics["summary_chunks"]
+    bad = {total - 3, total - 4}               # CPU 從後面拿：第 4、5 個拿到的段寫壞
+    job, calls, out = _setup(monkeypatch, cpu_tiny=bad, cpu_delay=0.02, hailo_delay=0.08, transcript=probe)
+    assert calls["cpu"][:3] == [total, total - 1, total - 2]
+    assert len(calls["cpu"]) > 5                # 寫壞 2 段後還繼續
+    assert all(b in calls["hailo"] for b in bad)
+    found = [int(n) for n in re.findall(r"第(\d+)段重點", out)]
+    assert found == sorted(found) and len(found) == len(set(found))
