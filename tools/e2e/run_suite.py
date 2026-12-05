@@ -6,6 +6,7 @@ usage (在 Pi 上，app 閒置時):
   run_suite.py --minutes 1 3 5 10 15 30           # full (nightly)
   run_suite.py --minutes 5 --allow-bypass         # 只測錄音 + STT
   run_suite.py --en en_short en_long              # 英文會議（fixtures/meeting_<name>.json）
+  run_suite.py --en en_30min                       # 英文長會議 (meeting_gen_en.py＋gen_test_audio.py --lang en)
   run_suite.py --minutes 5 --play-sink alsa_output.usb-X --source alsa_input.usb-X   # 聲學：實體喇叭→麥克風
 exit code：任一門檻失敗 → 1 (--no-fail 時一律 0)
 """
@@ -99,8 +100,10 @@ def write_markdown(path, cases, meta):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--minutes", nargs="+", type=float, default=None, help="數字長度案例；只給 --en 時不預設跑 1 3")
-    ap.add_argument("--en", nargs="+", default=[], choices=["en_short", "en_long", "fr_short", "ja_short", "es_short", "ar_short", "ms_short"],
-                    help="外語測試會議 (英文 en_short／en_long；12-02 起 en_short 的翻譯版：法 fr_short、日 ja_short、西 es_short、阿 ar_short、馬來 ms_short)")
+    ap.add_argument("--en", nargs="+", default=[], choices=["en_short", "en_long", "en_10min", "en_30min", "en_60min",
+                                                            "fr_short", "ja_short", "es_short", "ar_short", "ms_short"],
+                    help="外語測試會議 (英文 en_short／en_long；12-06 起英文長會議 en_<分>min (meeting_gen_en)；"
+                         "12-02 起 en_short 的翻譯版：法 fr_short、日 ja_short、西 es_short、阿 ar_short、馬來 ms_short)")
     ap.add_argument("--data", default=os.environ.get("LN_E2E_DATA", "/home/pi/ln_e2e/data"), help="測試 WAV 目錄")
     ap.add_argument("--fixtures", default=os.path.join(HERE, "fixtures"))
     ap.add_argument("--thresholds", default=os.path.join(HERE, "thresholds.json"))

@@ -1,0 +1,7136 @@
+{
+ "schema": 1,
+ "title": "English test meeting 30 min (en_30min)",
+ "minutes": 30.0,
+ "lang": "en",
+ "target_s": 1800.0,
+ "est_s": 1809.3,
+ "speakers": {
+  "A": "en-US-GuyNeural",
+  "B": "en-US-JennyNeural",
+  "C": "en-US-AriaNeural"
+ },
+ "gaps": {
+  "lead_s": 1.0,
+  "tail_s": 1.5,
+  "line_s": 0.6,
+  "segment_s": 1.2
+ },
+ "segments": [
+  {
+   "name": "opening",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Okay, let's start today's weekly meeting. We have several topics to cover."
+    }
+   ]
+  },
+  {
+   "name": "T1travel",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 1 is travel. Next month Tom will visit Blue Harbor in Tokyo for 3 days."
+    },
+    {
+     "spk": "B",
+     "text": "The budget is 8 thousand dollars, and the flights are already booked."
+    },
+    {
+     "spk": "C",
+     "text": "After the trip, please report at the weekly meeting on August 9th."
+    }
+   ]
+  },
+  {
+   "name": "T2budget",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 2 is the budget. Next year the sales budget is 150 thousand dollars, and hardware takes 50 thousand dollars of that."
+    },
+    {
+     "spk": "B",
+     "text": "For headcount we need 3 more engineers."
+    },
+    {
+     "spk": "A",
+     "text": "Kevin will send the budget sheet to finance by December 8th."
+    }
+   ]
+  },
+  {
+   "name": "T3training",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 3 is training. There is a presentation skills course on June 3rd with 20 seats."
+    },
+    {
+     "spk": "C",
+     "text": "8 people have signed up so far, so 12 seats are left."
+    },
+    {
+     "spk": "A",
+     "text": "Every department, please send your names to Mary by Wednesday."
+    }
+   ]
+  },
+  {
+   "name": "T4trade show",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 4 is marketing. There is a trade show in Denver on December 27th, and the booth costs 30 thousand dollars."
+    },
+    {
+     "spk": "A",
+     "text": "We plan to show 4 products and need 6 people to help."
+    },
+    {
+     "spk": "B",
+     "text": "John owns the brochure and will deliver the first draft by Wednesday."
+    }
+   ]
+  },
+  {
+   "name": "T5firmware",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 5 is the firmware update for the industrial gateway. The reported problem is high power drain, and the fix should ship on November 13th."
+    },
+    {
+     "spk": "A",
+     "text": "John, please plan the testing. We need at least 10 rounds of regression tests."
+    },
+    {
+     "spk": "C",
+     "text": "Before the rollout we run it on 100 devices for three days, and update everything if there are no problems."
+    }
+   ]
+  },
+  {
+   "name": "T6quality",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 6 is a quality problem. Last month we had 18 customer complaints about the industrial gateway, mostly scratched housings."
+    },
+    {
+     "spk": "B",
+     "text": "The line added one more inspection station, and the defect rate went from 5 percent down to 1 percent."
+    },
+    {
+     "spk": "C",
+     "text": "Grace will bring an improvement report by June 27th."
+    }
+   ]
+  },
+  {
+   "name": "T7order",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 7 is a customer order. Summit Labs in Austin wants 200 industrial gateway samples by June 13th."
+    },
+    {
+     "spk": "B",
+     "text": "They think the unit price is too high and want a 6 percent discount."
+    },
+    {
+     "spk": "C",
+     "text": "I suggest we sign a 30-unit trial order first, keep the new quote, and talk again after the trial."
+    },
+    {
+     "spk": "A",
+     "text": "Agreed. Mary owns this and will reply to the customer by Wednesday."
+    }
+   ]
+  },
+  {
+   "name": "T8inventory",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 8 is inventory. We have 2,000 smart meter units in stock, enough for about 3 weeks."
+    },
+    {
+     "spk": "B",
+     "text": "The next batch of 500 units should arrive on December 6th."
+    },
+    {
+     "spk": "C",
+     "text": "If the Boston order comes early, Kevin will move stock."
+    }
+   ]
+  },
+  {
+   "name": "T9hiring",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 9 is hiring. sales has 3 open positions, and we have interviewed 12 candidates so far."
+    },
+    {
+     "spk": "A",
+     "text": "Next week there will be 3 more interviews, led by Linda."
+    },
+    {
+     "spk": "B",
+     "text": "We hope the new people can start by February 4th."
+    }
+   ]
+  },
+  {
+   "name": "T10safety",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 10 is safety. Last week there was a small accident at the assembly area. Nobody was hurt."
+    },
+    {
+     "spk": "A",
+     "text": "We installed 6 warning lights, and everyone must finish safety retraining by December 15th."
+    },
+    {
+     "spk": "C",
+     "text": "Susan is responsible."
+    }
+   ]
+  },
+  {
+   "name": "T11go-live",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 11 is the HR attendance system go-live. Data migration is 90 percent done."
+    },
+    {
+     "spk": "A",
+     "text": "The cutover is set for the night of October 7th, with about 6 hours of downtime."
+    },
+    {
+     "spk": "B",
+     "text": "Tom will notify all users."
+    }
+   ]
+  },
+  {
+   "name": "T12supplier",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 12 is a supplier issue. The battery cell from Nova Systems is delayed to June 16th, 14 days later than planned."
+    },
+    {
+     "spk": "C",
+     "text": "We are qualifying an alternative part, and its yield is 90 percent right now."
+    },
+    {
+     "spk": "A",
+     "text": "Tom, please confirm with them and report back on Thursday."
+    }
+   ]
+  },
+  {
+   "name": "T13travel",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 13 is travel. Next month Emily will visit Bright Optics in Seoul for 3 days."
+    },
+    {
+     "spk": "B",
+     "text": "The budget is 12 thousand dollars, and the flights are already booked."
+    },
+    {
+     "spk": "C",
+     "text": "After the trip, please report at the weekly meeting on May 8th."
+    }
+   ]
+  },
+  {
+   "name": "T14budget",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 14 is the budget. Next year the manufacturing budget is 150 thousand dollars, and hardware takes 20 thousand dollars of that."
+    },
+    {
+     "spk": "B",
+     "text": "For headcount we need 3 more engineers."
+    },
+    {
+     "spk": "A",
+     "text": "Grace will send the budget sheet to finance by August 17th."
+    }
+   ]
+  },
+  {
+   "name": "T15training",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 15 is training. There is a presentation skills course on January 5th with 20 seats."
+    },
+    {
+     "spk": "C",
+     "text": "12 people have signed up so far, so 8 seats are left."
+    },
+    {
+     "spk": "A",
+     "text": "Every department, please send your names to Kevin by Wednesday."
+    }
+   ]
+  },
+  {
+   "name": "T16trade show",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 16 is marketing. There is a trade show in Chicago on March 10th, and the booth costs 30 thousand dollars."
+    },
+    {
+     "spk": "A",
+     "text": "We plan to show 6 products and need 5 people to help."
+    },
+    {
+     "spk": "B",
+     "text": "David owns the brochure and will deliver the first draft by Wednesday."
+    }
+   ]
+  },
+  {
+   "name": "T17firmware",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 17 is the firmware update for the industrial gateway. The reported problem is Bluetooth disconnects, and the fix should ship on June 22nd."
+    },
+    {
+     "spk": "A",
+     "text": "Grace, please plan the testing. We need at least 5 rounds of regression tests."
+    },
+    {
+     "spk": "C",
+     "text": "Before the rollout we run it on 30 devices for three days, and update everything if there are no problems."
+    }
+   ]
+  },
+  {
+   "name": "T18quality",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 18 is a quality problem. Last month we had 18 customer complaints about the industrial gateway, mostly loose connectors."
+    },
+    {
+     "spk": "B",
+     "text": "The line added one more inspection station, and the defect rate went from 4 percent down to 1 percent."
+    },
+    {
+     "spk": "C",
+     "text": "Susan will bring an improvement report by November 25th."
+    }
+   ]
+  },
+  {
+   "name": "T19order",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 19 is a customer order. Nova Systems in Seattle wants 300 power supply samples by April 5th."
+    },
+    {
+     "spk": "B",
+     "text": "They think the unit price is too high and want a 5 percent discount."
+    },
+    {
+     "spk": "C",
+     "text": "I suggest we sign a 50-unit trial order first, keep the new quote, and talk again after the trial."
+    },
+    {
+     "spk": "A",
+     "text": "Agreed. Grace owns this and will reply to the customer by Monday."
+    }
+   ]
+  },
+  {
+   "name": "T20inventory",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 20 is inventory. We have 1,200 Bluetooth headset units in stock, enough for about 6 weeks."
+    },
+    {
+     "spk": "B",
+     "text": "The next batch of 500 units should arrive on November 22nd."
+    },
+    {
+     "spk": "C",
+     "text": "If the Boston order comes early, David will move stock."
+    }
+   ]
+  },
+  {
+   "name": "T21hiring",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 21 is hiring. manufacturing has 2 open positions, and we have interviewed 12 candidates so far."
+    },
+    {
+     "spk": "A",
+     "text": "Next week there will be 4 more interviews, led by Tom."
+    },
+    {
+     "spk": "B",
+     "text": "We hope the new people can start by August 18th."
+    }
+   ]
+  },
+  {
+   "name": "T22safety",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 22 is safety. Last week there was a small accident at warehouse two. Nobody was hurt."
+    },
+    {
+     "spk": "A",
+     "text": "We installed 8 warning lights, and everyone must finish safety retraining by March 2nd."
+    },
+    {
+     "spk": "C",
+     "text": "Grace is responsible."
+    }
+   ]
+  },
+  {
+   "name": "T23go-live",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 23 is the new ERP system go-live. Data migration is 90 percent done."
+    },
+    {
+     "spk": "A",
+     "text": "The cutover is set for the night of November 20th, with about 6 hours of downtime."
+    },
+    {
+     "spk": "B",
+     "text": "Tom will notify all users."
+    }
+   ]
+  },
+  {
+   "name": "T24supplier",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 24 is a supplier issue. The housing mold from Blue Harbor is delayed to September 4th, 14 days later than planned."
+    },
+    {
+     "spk": "C",
+     "text": "We are qualifying an alternative part, and its yield is 90 percent right now."
+    },
+    {
+     "spk": "A",
+     "text": "Linda, please confirm with them and report back on Thursday."
+    }
+   ]
+  },
+  {
+   "name": "T25travel",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 25 is travel. Next month Tom will visit Redwood Power in Bangkok for 4 days."
+    },
+    {
+     "spk": "B",
+     "text": "The budget is 12 thousand dollars, and the flights are already booked."
+    },
+    {
+     "spk": "C",
+     "text": "After the trip, please report at the weekly meeting on January 28th."
+    }
+   ]
+  },
+  {
+   "name": "T26budget",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 26 is the budget. Next year the sales budget is 200 thousand dollars, and hardware takes 40 thousand dollars of that."
+    },
+    {
+     "spk": "B",
+     "text": "For headcount we need 3 more engineers."
+    },
+    {
+     "spk": "A",
+     "text": "Susan will send the budget sheet to finance by August 6th."
+    }
+   ]
+  },
+  {
+   "name": "T27training",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 27 is training. There is a presentation skills course on August 13th with 40 seats."
+    },
+    {
+     "spk": "C",
+     "text": "28 people have signed up so far, so 12 seats are left."
+    },
+    {
+     "spk": "A",
+     "text": "Every department, please send your names to Peter by Monday."
+    }
+   ]
+  },
+  {
+   "name": "T28trade show",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 28 is marketing. There is a trade show in Phoenix on August 6th, and the booth costs 45 thousand dollars."
+    },
+    {
+     "spk": "A",
+     "text": "We plan to show 8 products and need 6 people to help."
+    },
+    {
+     "spk": "B",
+     "text": "Susan owns the brochure and will deliver the first draft by Thursday."
+    }
+   ]
+  },
+  {
+   "name": "T29firmware",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 29 is the firmware update for the smart meter. The reported problem is Bluetooth disconnects, and the fix should ship on September 3rd."
+    },
+    {
+     "spk": "A",
+     "text": "David, please plan the testing. We need at least 3 rounds of regression tests."
+    },
+    {
+     "spk": "C",
+     "text": "Before the rollout we run it on 50 devices for three days, and update everything if there are no problems."
+    }
+   ]
+  },
+  {
+   "name": "T30quality",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 30 is a quality problem. Last month we had 9 customer complaints about the industrial gateway, mostly loose connectors."
+    },
+    {
+     "spk": "B",
+     "text": "The line added one more inspection station, and the defect rate went from 5 percent down to 1 percent."
+    },
+    {
+     "spk": "C",
+     "text": "Tom will bring an improvement report by October 27th."
+    }
+   ]
+  },
+  {
+   "name": "T31order",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 31 is a customer order. Silver Lake in Austin wants 150 car camera samples by June 14th."
+    },
+    {
+     "spk": "B",
+     "text": "They think the unit price is too high and want a 6 percent discount."
+    },
+    {
+     "spk": "C",
+     "text": "I suggest we sign a 50-unit trial order first, keep the new quote, and talk again after the trial."
+    },
+    {
+     "spk": "A",
+     "text": "Agreed. Kevin owns this and will reply to the customer by Thursday."
+    }
+   ]
+  },
+  {
+   "name": "T32inventory",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 32 is inventory. We have 800 smart meter units in stock, enough for about 3 weeks."
+    },
+    {
+     "spk": "B",
+     "text": "The next batch of 3,000 units should arrive on October 20th."
+    },
+    {
+     "spk": "C",
+     "text": "If the Austin order comes early, David will move stock."
+    }
+   ]
+  },
+  {
+   "name": "T33hiring",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 33 is hiring. quality has 3 open positions, and we have interviewed 15 candidates so far."
+    },
+    {
+     "spk": "A",
+     "text": "Next week there will be 3 more interviews, led by Tom."
+    },
+    {
+     "spk": "B",
+     "text": "We hope the new people can start by August 15th."
+    }
+   ]
+  },
+  {
+   "name": "T34safety",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 34 is safety. Last week there was a small accident at the assembly area. Nobody was hurt."
+    },
+    {
+     "spk": "A",
+     "text": "We installed 8 warning lights, and everyone must finish safety retraining by November 3rd."
+    },
+    {
+     "spk": "C",
+     "text": "Tom is responsible."
+    }
+   ]
+  },
+  {
+   "name": "T35go-live",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 35 is the HR attendance system go-live. Data migration is 85 percent done."
+    },
+    {
+     "spk": "A",
+     "text": "The cutover is set for the night of April 24th, with about 4 hours of downtime."
+    },
+    {
+     "spk": "B",
+     "text": "Peter will notify all users."
+    }
+   ]
+  },
+  {
+   "name": "T36supplier",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 36 is a supplier issue. The battery cell from Apex Motors is delayed to April 5th, 7 days later than planned."
+    },
+    {
+     "spk": "C",
+     "text": "We are qualifying an alternative part, and its yield is 90 percent right now."
+    },
+    {
+     "spk": "A",
+     "text": "John, please confirm with them and report back on Thursday."
+    }
+   ]
+  },
+  {
+   "name": "T37travel",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 37 is travel. Next month Kevin will visit Blue Harbor in Shanghai for 5 days."
+    },
+    {
+     "spk": "B",
+     "text": "The budget is 8 thousand dollars, and the flights are already booked."
+    },
+    {
+     "spk": "C",
+     "text": "After the trip, please report at the weekly meeting on September 28th."
+    }
+   ]
+  },
+  {
+   "name": "T38budget",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 38 is the budget. Next year the IT budget is 150 thousand dollars, and hardware takes 40 thousand dollars of that."
+    },
+    {
+     "spk": "B",
+     "text": "For headcount we need 2 more engineers."
+    },
+    {
+     "spk": "A",
+     "text": "Grace will send the budget sheet to finance by September 21st."
+    }
+   ]
+  },
+  {
+   "name": "T39training",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 39 is training. There is a security course on October 23rd with 20 seats."
+    },
+    {
+     "spk": "C",
+     "text": "12 people have signed up so far, so 8 seats are left."
+    },
+    {
+     "spk": "A",
+     "text": "Every department, please send your names to Tom by Monday."
+    }
+   ]
+  },
+  {
+   "name": "T40trade show",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 40 is marketing. There is a trade show in Seattle on November 18th, and the booth costs 15 thousand dollars."
+    },
+    {
+     "spk": "A",
+     "text": "We plan to show 6 products and need 3 people to help."
+    },
+    {
+     "spk": "B",
+     "text": "John owns the brochure and will deliver the first draft by Tuesday."
+    }
+   ]
+  },
+  {
+   "name": "T41firmware",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 41 is the firmware update for the power supply. The reported problem is high power drain, and the fix should ship on July 8th."
+    },
+    {
+     "spk": "A",
+     "text": "Peter, please plan the testing. We need at least 5 rounds of regression tests."
+    },
+    {
+     "spk": "C",
+     "text": "Before the rollout we run it on 20 devices for three days, and update everything if there are no problems."
+    }
+   ]
+  },
+  {
+   "name": "T42quality",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 42 is a quality problem. Last month we had 6 customer complaints about the power supply, mostly stuck buttons."
+    },
+    {
+     "spk": "B",
+     "text": "The line added one more inspection station, and the defect rate went from 5 percent down to 1 percent."
+    },
+    {
+     "spk": "C",
+     "text": "Emily will bring an improvement report by February 17th."
+    }
+   ]
+  },
+  {
+   "name": "T43order",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 43 is a customer order. Lotus Tech in Seattle wants 150 smart meter samples by September 17th."
+    },
+    {
+     "spk": "B",
+     "text": "They think the unit price is too high and want a 6 percent discount."
+    },
+    {
+     "spk": "C",
+     "text": "I suggest we sign a 80-unit trial order first, keep the new quote, and talk again after the trial."
+    },
+    {
+     "spk": "A",
+     "text": "Agreed. John owns this and will reply to the customer by Friday."
+    }
+   ]
+  },
+  {
+   "name": "T44inventory",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 44 is inventory. We have 1,500 car camera units in stock, enough for about 6 weeks."
+    },
+    {
+     "spk": "B",
+     "text": "The next batch of 1,000 units should arrive on February 10th."
+    },
+    {
+     "spk": "C",
+     "text": "If the Austin order comes early, Susan will move stock."
+    }
+   ]
+  },
+  {
+   "name": "T45hiring",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 45 is hiring. sales has 3 open positions, and we have interviewed 12 candidates so far."
+    },
+    {
+     "spk": "A",
+     "text": "Next week there will be 6 more interviews, led by John."
+    },
+    {
+     "spk": "B",
+     "text": "We hope the new people can start by November 23rd."
+    }
+   ]
+  },
+  {
+   "name": "T46safety",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 46 is safety. Last week there was a small accident at the assembly area. Nobody was hurt."
+    },
+    {
+     "spk": "A",
+     "text": "We installed 4 warning lights, and everyone must finish safety retraining by August 27th."
+    },
+    {
+     "spk": "C",
+     "text": "Kevin is responsible."
+    }
+   ]
+  },
+  {
+   "name": "T47go-live",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 47 is the customer ticketing system go-live. Data migration is 85 percent done."
+    },
+    {
+     "spk": "A",
+     "text": "The cutover is set for the night of February 7th, with about 4 hours of downtime."
+    },
+    {
+     "spk": "B",
+     "text": "David will notify all users."
+    }
+   ]
+  },
+  {
+   "name": "T48supplier",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 48 is a supplier issue. The housing mold from Nova Systems is delayed to May 9th, 14 days later than planned."
+    },
+    {
+     "spk": "C",
+     "text": "We are qualifying an alternative part, and its yield is 90 percent right now."
+    },
+    {
+     "spk": "A",
+     "text": "Mary, please confirm with them and report back on Tuesday."
+    }
+   ]
+  },
+  {
+   "name": "T49travel",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 49 is travel. Next month Peter will visit Redwood Power in Shanghai for 4 days."
+    },
+    {
+     "spk": "B",
+     "text": "The budget is 12 thousand dollars, and the flights are already booked."
+    },
+    {
+     "spk": "C",
+     "text": "After the trip, please report at the weekly meeting on February 17th."
+    }
+   ]
+  },
+  {
+   "name": "T50budget",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 50 is the budget. Next year the sales budget is 120 thousand dollars, and hardware takes 20 thousand dollars of that."
+    },
+    {
+     "spk": "B",
+     "text": "For headcount we need 4 more engineers."
+    },
+    {
+     "spk": "A",
+     "text": "Peter will send the budget sheet to finance by April 1st."
+    }
+   ]
+  },
+  {
+   "name": "T51training",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 51 is training. There is a presentation skills course on June 21st with 30 seats."
+    },
+    {
+     "spk": "C",
+     "text": "18 people have signed up so far, so 12 seats are left."
+    },
+    {
+     "spk": "A",
+     "text": "Every department, please send your names to Grace by Tuesday."
+    }
+   ]
+  },
+  {
+   "name": "T52trade show",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 52 is marketing. There is a trade show in Austin on March 27th, and the booth costs 45 thousand dollars."
+    },
+    {
+     "spk": "A",
+     "text": "We plan to show 8 products and need 6 people to help."
+    },
+    {
+     "spk": "B",
+     "text": "Mary owns the brochure and will deliver the first draft by Thursday."
+    }
+   ]
+  },
+  {
+   "name": "T53firmware",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 53 is the firmware update for the thermostat module. The reported problem is slow boot, and the fix should ship on August 12th."
+    },
+    {
+     "spk": "A",
+     "text": "Susan, please plan the testing. We need at least 10 rounds of regression tests."
+    },
+    {
+     "spk": "C",
+     "text": "Before the rollout we run it on 30 devices for three days, and update everything if there are no problems."
+    }
+   ]
+  },
+  {
+   "name": "T54quality",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 54 is a quality problem. Last month we had 6 customer complaints about the power supply, mostly loose connectors."
+    },
+    {
+     "spk": "B",
+     "text": "The line added one more inspection station, and the defect rate went from 5 percent down to 1 percent."
+    },
+    {
+     "spk": "C",
+     "text": "Tom will bring an improvement report by May 1st."
+    }
+   ]
+  },
+  {
+   "name": "T55order",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 55 is a customer order. Apex Motors in Phoenix wants 200 power supply samples by November 21st."
+    },
+    {
+     "spk": "B",
+     "text": "They think the unit price is too high and want a 8 percent discount."
+    },
+    {
+     "spk": "C",
+     "text": "I suggest we sign a 30-unit trial order first, keep the new quote, and talk again after the trial."
+    },
+    {
+     "spk": "A",
+     "text": "Agreed. Kevin owns this and will reply to the customer by Wednesday."
+    }
+   ]
+  },
+  {
+   "name": "T56inventory",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 56 is inventory. We have 1,200 power supply units in stock, enough for about 4 weeks."
+    },
+    {
+     "spk": "B",
+     "text": "The next batch of 3,000 units should arrive on September 15th."
+    },
+    {
+     "spk": "C",
+     "text": "If the Denver order comes early, Kevin will move stock."
+    }
+   ]
+  },
+  {
+   "name": "T57hiring",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 57 is hiring. R&D has 3 open positions, and we have interviewed 15 candidates so far."
+    },
+    {
+     "spk": "A",
+     "text": "Next week there will be 4 more interviews, led by Linda."
+    },
+    {
+     "spk": "B",
+     "text": "We hope the new people can start by February 5th."
+    }
+   ]
+  },
+  {
+   "name": "T58safety",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 58 is safety. Last week there was a small accident at the third-floor line. Nobody was hurt."
+    },
+    {
+     "spk": "A",
+     "text": "We installed 4 warning lights, and everyone must finish safety retraining by January 26th."
+    },
+    {
+     "spk": "C",
+     "text": "Peter is responsible."
+    }
+   ]
+  },
+  {
+   "name": "T59go-live",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 59 is the new ERP system go-live. Data migration is 90 percent done."
+    },
+    {
+     "spk": "A",
+     "text": "The cutover is set for the night of November 1st, with about 2 hours of downtime."
+    },
+    {
+     "spk": "B",
+     "text": "Susan will notify all users."
+    }
+   ]
+  },
+  {
+   "name": "T60supplier",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 60 is a supplier issue. The housing mold from Lotus Tech is delayed to November 21st, 14 days later than planned."
+    },
+    {
+     "spk": "C",
+     "text": "We are qualifying an alternative part, and its yield is 85 percent right now."
+    },
+    {
+     "spk": "A",
+     "text": "Tom, please confirm with them and report back on Thursday."
+    }
+   ]
+  },
+  {
+   "name": "T61travel",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 61 is travel. Next month Susan will visit Redwood Power in Singapore for 4 days."
+    },
+    {
+     "spk": "B",
+     "text": "The budget is 15 thousand dollars, and the flights are already booked."
+    },
+    {
+     "spk": "C",
+     "text": "After the trip, please report at the weekly meeting on June 5th."
+    }
+   ]
+  },
+  {
+   "name": "T62budget",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 62 is the budget. Next year the sales budget is 350 thousand dollars, and hardware takes 40 thousand dollars of that."
+    },
+    {
+     "spk": "B",
+     "text": "For headcount we need 3 more engineers."
+    },
+    {
+     "spk": "A",
+     "text": "Kevin will send the budget sheet to finance by February 16th."
+    }
+   ]
+  },
+  {
+   "name": "T63training",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 63 is training. There is a project management course on January 17th with 40 seats."
+    },
+    {
+     "spk": "C",
+     "text": "35 people have signed up so far, so 5 seats are left."
+    },
+    {
+     "spk": "A",
+     "text": "Every department, please send your names to John by Monday."
+    }
+   ]
+  },
+  {
+   "name": "T64trade show",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 64 is marketing. There is a trade show in Denver on April 18th, and the booth costs 30 thousand dollars."
+    },
+    {
+     "spk": "A",
+     "text": "We plan to show 6 products and need 3 people to help."
+    },
+    {
+     "spk": "B",
+     "text": "Emily owns the brochure and will deliver the first draft by Thursday."
+    }
+   ]
+  },
+  {
+   "name": "T65firmware",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 65 is the firmware update for the car camera. The reported problem is high power drain, and the fix should ship on September 21st."
+    },
+    {
+     "spk": "A",
+     "text": "Susan, please plan the testing. We need at least 5 rounds of regression tests."
+    },
+    {
+     "spk": "C",
+     "text": "Before the rollout we run it on 20 devices for three days, and update everything if there are no problems."
+    }
+   ]
+  },
+  {
+   "name": "T66quality",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 66 is a quality problem. Last month we had 18 customer complaints about the power supply, mostly dead pixels."
+    },
+    {
+     "spk": "B",
+     "text": "The line added one more inspection station, and the defect rate went from 5 percent down to 1 percent."
+    },
+    {
+     "spk": "C",
+     "text": "Susan will bring an improvement report by January 23rd."
+    }
+   ]
+  },
+  {
+   "name": "T67order",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 67 is a customer order. Apex Motors in Chicago wants 120 power supply samples by March 10th."
+    },
+    {
+     "spk": "B",
+     "text": "They think the unit price is too high and want a 6 percent discount."
+    },
+    {
+     "spk": "C",
+     "text": "I suggest we sign a 50-unit trial order first, keep the new quote, and talk again after the trial."
+    },
+    {
+     "spk": "A",
+     "text": "Agreed. Grace owns this and will reply to the customer by Monday."
+    }
+   ]
+  },
+  {
+   "name": "T68inventory",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 68 is inventory. We have 800 industrial gateway units in stock, enough for about 4 weeks."
+    },
+    {
+     "spk": "B",
+     "text": "The next batch of 1,000 units should arrive on October 18th."
+    },
+    {
+     "spk": "C",
+     "text": "If the Austin order comes early, Mary will move stock."
+    }
+   ]
+  },
+  {
+   "name": "T69hiring",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 69 is hiring. quality has 5 open positions, and we have interviewed 12 candidates so far."
+    },
+    {
+     "spk": "A",
+     "text": "Next week there will be 3 more interviews, led by Kevin."
+    },
+    {
+     "spk": "B",
+     "text": "We hope the new people can start by April 20th."
+    }
+   ]
+  },
+  {
+   "name": "T70safety",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 70 is safety. Last week there was a small accident at the third-floor line. Nobody was hurt."
+    },
+    {
+     "spk": "A",
+     "text": "We installed 8 warning lights, and everyone must finish safety retraining by October 4th."
+    },
+    {
+     "spk": "C",
+     "text": "David is responsible."
+    }
+   ]
+  },
+  {
+   "name": "T71go-live",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 71 is the HR attendance system go-live. Data migration is 90 percent done."
+    },
+    {
+     "spk": "A",
+     "text": "The cutover is set for the night of December 4th, with about 3 hours of downtime."
+    },
+    {
+     "spk": "B",
+     "text": "Kevin will notify all users."
+    }
+   ]
+  },
+  {
+   "name": "T72supplier",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 72 is a supplier issue. The power chip from Blue Harbor is delayed to October 8th, 7 days later than planned."
+    },
+    {
+     "spk": "C",
+     "text": "We are qualifying an alternative part, and its yield is 95 percent right now."
+    },
+    {
+     "spk": "A",
+     "text": "Kevin, please confirm with them and report back on Tuesday."
+    }
+   ]
+  },
+  {
+   "name": "T73travel",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 73 is travel. Next month Emily will visit Nova Systems in Seoul for 4 days."
+    },
+    {
+     "spk": "B",
+     "text": "The budget is 15 thousand dollars, and the flights are already booked."
+    },
+    {
+     "spk": "C",
+     "text": "After the trip, please report at the weekly meeting on December 3rd."
+    }
+   ]
+  },
+  {
+   "name": "T74budget",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 74 is the budget. Next year the IT budget is 200 thousand dollars, and hardware takes 30 thousand dollars of that."
+    },
+    {
+     "spk": "B",
+     "text": "For headcount we need 3 more engineers."
+    },
+    {
+     "spk": "A",
+     "text": "John will send the budget sheet to finance by August 13th."
+    }
+   ]
+  },
+  {
+   "name": "T75training",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 75 is training. There is a quality engineering course on September 26th with 30 seats."
+    },
+    {
+     "spk": "C",
+     "text": "18 people have signed up so far, so 12 seats are left."
+    },
+    {
+     "spk": "A",
+     "text": "Every department, please send your names to Peter by Wednesday."
+    }
+   ]
+  },
+  {
+   "name": "T76trade show",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 76 is marketing. There is a trade show in Phoenix on January 9th, and the booth costs 45 thousand dollars."
+    },
+    {
+     "spk": "A",
+     "text": "We plan to show 4 products and need 3 people to help."
+    },
+    {
+     "spk": "B",
+     "text": "Susan owns the brochure and will deliver the first draft by Friday."
+    }
+   ]
+  },
+  {
+   "name": "T77firmware",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 77 is the firmware update for the car camera. The reported problem is high power drain, and the fix should ship on August 10th."
+    },
+    {
+     "spk": "A",
+     "text": "Mary, please plan the testing. We need at least 10 rounds of regression tests."
+    },
+    {
+     "spk": "C",
+     "text": "Before the rollout we run it on 30 devices for three days, and update everything if there are no problems."
+    }
+   ]
+  },
+  {
+   "name": "T78quality",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 78 is a quality problem. Last month we had 9 customer complaints about the industrial gateway, mostly stuck buttons."
+    },
+    {
+     "spk": "B",
+     "text": "The line added one more inspection station, and the defect rate went from 4 percent down to 1 percent."
+    },
+    {
+     "spk": "C",
+     "text": "Kevin will bring an improvement report by January 17th."
+    }
+   ]
+  },
+  {
+   "name": "T79order",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 79 is a customer order. Blue Harbor in Boston wants 120 thermostat module samples by December 26th."
+    },
+    {
+     "spk": "B",
+     "text": "They think the unit price is too high and want a 6 percent discount."
+    },
+    {
+     "spk": "C",
+     "text": "I suggest we sign a 30-unit trial order first, keep the new quote, and talk again after the trial."
+    },
+    {
+     "spk": "A",
+     "text": "Agreed. Grace owns this and will reply to the customer by Thursday."
+    }
+   ]
+  },
+  {
+   "name": "T80inventory",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 80 is inventory. We have 1,200 Bluetooth headset units in stock, enough for about 6 weeks."
+    },
+    {
+     "spk": "B",
+     "text": "The next batch of 500 units should arrive on October 2nd."
+    },
+    {
+     "spk": "C",
+     "text": "If the Boston order comes early, Kevin will move stock."
+    }
+   ]
+  },
+  {
+   "name": "T81hiring",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 81 is hiring. R&D has 2 open positions, and we have interviewed 15 candidates so far."
+    },
+    {
+     "spk": "A",
+     "text": "Next week there will be 6 more interviews, led by Linda."
+    },
+    {
+     "spk": "B",
+     "text": "We hope the new people can start by April 28th."
+    }
+   ]
+  },
+  {
+   "name": "T82safety",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 82 is safety. Last week there was a small accident at the assembly area. Nobody was hurt."
+    },
+    {
+     "spk": "A",
+     "text": "We installed 6 warning lights, and everyone must finish safety retraining by September 8th."
+    },
+    {
+     "spk": "C",
+     "text": "David is responsible."
+    }
+   ]
+  },
+  {
+   "name": "T83go-live",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 83 is the warehouse management system go-live. Data migration is 85 percent done."
+    },
+    {
+     "spk": "A",
+     "text": "The cutover is set for the night of June 12th, with about 6 hours of downtime."
+    },
+    {
+     "spk": "B",
+     "text": "Linda will notify all users."
+    }
+   ]
+  },
+  {
+   "name": "T84supplier",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 84 is a supplier issue. The antenna module from Apex Motors is delayed to September 7th, 14 days later than planned."
+    },
+    {
+     "spk": "C",
+     "text": "We are qualifying an alternative part, and its yield is 85 percent right now."
+    },
+    {
+     "spk": "A",
+     "text": "Kevin, please confirm with them and report back on Tuesday."
+    }
+   ]
+  },
+  {
+   "name": "T85travel",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 85 is travel. Next month Emily will visit Blue Harbor in Seoul for 5 days."
+    },
+    {
+     "spk": "B",
+     "text": "The budget is 8 thousand dollars, and the flights are already booked."
+    },
+    {
+     "spk": "C",
+     "text": "After the trip, please report at the weekly meeting on January 6th."
+    }
+   ]
+  },
+  {
+   "name": "T86budget",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Topic 86 is the budget. Next year the quality budget is 120 thousand dollars, and hardware takes 50 thousand dollars of that."
+    },
+    {
+     "spk": "B",
+     "text": "For headcount we need 2 more engineers."
+    },
+    {
+     "spk": "A",
+     "text": "Kevin will send the budget sheet to finance by February 21st."
+    }
+   ]
+  },
+  {
+   "name": "T87training",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 87 is training. There is a presentation skills course on March 6th with 40 seats."
+    },
+    {
+     "spk": "C",
+     "text": "35 people have signed up so far, so 5 seats are left."
+    },
+    {
+     "spk": "A",
+     "text": "Every department, please send your names to Peter by Tuesday."
+    }
+   ]
+  },
+  {
+   "name": "T88trade show",
+   "lines": [
+    {
+     "spk": "C",
+     "text": "Topic 88 is marketing. There is a trade show in Chicago on June 19th, and the booth costs 30 thousand dollars."
+    },
+    {
+     "spk": "A",
+     "text": "We plan to show 6 products and need 6 people to help."
+    },
+    {
+     "spk": "B",
+     "text": "Mary owns the brochure and will deliver the first draft by Tuesday."
+    }
+   ]
+  },
+  {
+   "name": "T89firmware",
+   "lines": [
+    {
+     "spk": "B",
+     "text": "Topic 89 is the firmware update for the thermostat module. The reported problem is high power drain, and the fix should ship on January 16th."
+    },
+    {
+     "spk": "A",
+     "text": "Susan, please plan the testing. We need at least 5 rounds of regression tests."
+    },
+    {
+     "spk": "C",
+     "text": "Before the rollout we run it on 20 devices for three days, and update everything if there are no problems."
+    }
+   ]
+  },
+  {
+   "name": "closing",
+   "lines": [
+    {
+     "spk": "A",
+     "text": "Okay, to wrap up."
+    },
+    {
+     "spk": "B",
+     "text": "On travel, we decided that Tom travels to Tokyo, and the action item is that Tom reports at the weekly meeting."
+    },
+    {
+     "spk": "C",
+     "text": "On hiring, we decided that new hires start by November 23rd, and the action item is that John leads the interviews."
+    },
+    {
+     "spk": "B",
+     "text": "On firmware, we decided that the firmware fix ships on January 16th, and the action item is that Susan plans the regression tests."
+    },
+    {
+     "spk": "A",
+     "text": "That's all for today, thank you everyone."
+    }
+   ]
+  }
+ ],
+ "facts": {
+  "T1travel-days": [
+   "3 days",
+   "3-day",
+   "three days",
+   "three-day"
+  ],
+  "T1travel-trip_budget": [
+   "8 thousand",
+   "8,000",
+   "8000",
+   "8K",
+   "8k",
+   "eight thousand"
+  ],
+  "T1travel-report": [
+   "August 9",
+   "Aug 9",
+   "Aug. 9",
+   "8/9",
+   "9 August"
+  ],
+  "T1travel-traveler": [
+   "Tom"
+  ],
+  "T1travel-destination": [
+   "Tokyo"
+  ],
+  "T2budget-total": [
+   "150 thousand",
+   "150,000",
+   "150000",
+   "150K",
+   "150k",
+   "one hundred fifty thousand"
+  ],
+  "T2budget-hardware": [
+   "50 thousand",
+   "50,000",
+   "50000",
+   "50K",
+   "50k",
+   "fifty thousand"
+  ],
+  "T2budget-headcount": [
+   "3 more engineers",
+   "3-more engineer",
+   "three more engineers",
+   "three-more engineer"
+  ],
+  "T2budget-due": [
+   "December 8",
+   "Dec 8",
+   "Dec. 8",
+   "12/8",
+   "8 December"
+  ],
+  "T2budget-owner": [
+   "Kevin"
+  ],
+  "T3training-course_date": [
+   "June 3",
+   "Jun 3",
+   "Jun. 3",
+   "6/3",
+   "3 June"
+  ],
+  "T3training-seats": [
+   "20 seats",
+   "20-seat",
+   "twenty seats",
+   "twenty-seat"
+  ],
+  "T3training-signed": [
+   "8",
+   "eight"
+  ],
+  "T3training-left": [
+   "12 seats",
+   "12-seat",
+   "twelve seats",
+   "twelve-seat"
+  ],
+  "T3training-owner": [
+   "Mary"
+  ],
+  "T3training-course": [
+   "presentation skills"
+  ],
+  "T4trade show-show_date": [
+   "December 27",
+   "Dec 27",
+   "Dec. 27",
+   "12/27",
+   "27 December"
+  ],
+  "T4trade show-booth": [
+   "30 thousand",
+   "30,000",
+   "30000",
+   "30K",
+   "30k",
+   "thirty thousand"
+  ],
+  "T4trade show-products": [
+   "4 products",
+   "4-product",
+   "four products",
+   "four-product"
+  ],
+  "T4trade show-staff": [
+   "6 people",
+   "6-people",
+   "six people",
+   "six-people"
+  ],
+  "T4trade show-owner": [
+   "John"
+  ],
+  "T4trade show-city": [
+   "Denver"
+  ],
+  "T5firmware-ship": [
+   "November 13",
+   "Nov 13",
+   "Nov. 13",
+   "11/13",
+   "13 November"
+  ],
+  "T5firmware-rounds": [
+   "10 rounds",
+   "10-round",
+   "ten rounds",
+   "ten-round"
+  ],
+  "T5firmware-devices": [
+   "100 devices",
+   "100-device",
+   "one hundred devices",
+   "one hundred-device"
+  ],
+  "T5firmware-owner": [
+   "John"
+  ],
+  "T5firmware-issue": [
+   "high power drain"
+  ],
+  "T6quality-complaints": [
+   "18 customer complaints",
+   "18-customer complaint",
+   "eighteen customer complaints",
+   "eighteen-customer complaint"
+  ],
+  "T6quality-old_rate": [
+   "5%",
+   "5 percent",
+   "five percent"
+  ],
+  "T6quality-new_rate": [
+   "1%",
+   "1 percent",
+   "one percent"
+  ],
+  "T6quality-report": [
+   "June 27",
+   "Jun 27",
+   "Jun. 27",
+   "6/27",
+   "27 June"
+  ],
+  "T6quality-owner": [
+   "Grace"
+  ],
+  "T6quality-defect": [
+   "scratched housings"
+  ],
+  "T7order-samples": [
+   "200",
+   "two hundred"
+  ],
+  "T7order-due": [
+   "June 13",
+   "Jun 13",
+   "Jun. 13",
+   "6/13",
+   "13 June"
+  ],
+  "T7order-discount": [
+   "6%",
+   "6 percent",
+   "six percent"
+  ],
+  "T7order-trial": [
+   "30 units",
+   "30-unit",
+   "thirty units",
+   "thirty-unit"
+  ],
+  "T7order-owner": [
+   "Mary"
+  ],
+  "T7order-customer": [
+   "Summit Labs"
+  ],
+  "T8inventory-stock": [
+   "2,000",
+   "2000",
+   "two thousand"
+  ],
+  "T8inventory-weeks": [
+   "3 weeks",
+   "3-week",
+   "three weeks",
+   "three-week"
+  ],
+  "T8inventory-batch": [
+   "500 units",
+   "500-unit",
+   "five hundred units",
+   "five hundred-unit"
+  ],
+  "T8inventory-arrival": [
+   "December 6",
+   "Dec 6",
+   "Dec. 6",
+   "12/6",
+   "6 December"
+  ],
+  "T8inventory-owner": [
+   "Kevin"
+  ],
+  "T9hiring-openings": [
+   "3 open positions",
+   "3-open position",
+   "three open positions",
+   "three-open position"
+  ],
+  "T9hiring-interviewed": [
+   "12 candidates",
+   "12-candidate",
+   "twelve candidates",
+   "twelve-candidate"
+  ],
+  "T9hiring-interviews": [
+   "3 more interviews",
+   "3-more interview",
+   "three more interviews",
+   "three-more interview"
+  ],
+  "T9hiring-start": [
+   "February 4",
+   "Feb 4",
+   "Feb. 4",
+   "2/4",
+   "4 February"
+  ],
+  "T9hiring-owner": [
+   "Linda"
+  ],
+  "T10safety-lights": [
+   "6 warning lights",
+   "6-warning light",
+   "six warning lights",
+   "six-warning light"
+  ],
+  "T10safety-retraining": [
+   "December 15",
+   "Dec 15",
+   "Dec. 15",
+   "12/15",
+   "15 December"
+  ],
+  "T10safety-location": [
+   "the assembly area"
+  ],
+  "T10safety-owner": [
+   "Susan"
+  ],
+  "T11go-live-migration": [
+   "90%",
+   "90 percent",
+   "ninety percent"
+  ],
+  "T11go-live-cutover": [
+   "October 7",
+   "Oct 7",
+   "Oct. 7",
+   "10/7",
+   "7 October"
+  ],
+  "T11go-live-downtime": [
+   "6 hours",
+   "6-hour",
+   "six hours",
+   "six-hour"
+  ],
+  "T11go-live-owner": [
+   "Tom"
+  ],
+  "T12supplier-new_date": [
+   "June 16",
+   "Jun 16",
+   "Jun. 16",
+   "6/16",
+   "16 June"
+  ],
+  "T12supplier-delay": [
+   "14 days",
+   "14-day",
+   "fourteen days",
+   "fourteen-day"
+  ],
+  "T12supplier-yield": [
+   "90%",
+   "90 percent",
+   "ninety percent"
+  ],
+  "T12supplier-supplier": [
+   "Nova Systems"
+  ],
+  "T12supplier-owner": [
+   "Tom"
+  ],
+  "T13travel-days": [
+   "3 days",
+   "3-day",
+   "three days",
+   "three-day"
+  ],
+  "T13travel-trip_budget": [
+   "12 thousand",
+   "12,000",
+   "12000",
+   "12K",
+   "12k",
+   "twelve thousand"
+  ],
+  "T13travel-report": [
+   "May 8",
+   "May 8",
+   "May. 8",
+   "5/8",
+   "8 May"
+  ],
+  "T13travel-traveler": [
+   "Emily"
+  ],
+  "T13travel-destination": [
+   "Seoul"
+  ],
+  "T14budget-total": [
+   "150 thousand",
+   "150,000",
+   "150000",
+   "150K",
+   "150k",
+   "one hundred fifty thousand"
+  ],
+  "T14budget-hardware": [
+   "20 thousand",
+   "20,000",
+   "20000",
+   "20K",
+   "20k",
+   "twenty thousand"
+  ],
+  "T14budget-headcount": [
+   "3 more engineers",
+   "3-more engineer",
+   "three more engineers",
+   "three-more engineer"
+  ],
+  "T14budget-due": [
+   "August 17",
+   "Aug 17",
+   "Aug. 17",
+   "8/17",
+   "17 August"
+  ],
+  "T14budget-owner": [
+   "Grace"
+  ],
+  "T15training-course_date": [
+   "January 5",
+   "Jan 5",
+   "Jan. 5",
+   "1/5",
+   "5 January"
+  ],
+  "T15training-seats": [
+   "20 seats",
+   "20-seat",
+   "twenty seats",
+   "twenty-seat"
+  ],
+  "T15training-signed": [
+   "12",
+   "twelve"
+  ],
+  "T15training-left": [
+   "8 seats",
+   "8-seat",
+   "eight seats",
+   "eight-seat"
+  ],
+  "T15training-owner": [
+   "Kevin"
+  ],
+  "T15training-course": [
+   "presentation skills"
+  ],
+  "T16trade show-show_date": [
+   "March 10",
+   "Mar 10",
+   "Mar. 10",
+   "3/10",
+   "10 March"
+  ],
+  "T16trade show-booth": [
+   "30 thousand",
+   "30,000",
+   "30000",
+   "30K",
+   "30k",
+   "thirty thousand"
+  ],
+  "T16trade show-products": [
+   "6 products",
+   "6-product",
+   "six products",
+   "six-product"
+  ],
+  "T16trade show-staff": [
+   "5 people",
+   "5-people",
+   "five people",
+   "five-people"
+  ],
+  "T16trade show-owner": [
+   "David"
+  ],
+  "T16trade show-city": [
+   "Chicago"
+  ],
+  "T17firmware-ship": [
+   "June 22",
+   "Jun 22",
+   "Jun. 22",
+   "6/22",
+   "22 June"
+  ],
+  "T17firmware-rounds": [
+   "5 rounds",
+   "5-round",
+   "five rounds",
+   "five-round"
+  ],
+  "T17firmware-devices": [
+   "30 devices",
+   "30-device",
+   "thirty devices",
+   "thirty-device"
+  ],
+  "T17firmware-owner": [
+   "Grace"
+  ],
+  "T17firmware-issue": [
+   "Bluetooth disconnects"
+  ],
+  "T18quality-complaints": [
+   "18 customer complaints",
+   "18-customer complaint",
+   "eighteen customer complaints",
+   "eighteen-customer complaint"
+  ],
+  "T18quality-old_rate": [
+   "4%",
+   "4 percent",
+   "four percent"
+  ],
+  "T18quality-new_rate": [
+   "1%",
+   "1 percent",
+   "one percent"
+  ],
+  "T18quality-report": [
+   "November 25",
+   "Nov 25",
+   "Nov. 25",
+   "11/25",
+   "25 November"
+  ],
+  "T18quality-owner": [
+   "Susan"
+  ],
+  "T18quality-defect": [
+   "loose connectors"
+  ],
+  "T19order-samples": [
+   "300",
+   "three hundred"
+  ],
+  "T19order-due": [
+   "April 5",
+   "Apr 5",
+   "Apr. 5",
+   "4/5",
+   "5 April"
+  ],
+  "T19order-discount": [
+   "5%",
+   "5 percent",
+   "five percent"
+  ],
+  "T19order-trial": [
+   "50 units",
+   "50-unit",
+   "fifty units",
+   "fifty-unit"
+  ],
+  "T19order-owner": [
+   "Grace"
+  ],
+  "T19order-customer": [
+   "Nova Systems"
+  ],
+  "T20inventory-stock": [
+   "1,200",
+   "1200",
+   "one thousand two hundred"
+  ],
+  "T20inventory-weeks": [
+   "6 weeks",
+   "6-week",
+   "six weeks",
+   "six-week"
+  ],
+  "T20inventory-batch": [
+   "500 units",
+   "500-unit",
+   "five hundred units",
+   "five hundred-unit"
+  ],
+  "T20inventory-arrival": [
+   "November 22",
+   "Nov 22",
+   "Nov. 22",
+   "11/22",
+   "22 November"
+  ],
+  "T20inventory-owner": [
+   "David"
+  ],
+  "T21hiring-openings": [
+   "2 open positions",
+   "2-open position",
+   "two open positions",
+   "two-open position"
+  ],
+  "T21hiring-interviewed": [
+   "12 candidates",
+   "12-candidate",
+   "twelve candidates",
+   "twelve-candidate"
+  ],
+  "T21hiring-interviews": [
+   "4 more interviews",
+   "4-more interview",
+   "four more interviews",
+   "four-more interview"
+  ],
+  "T21hiring-start": [
+   "August 18",
+   "Aug 18",
+   "Aug. 18",
+   "8/18",
+   "18 August"
+  ],
+  "T21hiring-owner": [
+   "Tom"
+  ],
+  "T22safety-lights": [
+   "8 warning lights",
+   "8-warning light",
+   "eight warning lights",
+   "eight-warning light"
+  ],
+  "T22safety-retraining": [
+   "March 2",
+   "Mar 2",
+   "Mar. 2",
+   "3/2",
+   "2 March"
+  ],
+  "T22safety-location": [
+   "warehouse two"
+  ],
+  "T22safety-owner": [
+   "Grace"
+  ],
+  "T23go-live-migration": [
+   "90%",
+   "90 percent",
+   "ninety percent"
+  ],
+  "T23go-live-cutover": [
+   "November 20",
+   "Nov 20",
+   "Nov. 20",
+   "11/20",
+   "20 November"
+  ],
+  "T23go-live-downtime": [
+   "6 hours",
+   "6-hour",
+   "six hours",
+   "six-hour"
+  ],
+  "T23go-live-owner": [
+   "Tom"
+  ],
+  "T24supplier-new_date": [
+   "September 4",
+   "Sep 4",
+   "Sep. 4",
+   "9/4",
+   "4 September"
+  ],
+  "T24supplier-delay": [
+   "14 days",
+   "14-day",
+   "fourteen days",
+   "fourteen-day"
+  ],
+  "T24supplier-yield": [
+   "90%",
+   "90 percent",
+   "ninety percent"
+  ],
+  "T24supplier-supplier": [
+   "Blue Harbor"
+  ],
+  "T24supplier-owner": [
+   "Linda"
+  ],
+  "T25travel-days": [
+   "4 days",
+   "4-day",
+   "four days",
+   "four-day"
+  ],
+  "T25travel-trip_budget": [
+   "12 thousand",
+   "12,000",
+   "12000",
+   "12K",
+   "12k",
+   "twelve thousand"
+  ],
+  "T25travel-report": [
+   "January 28",
+   "Jan 28",
+   "Jan. 28",
+   "1/28",
+   "28 January"
+  ],
+  "T25travel-traveler": [
+   "Tom"
+  ],
+  "T25travel-destination": [
+   "Bangkok"
+  ],
+  "T26budget-total": [
+   "200 thousand",
+   "200,000",
+   "200000",
+   "200K",
+   "200k",
+   "two hundred thousand"
+  ],
+  "T26budget-hardware": [
+   "40 thousand",
+   "40,000",
+   "40000",
+   "40K",
+   "40k",
+   "forty thousand"
+  ],
+  "T26budget-headcount": [
+   "3 more engineers",
+   "3-more engineer",
+   "three more engineers",
+   "three-more engineer"
+  ],
+  "T26budget-due": [
+   "August 6",
+   "Aug 6",
+   "Aug. 6",
+   "8/6",
+   "6 August"
+  ],
+  "T26budget-owner": [
+   "Susan"
+  ],
+  "T27training-course_date": [
+   "August 13",
+   "Aug 13",
+   "Aug. 13",
+   "8/13",
+   "13 August"
+  ],
+  "T27training-seats": [
+   "40 seats",
+   "40-seat",
+   "forty seats",
+   "forty-seat"
+  ],
+  "T27training-signed": [
+   "28",
+   "twenty-eight"
+  ],
+  "T27training-left": [
+   "12 seats",
+   "12-seat",
+   "twelve seats",
+   "twelve-seat"
+  ],
+  "T27training-owner": [
+   "Peter"
+  ],
+  "T27training-course": [
+   "presentation skills"
+  ],
+  "T28trade show-show_date": [
+   "August 6",
+   "Aug 6",
+   "Aug. 6",
+   "8/6",
+   "6 August"
+  ],
+  "T28trade show-booth": [
+   "45 thousand",
+   "45,000",
+   "45000",
+   "45K",
+   "45k",
+   "forty-five thousand"
+  ],
+  "T28trade show-products": [
+   "8 products",
+   "8-product",
+   "eight products",
+   "eight-product"
+  ],
+  "T28trade show-staff": [
+   "6 people",
+   "6-people",
+   "six people",
+   "six-people"
+  ],
+  "T28trade show-owner": [
+   "Susan"
+  ],
+  "T28trade show-city": [
+   "Phoenix"
+  ],
+  "T29firmware-ship": [
+   "September 3",
+   "Sep 3",
+   "Sep. 3",
+   "9/3",
+   "3 September"
+  ],
+  "T29firmware-rounds": [
+   "3 rounds",
+   "3-round",
+   "three rounds",
+   "three-round"
+  ],
+  "T29firmware-devices": [
+   "50 devices",
+   "50-device",
+   "fifty devices",
+   "fifty-device"
+  ],
+  "T29firmware-owner": [
+   "David"
+  ],
+  "T29firmware-issue": [
+   "Bluetooth disconnects"
+  ],
+  "T30quality-complaints": [
+   "9 customer complaints",
+   "9-customer complaint",
+   "nine customer complaints",
+   "nine-customer complaint"
+  ],
+  "T30quality-old_rate": [
+   "5%",
+   "5 percent",
+   "five percent"
+  ],
+  "T30quality-new_rate": [
+   "1%",
+   "1 percent",
+   "one percent"
+  ],
+  "T30quality-report": [
+   "October 27",
+   "Oct 27",
+   "Oct. 27",
+   "10/27",
+   "27 October"
+  ],
+  "T30quality-owner": [
+   "Tom"
+  ],
+  "T30quality-defect": [
+   "loose connectors"
+  ],
+  "T31order-samples": [
+   "150",
+   "one hundred fifty"
+  ],
+  "T31order-due": [
+   "June 14",
+   "Jun 14",
+   "Jun. 14",
+   "6/14",
+   "14 June"
+  ],
+  "T31order-discount": [
+   "6%",
+   "6 percent",
+   "six percent"
+  ],
+  "T31order-trial": [
+   "50 units",
+   "50-unit",
+   "fifty units",
+   "fifty-unit"
+  ],
+  "T31order-owner": [
+   "Kevin"
+  ],
+  "T31order-customer": [
+   "Silver Lake"
+  ],
+  "T32inventory-stock": [
+   "800",
+   "eight hundred"
+  ],
+  "T32inventory-weeks": [
+   "3 weeks",
+   "3-week",
+   "three weeks",
+   "three-week"
+  ],
+  "T32inventory-batch": [
+   "3,000 units",
+   "3000 units",
+   "3000-unit",
+   "three thousand units",
+   "three thousand-unit"
+  ],
+  "T32inventory-arrival": [
+   "October 20",
+   "Oct 20",
+   "Oct. 20",
+   "10/20",
+   "20 October"
+  ],
+  "T32inventory-owner": [
+   "David"
+  ],
+  "T33hiring-openings": [
+   "3 open positions",
+   "3-open position",
+   "three open positions",
+   "three-open position"
+  ],
+  "T33hiring-interviewed": [
+   "15 candidates",
+   "15-candidate",
+   "fifteen candidates",
+   "fifteen-candidate"
+  ],
+  "T33hiring-interviews": [
+   "3 more interviews",
+   "3-more interview",
+   "three more interviews",
+   "three-more interview"
+  ],
+  "T33hiring-start": [
+   "August 15",
+   "Aug 15",
+   "Aug. 15",
+   "8/15",
+   "15 August"
+  ],
+  "T33hiring-owner": [
+   "Tom"
+  ],
+  "T34safety-lights": [
+   "8 warning lights",
+   "8-warning light",
+   "eight warning lights",
+   "eight-warning light"
+  ],
+  "T34safety-retraining": [
+   "November 3",
+   "Nov 3",
+   "Nov. 3",
+   "11/3",
+   "3 November"
+  ],
+  "T34safety-location": [
+   "the assembly area"
+  ],
+  "T34safety-owner": [
+   "Tom"
+  ],
+  "T35go-live-migration": [
+   "85%",
+   "85 percent",
+   "eighty-five percent"
+  ],
+  "T35go-live-cutover": [
+   "April 24",
+   "Apr 24",
+   "Apr. 24",
+   "4/24",
+   "24 April"
+  ],
+  "T35go-live-downtime": [
+   "4 hours",
+   "4-hour",
+   "four hours",
+   "four-hour"
+  ],
+  "T35go-live-owner": [
+   "Peter"
+  ],
+  "T36supplier-new_date": [
+   "April 5",
+   "Apr 5",
+   "Apr. 5",
+   "4/5",
+   "5 April"
+  ],
+  "T36supplier-delay": [
+   "7 days",
+   "7-day",
+   "seven days",
+   "seven-day"
+  ],
+  "T36supplier-yield": [
+   "90%",
+   "90 percent",
+   "ninety percent"
+  ],
+  "T36supplier-supplier": [
+   "Apex Motors"
+  ],
+  "T36supplier-owner": [
+   "John"
+  ],
+  "T37travel-days": [
+   "5 days",
+   "5-day",
+   "five days",
+   "five-day"
+  ],
+  "T37travel-trip_budget": [
+   "8 thousand",
+   "8,000",
+   "8000",
+   "8K",
+   "8k",
+   "eight thousand"
+  ],
+  "T37travel-report": [
+   "September 28",
+   "Sep 28",
+   "Sep. 28",
+   "9/28",
+   "28 September"
+  ],
+  "T37travel-traveler": [
+   "Kevin"
+  ],
+  "T37travel-destination": [
+   "Shanghai"
+  ],
+  "T38budget-total": [
+   "150 thousand",
+   "150,000",
+   "150000",
+   "150K",
+   "150k",
+   "one hundred fifty thousand"
+  ],
+  "T38budget-hardware": [
+   "40 thousand",
+   "40,000",
+   "40000",
+   "40K",
+   "40k",
+   "forty thousand"
+  ],
+  "T38budget-headcount": [
+   "2 more engineers",
+   "2-more engineer",
+   "two more engineers",
+   "two-more engineer"
+  ],
+  "T38budget-due": [
+   "September 21",
+   "Sep 21",
+   "Sep. 21",
+   "9/21",
+   "21 September"
+  ],
+  "T38budget-owner": [
+   "Grace"
+  ],
+  "T39training-course_date": [
+   "October 23",
+   "Oct 23",
+   "Oct. 23",
+   "10/23",
+   "23 October"
+  ],
+  "T39training-seats": [
+   "20 seats",
+   "20-seat",
+   "twenty seats",
+   "twenty-seat"
+  ],
+  "T39training-signed": [
+   "12",
+   "twelve"
+  ],
+  "T39training-left": [
+   "8 seats",
+   "8-seat",
+   "eight seats",
+   "eight-seat"
+  ],
+  "T39training-owner": [
+   "Tom"
+  ],
+  "T39training-course": [
+   "security"
+  ],
+  "T40trade show-show_date": [
+   "November 18",
+   "Nov 18",
+   "Nov. 18",
+   "11/18",
+   "18 November"
+  ],
+  "T40trade show-booth": [
+   "15 thousand",
+   "15,000",
+   "15000",
+   "15K",
+   "15k",
+   "fifteen thousand"
+  ],
+  "T40trade show-products": [
+   "6 products",
+   "6-product",
+   "six products",
+   "six-product"
+  ],
+  "T40trade show-staff": [
+   "3 people",
+   "3-people",
+   "three people",
+   "three-people"
+  ],
+  "T40trade show-owner": [
+   "John"
+  ],
+  "T40trade show-city": [
+   "Seattle"
+  ],
+  "T41firmware-ship": [
+   "July 8",
+   "Jul 8",
+   "Jul. 8",
+   "7/8",
+   "8 July"
+  ],
+  "T41firmware-rounds": [
+   "5 rounds",
+   "5-round",
+   "five rounds",
+   "five-round"
+  ],
+  "T41firmware-devices": [
+   "20 devices",
+   "20-device",
+   "twenty devices",
+   "twenty-device"
+  ],
+  "T41firmware-owner": [
+   "Peter"
+  ],
+  "T41firmware-issue": [
+   "high power drain"
+  ],
+  "T42quality-complaints": [
+   "6 customer complaints",
+   "6-customer complaint",
+   "six customer complaints",
+   "six-customer complaint"
+  ],
+  "T42quality-old_rate": [
+   "5%",
+   "5 percent",
+   "five percent"
+  ],
+  "T42quality-new_rate": [
+   "1%",
+   "1 percent",
+   "one percent"
+  ],
+  "T42quality-report": [
+   "February 17",
+   "Feb 17",
+   "Feb. 17",
+   "2/17",
+   "17 February"
+  ],
+  "T42quality-owner": [
+   "Emily"
+  ],
+  "T42quality-defect": [
+   "stuck buttons"
+  ],
+  "T43order-samples": [
+   "150",
+   "one hundred fifty"
+  ],
+  "T43order-due": [
+   "September 17",
+   "Sep 17",
+   "Sep. 17",
+   "9/17",
+   "17 September"
+  ],
+  "T43order-discount": [
+   "6%",
+   "6 percent",
+   "six percent"
+  ],
+  "T43order-trial": [
+   "80 units",
+   "80-unit",
+   "eighty units",
+   "eighty-unit"
+  ],
+  "T43order-owner": [
+   "John"
+  ],
+  "T43order-customer": [
+   "Lotus Tech"
+  ],
+  "T44inventory-stock": [
+   "1,500",
+   "1500",
+   "one thousand five hundred"
+  ],
+  "T44inventory-weeks": [
+   "6 weeks",
+   "6-week",
+   "six weeks",
+   "six-week"
+  ],
+  "T44inventory-batch": [
+   "1,000 units",
+   "1000 units",
+   "1000-unit",
+   "one thousand units",
+   "one thousand-unit"
+  ],
+  "T44inventory-arrival": [
+   "February 10",
+   "Feb 10",
+   "Feb. 10",
+   "2/10",
+   "10 February"
+  ],
+  "T44inventory-owner": [
+   "Susan"
+  ],
+  "T45hiring-openings": [
+   "3 open positions",
+   "3-open position",
+   "three open positions",
+   "three-open position"
+  ],
+  "T45hiring-interviewed": [
+   "12 candidates",
+   "12-candidate",
+   "twelve candidates",
+   "twelve-candidate"
+  ],
+  "T45hiring-interviews": [
+   "6 more interviews",
+   "6-more interview",
+   "six more interviews",
+   "six-more interview"
+  ],
+  "T45hiring-start": [
+   "November 23",
+   "Nov 23",
+   "Nov. 23",
+   "11/23",
+   "23 November"
+  ],
+  "T45hiring-owner": [
+   "John"
+  ],
+  "T46safety-lights": [
+   "4 warning lights",
+   "4-warning light",
+   "four warning lights",
+   "four-warning light"
+  ],
+  "T46safety-retraining": [
+   "August 27",
+   "Aug 27",
+   "Aug. 27",
+   "8/27",
+   "27 August"
+  ],
+  "T46safety-location": [
+   "the assembly area"
+  ],
+  "T46safety-owner": [
+   "Kevin"
+  ],
+  "T47go-live-migration": [
+   "85%",
+   "85 percent",
+   "eighty-five percent"
+  ],
+  "T47go-live-cutover": [
+   "February 7",
+   "Feb 7",
+   "Feb. 7",
+   "2/7",
+   "7 February"
+  ],
+  "T47go-live-downtime": [
+   "4 hours",
+   "4-hour",
+   "four hours",
+   "four-hour"
+  ],
+  "T47go-live-owner": [
+   "David"
+  ],
+  "T48supplier-new_date": [
+   "May 9",
+   "May 9",
+   "May. 9",
+   "5/9",
+   "9 May"
+  ],
+  "T48supplier-delay": [
+   "14 days",
+   "14-day",
+   "fourteen days",
+   "fourteen-day"
+  ],
+  "T48supplier-yield": [
+   "90%",
+   "90 percent",
+   "ninety percent"
+  ],
+  "T48supplier-supplier": [
+   "Nova Systems"
+  ],
+  "T48supplier-owner": [
+   "Mary"
+  ],
+  "T49travel-days": [
+   "4 days",
+   "4-day",
+   "four days",
+   "four-day"
+  ],
+  "T49travel-trip_budget": [
+   "12 thousand",
+   "12,000",
+   "12000",
+   "12K",
+   "12k",
+   "twelve thousand"
+  ],
+  "T49travel-report": [
+   "February 17",
+   "Feb 17",
+   "Feb. 17",
+   "2/17",
+   "17 February"
+  ],
+  "T49travel-traveler": [
+   "Peter"
+  ],
+  "T49travel-destination": [
+   "Shanghai"
+  ],
+  "T50budget-total": [
+   "120 thousand",
+   "120,000",
+   "120000",
+   "120K",
+   "120k",
+   "one hundred twenty thousand"
+  ],
+  "T50budget-hardware": [
+   "20 thousand",
+   "20,000",
+   "20000",
+   "20K",
+   "20k",
+   "twenty thousand"
+  ],
+  "T50budget-headcount": [
+   "4 more engineers",
+   "4-more engineer",
+   "four more engineers",
+   "four-more engineer"
+  ],
+  "T50budget-due": [
+   "April 1",
+   "Apr 1",
+   "Apr. 1",
+   "4/1",
+   "1 April"
+  ],
+  "T50budget-owner": [
+   "Peter"
+  ],
+  "T51training-course_date": [
+   "June 21",
+   "Jun 21",
+   "Jun. 21",
+   "6/21",
+   "21 June"
+  ],
+  "T51training-seats": [
+   "30 seats",
+   "30-seat",
+   "thirty seats",
+   "thirty-seat"
+  ],
+  "T51training-signed": [
+   "18",
+   "eighteen"
+  ],
+  "T51training-left": [
+   "12 seats",
+   "12-seat",
+   "twelve seats",
+   "twelve-seat"
+  ],
+  "T51training-owner": [
+   "Grace"
+  ],
+  "T51training-course": [
+   "presentation skills"
+  ],
+  "T52trade show-show_date": [
+   "March 27",
+   "Mar 27",
+   "Mar. 27",
+   "3/27",
+   "27 March"
+  ],
+  "T52trade show-booth": [
+   "45 thousand",
+   "45,000",
+   "45000",
+   "45K",
+   "45k",
+   "forty-five thousand"
+  ],
+  "T52trade show-products": [
+   "8 products",
+   "8-product",
+   "eight products",
+   "eight-product"
+  ],
+  "T52trade show-staff": [
+   "6 people",
+   "6-people",
+   "six people",
+   "six-people"
+  ],
+  "T52trade show-owner": [
+   "Mary"
+  ],
+  "T52trade show-city": [
+   "Austin"
+  ],
+  "T53firmware-ship": [
+   "August 12",
+   "Aug 12",
+   "Aug. 12",
+   "8/12",
+   "12 August"
+  ],
+  "T53firmware-rounds": [
+   "10 rounds",
+   "10-round",
+   "ten rounds",
+   "ten-round"
+  ],
+  "T53firmware-devices": [
+   "30 devices",
+   "30-device",
+   "thirty devices",
+   "thirty-device"
+  ],
+  "T53firmware-owner": [
+   "Susan"
+  ],
+  "T53firmware-issue": [
+   "slow boot"
+  ],
+  "T54quality-complaints": [
+   "6 customer complaints",
+   "6-customer complaint",
+   "six customer complaints",
+   "six-customer complaint"
+  ],
+  "T54quality-old_rate": [
+   "5%",
+   "5 percent",
+   "five percent"
+  ],
+  "T54quality-new_rate": [
+   "1%",
+   "1 percent",
+   "one percent"
+  ],
+  "T54quality-report": [
+   "May 1",
+   "May 1",
+   "May. 1",
+   "5/1",
+   "1 May"
+  ],
+  "T54quality-owner": [
+   "Tom"
+  ],
+  "T54quality-defect": [
+   "loose connectors"
+  ],
+  "T55order-samples": [
+   "200",
+   "two hundred"
+  ],
+  "T55order-due": [
+   "November 21",
+   "Nov 21",
+   "Nov. 21",
+   "11/21",
+   "21 November"
+  ],
+  "T55order-discount": [
+   "8%",
+   "8 percent",
+   "eight percent"
+  ],
+  "T55order-trial": [
+   "30 units",
+   "30-unit",
+   "thirty units",
+   "thirty-unit"
+  ],
+  "T55order-owner": [
+   "Kevin"
+  ],
+  "T55order-customer": [
+   "Apex Motors"
+  ],
+  "T56inventory-stock": [
+   "1,200",
+   "1200",
+   "one thousand two hundred"
+  ],
+  "T56inventory-weeks": [
+   "4 weeks",
+   "4-week",
+   "four weeks",
+   "four-week"
+  ],
+  "T56inventory-batch": [
+   "3,000 units",
+   "3000 units",
+   "3000-unit",
+   "three thousand units",
+   "three thousand-unit"
+  ],
+  "T56inventory-arrival": [
+   "September 15",
+   "Sep 15",
+   "Sep. 15",
+   "9/15",
+   "15 September"
+  ],
+  "T56inventory-owner": [
+   "Kevin"
+  ],
+  "T57hiring-openings": [
+   "3 open positions",
+   "3-open position",
+   "three open positions",
+   "three-open position"
+  ],
+  "T57hiring-interviewed": [
+   "15 candidates",
+   "15-candidate",
+   "fifteen candidates",
+   "fifteen-candidate"
+  ],
+  "T57hiring-interviews": [
+   "4 more interviews",
+   "4-more interview",
+   "four more interviews",
+   "four-more interview"
+  ],
+  "T57hiring-start": [
+   "February 5",
+   "Feb 5",
+   "Feb. 5",
+   "2/5",
+   "5 February"
+  ],
+  "T57hiring-owner": [
+   "Linda"
+  ],
+  "T58safety-lights": [
+   "4 warning lights",
+   "4-warning light",
+   "four warning lights",
+   "four-warning light"
+  ],
+  "T58safety-retraining": [
+   "January 26",
+   "Jan 26",
+   "Jan. 26",
+   "1/26",
+   "26 January"
+  ],
+  "T58safety-location": [
+   "the third-floor line"
+  ],
+  "T58safety-owner": [
+   "Peter"
+  ],
+  "T59go-live-migration": [
+   "90%",
+   "90 percent",
+   "ninety percent"
+  ],
+  "T59go-live-cutover": [
+   "November 1",
+   "Nov 1",
+   "Nov. 1",
+   "11/1",
+   "1 November"
+  ],
+  "T59go-live-downtime": [
+   "2 hours",
+   "2-hour",
+   "two hours",
+   "two-hour"
+  ],
+  "T59go-live-owner": [
+   "Susan"
+  ],
+  "T60supplier-new_date": [
+   "November 21",
+   "Nov 21",
+   "Nov. 21",
+   "11/21",
+   "21 November"
+  ],
+  "T60supplier-delay": [
+   "14 days",
+   "14-day",
+   "fourteen days",
+   "fourteen-day"
+  ],
+  "T60supplier-yield": [
+   "85%",
+   "85 percent",
+   "eighty-five percent"
+  ],
+  "T60supplier-supplier": [
+   "Lotus Tech"
+  ],
+  "T60supplier-owner": [
+   "Tom"
+  ],
+  "T61travel-days": [
+   "4 days",
+   "4-day",
+   "four days",
+   "four-day"
+  ],
+  "T61travel-trip_budget": [
+   "15 thousand",
+   "15,000",
+   "15000",
+   "15K",
+   "15k",
+   "fifteen thousand"
+  ],
+  "T61travel-report": [
+   "June 5",
+   "Jun 5",
+   "Jun. 5",
+   "6/5",
+   "5 June"
+  ],
+  "T61travel-traveler": [
+   "Susan"
+  ],
+  "T61travel-destination": [
+   "Singapore"
+  ],
+  "T62budget-total": [
+   "350 thousand",
+   "350,000",
+   "350000",
+   "350K",
+   "350k",
+   "three hundred fifty thousand"
+  ],
+  "T62budget-hardware": [
+   "40 thousand",
+   "40,000",
+   "40000",
+   "40K",
+   "40k",
+   "forty thousand"
+  ],
+  "T62budget-headcount": [
+   "3 more engineers",
+   "3-more engineer",
+   "three more engineers",
+   "three-more engineer"
+  ],
+  "T62budget-due": [
+   "February 16",
+   "Feb 16",
+   "Feb. 16",
+   "2/16",
+   "16 February"
+  ],
+  "T62budget-owner": [
+   "Kevin"
+  ],
+  "T63training-course_date": [
+   "January 17",
+   "Jan 17",
+   "Jan. 17",
+   "1/17",
+   "17 January"
+  ],
+  "T63training-seats": [
+   "40 seats",
+   "40-seat",
+   "forty seats",
+   "forty-seat"
+  ],
+  "T63training-signed": [
+   "35",
+   "thirty-five"
+  ],
+  "T63training-left": [
+   "5 seats",
+   "5-seat",
+   "five seats",
+   "five-seat"
+  ],
+  "T63training-owner": [
+   "John"
+  ],
+  "T63training-course": [
+   "project management"
+  ],
+  "T64trade show-show_date": [
+   "April 18",
+   "Apr 18",
+   "Apr. 18",
+   "4/18",
+   "18 April"
+  ],
+  "T64trade show-booth": [
+   "30 thousand",
+   "30,000",
+   "30000",
+   "30K",
+   "30k",
+   "thirty thousand"
+  ],
+  "T64trade show-products": [
+   "6 products",
+   "6-product",
+   "six products",
+   "six-product"
+  ],
+  "T64trade show-staff": [
+   "3 people",
+   "3-people",
+   "three people",
+   "three-people"
+  ],
+  "T64trade show-owner": [
+   "Emily"
+  ],
+  "T64trade show-city": [
+   "Denver"
+  ],
+  "T65firmware-ship": [
+   "September 21",
+   "Sep 21",
+   "Sep. 21",
+   "9/21",
+   "21 September"
+  ],
+  "T65firmware-rounds": [
+   "5 rounds",
+   "5-round",
+   "five rounds",
+   "five-round"
+  ],
+  "T65firmware-devices": [
+   "20 devices",
+   "20-device",
+   "twenty devices",
+   "twenty-device"
+  ],
+  "T65firmware-owner": [
+   "Susan"
+  ],
+  "T65firmware-issue": [
+   "high power drain"
+  ],
+  "T66quality-complaints": [
+   "18 customer complaints",
+   "18-customer complaint",
+   "eighteen customer complaints",
+   "eighteen-customer complaint"
+  ],
+  "T66quality-old_rate": [
+   "5%",
+   "5 percent",
+   "five percent"
+  ],
+  "T66quality-new_rate": [
+   "1%",
+   "1 percent",
+   "one percent"
+  ],
+  "T66quality-report": [
+   "January 23",
+   "Jan 23",
+   "Jan. 23",
+   "1/23",
+   "23 January"
+  ],
+  "T66quality-owner": [
+   "Susan"
+  ],
+  "T66quality-defect": [
+   "dead pixels"
+  ],
+  "T67order-samples": [
+   "120",
+   "one hundred twenty"
+  ],
+  "T67order-due": [
+   "March 10",
+   "Mar 10",
+   "Mar. 10",
+   "3/10",
+   "10 March"
+  ],
+  "T67order-discount": [
+   "6%",
+   "6 percent",
+   "six percent"
+  ],
+  "T67order-trial": [
+   "50 units",
+   "50-unit",
+   "fifty units",
+   "fifty-unit"
+  ],
+  "T67order-owner": [
+   "Grace"
+  ],
+  "T67order-customer": [
+   "Apex Motors"
+  ],
+  "T68inventory-stock": [
+   "800",
+   "eight hundred"
+  ],
+  "T68inventory-weeks": [
+   "4 weeks",
+   "4-week",
+   "four weeks",
+   "four-week"
+  ],
+  "T68inventory-batch": [
+   "1,000 units",
+   "1000 units",
+   "1000-unit",
+   "one thousand units",
+   "one thousand-unit"
+  ],
+  "T68inventory-arrival": [
+   "October 18",
+   "Oct 18",
+   "Oct. 18",
+   "10/18",
+   "18 October"
+  ],
+  "T68inventory-owner": [
+   "Mary"
+  ],
+  "T69hiring-openings": [
+   "5 open positions",
+   "5-open position",
+   "five open positions",
+   "five-open position"
+  ],
+  "T69hiring-interviewed": [
+   "12 candidates",
+   "12-candidate",
+   "twelve candidates",
+   "twelve-candidate"
+  ],
+  "T69hiring-interviews": [
+   "3 more interviews",
+   "3-more interview",
+   "three more interviews",
+   "three-more interview"
+  ],
+  "T69hiring-start": [
+   "April 20",
+   "Apr 20",
+   "Apr. 20",
+   "4/20",
+   "20 April"
+  ],
+  "T69hiring-owner": [
+   "Kevin"
+  ],
+  "T70safety-lights": [
+   "8 warning lights",
+   "8-warning light",
+   "eight warning lights",
+   "eight-warning light"
+  ],
+  "T70safety-retraining": [
+   "October 4",
+   "Oct 4",
+   "Oct. 4",
+   "10/4",
+   "4 October"
+  ],
+  "T70safety-location": [
+   "the third-floor line"
+  ],
+  "T70safety-owner": [
+   "David"
+  ],
+  "T71go-live-migration": [
+   "90%",
+   "90 percent",
+   "ninety percent"
+  ],
+  "T71go-live-cutover": [
+   "December 4",
+   "Dec 4",
+   "Dec. 4",
+   "12/4",
+   "4 December"
+  ],
+  "T71go-live-downtime": [
+   "3 hours",
+   "3-hour",
+   "three hours",
+   "three-hour"
+  ],
+  "T71go-live-owner": [
+   "Kevin"
+  ],
+  "T72supplier-new_date": [
+   "October 8",
+   "Oct 8",
+   "Oct. 8",
+   "10/8",
+   "8 October"
+  ],
+  "T72supplier-delay": [
+   "7 days",
+   "7-day",
+   "seven days",
+   "seven-day"
+  ],
+  "T72supplier-yield": [
+   "95%",
+   "95 percent",
+   "ninety-five percent"
+  ],
+  "T72supplier-supplier": [
+   "Blue Harbor"
+  ],
+  "T72supplier-owner": [
+   "Kevin"
+  ],
+  "T73travel-days": [
+   "4 days",
+   "4-day",
+   "four days",
+   "four-day"
+  ],
+  "T73travel-trip_budget": [
+   "15 thousand",
+   "15,000",
+   "15000",
+   "15K",
+   "15k",
+   "fifteen thousand"
+  ],
+  "T73travel-report": [
+   "December 3",
+   "Dec 3",
+   "Dec. 3",
+   "12/3",
+   "3 December"
+  ],
+  "T73travel-traveler": [
+   "Emily"
+  ],
+  "T73travel-destination": [
+   "Seoul"
+  ],
+  "T74budget-total": [
+   "200 thousand",
+   "200,000",
+   "200000",
+   "200K",
+   "200k",
+   "two hundred thousand"
+  ],
+  "T74budget-hardware": [
+   "30 thousand",
+   "30,000",
+   "30000",
+   "30K",
+   "30k",
+   "thirty thousand"
+  ],
+  "T74budget-headcount": [
+   "3 more engineers",
+   "3-more engineer",
+   "three more engineers",
+   "three-more engineer"
+  ],
+  "T74budget-due": [
+   "August 13",
+   "Aug 13",
+   "Aug. 13",
+   "8/13",
+   "13 August"
+  ],
+  "T74budget-owner": [
+   "John"
+  ],
+  "T75training-course_date": [
+   "September 26",
+   "Sep 26",
+   "Sep. 26",
+   "9/26",
+   "26 September"
+  ],
+  "T75training-seats": [
+   "30 seats",
+   "30-seat",
+   "thirty seats",
+   "thirty-seat"
+  ],
+  "T75training-signed": [
+   "18",
+   "eighteen"
+  ],
+  "T75training-left": [
+   "12 seats",
+   "12-seat",
+   "twelve seats",
+   "twelve-seat"
+  ],
+  "T75training-owner": [
+   "Peter"
+  ],
+  "T75training-course": [
+   "quality engineering"
+  ],
+  "T76trade show-show_date": [
+   "January 9",
+   "Jan 9",
+   "Jan. 9",
+   "1/9",
+   "9 January"
+  ],
+  "T76trade show-booth": [
+   "45 thousand",
+   "45,000",
+   "45000",
+   "45K",
+   "45k",
+   "forty-five thousand"
+  ],
+  "T76trade show-products": [
+   "4 products",
+   "4-product",
+   "four products",
+   "four-product"
+  ],
+  "T76trade show-staff": [
+   "3 people",
+   "3-people",
+   "three people",
+   "three-people"
+  ],
+  "T76trade show-owner": [
+   "Susan"
+  ],
+  "T76trade show-city": [
+   "Phoenix"
+  ],
+  "T77firmware-ship": [
+   "August 10",
+   "Aug 10",
+   "Aug. 10",
+   "8/10",
+   "10 August"
+  ],
+  "T77firmware-rounds": [
+   "10 rounds",
+   "10-round",
+   "ten rounds",
+   "ten-round"
+  ],
+  "T77firmware-devices": [
+   "30 devices",
+   "30-device",
+   "thirty devices",
+   "thirty-device"
+  ],
+  "T77firmware-owner": [
+   "Mary"
+  ],
+  "T77firmware-issue": [
+   "high power drain"
+  ],
+  "T78quality-complaints": [
+   "9 customer complaints",
+   "9-customer complaint",
+   "nine customer complaints",
+   "nine-customer complaint"
+  ],
+  "T78quality-old_rate": [
+   "4%",
+   "4 percent",
+   "four percent"
+  ],
+  "T78quality-new_rate": [
+   "1%",
+   "1 percent",
+   "one percent"
+  ],
+  "T78quality-report": [
+   "January 17",
+   "Jan 17",
+   "Jan. 17",
+   "1/17",
+   "17 January"
+  ],
+  "T78quality-owner": [
+   "Kevin"
+  ],
+  "T78quality-defect": [
+   "stuck buttons"
+  ],
+  "T79order-samples": [
+   "120",
+   "one hundred twenty"
+  ],
+  "T79order-due": [
+   "December 26",
+   "Dec 26",
+   "Dec. 26",
+   "12/26",
+   "26 December"
+  ],
+  "T79order-discount": [
+   "6%",
+   "6 percent",
+   "six percent"
+  ],
+  "T79order-trial": [
+   "30 units",
+   "30-unit",
+   "thirty units",
+   "thirty-unit"
+  ],
+  "T79order-owner": [
+   "Grace"
+  ],
+  "T79order-customer": [
+   "Blue Harbor"
+  ],
+  "T80inventory-stock": [
+   "1,200",
+   "1200",
+   "one thousand two hundred"
+  ],
+  "T80inventory-weeks": [
+   "6 weeks",
+   "6-week",
+   "six weeks",
+   "six-week"
+  ],
+  "T80inventory-batch": [
+   "500 units",
+   "500-unit",
+   "five hundred units",
+   "five hundred-unit"
+  ],
+  "T80inventory-arrival": [
+   "October 2",
+   "Oct 2",
+   "Oct. 2",
+   "10/2",
+   "2 October"
+  ],
+  "T80inventory-owner": [
+   "Kevin"
+  ],
+  "T81hiring-openings": [
+   "2 open positions",
+   "2-open position",
+   "two open positions",
+   "two-open position"
+  ],
+  "T81hiring-interviewed": [
+   "15 candidates",
+   "15-candidate",
+   "fifteen candidates",
+   "fifteen-candidate"
+  ],
+  "T81hiring-interviews": [
+   "6 more interviews",
+   "6-more interview",
+   "six more interviews",
+   "six-more interview"
+  ],
+  "T81hiring-start": [
+   "April 28",
+   "Apr 28",
+   "Apr. 28",
+   "4/28",
+   "28 April"
+  ],
+  "T81hiring-owner": [
+   "Linda"
+  ],
+  "T82safety-lights": [
+   "6 warning lights",
+   "6-warning light",
+   "six warning lights",
+   "six-warning light"
+  ],
+  "T82safety-retraining": [
+   "September 8",
+   "Sep 8",
+   "Sep. 8",
+   "9/8",
+   "8 September"
+  ],
+  "T82safety-location": [
+   "the assembly area"
+  ],
+  "T82safety-owner": [
+   "David"
+  ],
+  "T83go-live-migration": [
+   "85%",
+   "85 percent",
+   "eighty-five percent"
+  ],
+  "T83go-live-cutover": [
+   "June 12",
+   "Jun 12",
+   "Jun. 12",
+   "6/12",
+   "12 June"
+  ],
+  "T83go-live-downtime": [
+   "6 hours",
+   "6-hour",
+   "six hours",
+   "six-hour"
+  ],
+  "T83go-live-owner": [
+   "Linda"
+  ],
+  "T84supplier-new_date": [
+   "September 7",
+   "Sep 7",
+   "Sep. 7",
+   "9/7",
+   "7 September"
+  ],
+  "T84supplier-delay": [
+   "14 days",
+   "14-day",
+   "fourteen days",
+   "fourteen-day"
+  ],
+  "T84supplier-yield": [
+   "85%",
+   "85 percent",
+   "eighty-five percent"
+  ],
+  "T84supplier-supplier": [
+   "Apex Motors"
+  ],
+  "T84supplier-owner": [
+   "Kevin"
+  ],
+  "T85travel-days": [
+   "5 days",
+   "5-day",
+   "five days",
+   "five-day"
+  ],
+  "T85travel-trip_budget": [
+   "8 thousand",
+   "8,000",
+   "8000",
+   "8K",
+   "8k",
+   "eight thousand"
+  ],
+  "T85travel-report": [
+   "January 6",
+   "Jan 6",
+   "Jan. 6",
+   "1/6",
+   "6 January"
+  ],
+  "T85travel-traveler": [
+   "Emily"
+  ],
+  "T85travel-destination": [
+   "Seoul"
+  ],
+  "T86budget-total": [
+   "120 thousand",
+   "120,000",
+   "120000",
+   "120K",
+   "120k",
+   "one hundred twenty thousand"
+  ],
+  "T86budget-hardware": [
+   "50 thousand",
+   "50,000",
+   "50000",
+   "50K",
+   "50k",
+   "fifty thousand"
+  ],
+  "T86budget-headcount": [
+   "2 more engineers",
+   "2-more engineer",
+   "two more engineers",
+   "two-more engineer"
+  ],
+  "T86budget-due": [
+   "February 21",
+   "Feb 21",
+   "Feb. 21",
+   "2/21",
+   "21 February"
+  ],
+  "T86budget-owner": [
+   "Kevin"
+  ],
+  "T87training-course_date": [
+   "March 6",
+   "Mar 6",
+   "Mar. 6",
+   "3/6",
+   "6 March"
+  ],
+  "T87training-seats": [
+   "40 seats",
+   "40-seat",
+   "forty seats",
+   "forty-seat"
+  ],
+  "T87training-signed": [
+   "35",
+   "thirty-five"
+  ],
+  "T87training-left": [
+   "5 seats",
+   "5-seat",
+   "five seats",
+   "five-seat"
+  ],
+  "T87training-owner": [
+   "Peter"
+  ],
+  "T87training-course": [
+   "presentation skills"
+  ],
+  "T88trade show-show_date": [
+   "June 19",
+   "Jun 19",
+   "Jun. 19",
+   "6/19",
+   "19 June"
+  ],
+  "T88trade show-booth": [
+   "30 thousand",
+   "30,000",
+   "30000",
+   "30K",
+   "30k",
+   "thirty thousand"
+  ],
+  "T88trade show-products": [
+   "6 products",
+   "6-product",
+   "six products",
+   "six-product"
+  ],
+  "T88trade show-staff": [
+   "6 people",
+   "6-people",
+   "six people",
+   "six-people"
+  ],
+  "T88trade show-owner": [
+   "Mary"
+  ],
+  "T88trade show-city": [
+   "Chicago"
+  ],
+  "T89firmware-ship": [
+   "January 16",
+   "Jan 16",
+   "Jan. 16",
+   "1/16",
+   "16 January"
+  ],
+  "T89firmware-rounds": [
+   "5 rounds",
+   "5-round",
+   "five rounds",
+   "five-round"
+  ],
+  "T89firmware-devices": [
+   "20 devices",
+   "20-device",
+   "twenty devices",
+   "twenty-device"
+  ],
+  "T89firmware-owner": [
+   "Susan"
+  ],
+  "T89firmware-issue": [
+   "high power drain"
+  ]
+ },
+ "recap_facts": {
+  "T1travel-traveler": [
+   "Tom"
+  ],
+  "T1travel-destination": [
+   "Tokyo"
+  ],
+  "T45hiring-start": [
+   "November 23",
+   "Nov 23",
+   "Nov. 23",
+   "11/23",
+   "23 November"
+  ],
+  "T45hiring-owner": [
+   "John"
+  ],
+  "T89firmware-ship": [
+   "January 16",
+   "Jan 16",
+   "Jan. 16",
+   "1/16",
+   "16 January"
+  ],
+  "T89firmware-owner": [
+   "Susan"
+  ]
+ },
+ "topic_keywords": [
+  "budget",
+  "firmware",
+  "go-live",
+  "hiring",
+  "inventory",
+  "order",
+  "quality",
+  "safety",
+  "supplier",
+  "trade show",
+  "training",
+  "travel"
+ ],
+ "n_topics": 89,
+ "lines": [
+  [
+   "A",
+   "Okay, let's start today's weekly meeting. We have several topics to cover."
+  ],
+  [
+   "A",
+   "Topic 1 is travel. Next month Tom will visit Blue Harbor in Tokyo for 3 days."
+  ],
+  [
+   "B",
+   "The budget is 8 thousand dollars, and the flights are already booked."
+  ],
+  [
+   "C",
+   "After the trip, please report at the weekly meeting on August 9th."
+  ],
+  [
+   "A",
+   "Topic 2 is the budget. Next year the sales budget is 150 thousand dollars, and hardware takes 50 thousand dollars of that."
+  ],
+  [
+   "B",
+   "For headcount we need 3 more engineers."
+  ],
+  [
+   "A",
+   "Kevin will send the budget sheet to finance by December 8th."
+  ],
+  [
+   "B",
+   "Topic 3 is training. There is a presentation skills course on June 3rd with 20 seats."
+  ],
+  [
+   "C",
+   "8 people have signed up so far, so 12 seats are left."
+  ],
+  [
+   "A",
+   "Every department, please send your names to Mary by Wednesday."
+  ],
+  [
+   "C",
+   "Topic 4 is marketing. There is a trade show in Denver on December 27th, and the booth costs 30 thousand dollars."
+  ],
+  [
+   "A",
+   "We plan to show 4 products and need 6 people to help."
+  ],
+  [
+   "B",
+   "John owns the brochure and will deliver the first draft by Wednesday."
+  ],
+  [
+   "B",
+   "Topic 5 is the firmware update for the industrial gateway. The reported problem is high power drain, and the fix should ship on November 13th."
+  ],
+  [
+   "A",
+   "John, please plan the testing. We need at least 10 rounds of regression tests."
+  ],
+  [
+   "C",
+   "Before the rollout we run it on 100 devices for three days, and update everything if there are no problems."
+  ],
+  [
+   "A",
+   "Topic 6 is a quality problem. Last month we had 18 customer complaints about the industrial gateway, mostly scratched housings."
+  ],
+  [
+   "B",
+   "The line added one more inspection station, and the defect rate went from 5 percent down to 1 percent."
+  ],
+  [
+   "C",
+   "Grace will bring an improvement report by June 27th."
+  ],
+  [
+   "A",
+   "Topic 7 is a customer order. Summit Labs in Austin wants 200 industrial gateway samples by June 13th."
+  ],
+  [
+   "B",
+   "They think the unit price is too high and want a 6 percent discount."
+  ],
+  [
+   "C",
+   "I suggest we sign a 30-unit trial order first, keep the new quote, and talk again after the trial."
+  ],
+  [
+   "A",
+   "Agreed. Mary owns this and will reply to the customer by Wednesday."
+  ],
+  [
+   "A",
+   "Topic 8 is inventory. We have 2,000 smart meter units in stock, enough for about 3 weeks."
+  ],
+  [
+   "B",
+   "The next batch of 500 units should arrive on December 6th."
+  ],
+  [
+   "C",
+   "If the Boston order comes early, Kevin will move stock."
+  ],
+  [
+   "C",
+   "Topic 9 is hiring. sales has 3 open positions, and we have interviewed 12 candidates so far."
+  ],
+  [
+   "A",
+   "Next week there will be 3 more interviews, led by Linda."
+  ],
+  [
+   "B",
+   "We hope the new people can start by February 4th."
+  ],
+  [
+   "B",
+   "Topic 10 is safety. Last week there was a small accident at the assembly area. Nobody was hurt."
+  ],
+  [
+   "A",
+   "We installed 6 warning lights, and everyone must finish safety retraining by December 15th."
+  ],
+  [
+   "C",
+   "Susan is responsible."
+  ],
+  [
+   "C",
+   "Topic 11 is the HR attendance system go-live. Data migration is 90 percent done."
+  ],
+  [
+   "A",
+   "The cutover is set for the night of October 7th, with about 6 hours of downtime."
+  ],
+  [
+   "B",
+   "Tom will notify all users."
+  ],
+  [
+   "B",
+   "Topic 12 is a supplier issue. The battery cell from Nova Systems is delayed to June 16th, 14 days later than planned."
+  ],
+  [
+   "C",
+   "We are qualifying an alternative part, and its yield is 90 percent right now."
+  ],
+  [
+   "A",
+   "Tom, please confirm with them and report back on Thursday."
+  ],
+  [
+   "A",
+   "Topic 13 is travel. Next month Emily will visit Bright Optics in Seoul for 3 days."
+  ],
+  [
+   "B",
+   "The budget is 12 thousand dollars, and the flights are already booked."
+  ],
+  [
+   "C",
+   "After the trip, please report at the weekly meeting on May 8th."
+  ],
+  [
+   "A",
+   "Topic 14 is the budget. Next year the manufacturing budget is 150 thousand dollars, and hardware takes 20 thousand dollars of that."
+  ],
+  [
+   "B",
+   "For headcount we need 3 more engineers."
+  ],
+  [
+   "A",
+   "Grace will send the budget sheet to finance by August 17th."
+  ],
+  [
+   "B",
+   "Topic 15 is training. There is a presentation skills course on January 5th with 20 seats."
+  ],
+  [
+   "C",
+   "12 people have signed up so far, so 8 seats are left."
+  ],
+  [
+   "A",
+   "Every department, please send your names to Kevin by Wednesday."
+  ],
+  [
+   "C",
+   "Topic 16 is marketing. There is a trade show in Chicago on March 10th, and the booth costs 30 thousand dollars."
+  ],
+  [
+   "A",
+   "We plan to show 6 products and need 5 people to help."
+  ],
+  [
+   "B",
+   "David owns the brochure and will deliver the first draft by Wednesday."
+  ],
+  [
+   "B",
+   "Topic 17 is the firmware update for the industrial gateway. The reported problem is Bluetooth disconnects, and the fix should ship on June 22nd."
+  ],
+  [
+   "A",
+   "Grace, please plan the testing. We need at least 5 rounds of regression tests."
+  ],
+  [
+   "C",
+   "Before the rollout we run it on 30 devices for three days, and update everything if there are no problems."
+  ],
+  [
+   "A",
+   "Topic 18 is a quality problem. Last month we had 18 customer complaints about the industrial gateway, mostly loose connectors."
+  ],
+  [
+   "B",
+   "The line added one more inspection station, and the defect rate went from 4 percent down to 1 percent."
+  ],
+  [
+   "C",
+   "Susan will bring an improvement report by November 25th."
+  ],
+  [
+   "A",
+   "Topic 19 is a customer order. Nova Systems in Seattle wants 300 power supply samples by April 5th."
+  ],
+  [
+   "B",
+   "They think the unit price is too high and want a 5 percent discount."
+  ],
+  [
+   "C",
+   "I suggest we sign a 50-unit trial order first, keep the new quote, and talk again after the trial."
+  ],
+  [
+   "A",
+   "Agreed. Grace owns this and will reply to the customer by Monday."
+  ],
+  [
+   "A",
+   "Topic 20 is inventory. We have 1,200 Bluetooth headset units in stock, enough for about 6 weeks."
+  ],
+  [
+   "B",
+   "The next batch of 500 units should arrive on November 22nd."
+  ],
+  [
+   "C",
+   "If the Boston order comes early, David will move stock."
+  ],
+  [
+   "C",
+   "Topic 21 is hiring. manufacturing has 2 open positions, and we have interviewed 12 candidates so far."
+  ],
+  [
+   "A",
+   "Next week there will be 4 more interviews, led by Tom."
+  ],
+  [
+   "B",
+   "We hope the new people can start by August 18th."
+  ],
+  [
+   "B",
+   "Topic 22 is safety. Last week there was a small accident at warehouse two. Nobody was hurt."
+  ],
+  [
+   "A",
+   "We installed 8 warning lights, and everyone must finish safety retraining by March 2nd."
+  ],
+  [
+   "C",
+   "Grace is responsible."
+  ],
+  [
+   "C",
+   "Topic 23 is the new ERP system go-live. Data migration is 90 percent done."
+  ],
+  [
+   "A",
+   "The cutover is set for the night of November 20th, with about 6 hours of downtime."
+  ],
+  [
+   "B",
+   "Tom will notify all users."
+  ],
+  [
+   "B",
+   "Topic 24 is a supplier issue. The housing mold from Blue Harbor is delayed to September 4th, 14 days later than planned."
+  ],
+  [
+   "C",
+   "We are qualifying an alternative part, and its yield is 90 percent right now."
+  ],
+  [
+   "A",
+   "Linda, please confirm with them and report back on Thursday."
+  ],
+  [
+   "A",
+   "Topic 25 is travel. Next month Tom will visit Redwood Power in Bangkok for 4 days."
+  ],
+  [
+   "B",
+   "The budget is 12 thousand dollars, and the flights are already booked."
+  ],
+  [
+   "C",
+   "After the trip, please report at the weekly meeting on January 28th."
+  ],
+  [
+   "A",
+   "Topic 26 is the budget. Next year the sales budget is 200 thousand dollars, and hardware takes 40 thousand dollars of that."
+  ],
+  [
+   "B",
+   "For headcount we need 3 more engineers."
+  ],
+  [
+   "A",
+   "Susan will send the budget sheet to finance by August 6th."
+  ],
+  [
+   "B",
+   "Topic 27 is training. There is a presentation skills course on August 13th with 40 seats."
+  ],
+  [
+   "C",
+   "28 people have signed up so far, so 12 seats are left."
+  ],
+  [
+   "A",
+   "Every department, please send your names to Peter by Monday."
+  ],
+  [
+   "C",
+   "Topic 28 is marketing. There is a trade show in Phoenix on August 6th, and the booth costs 45 thousand dollars."
+  ],
+  [
+   "A",
+   "We plan to show 8 products and need 6 people to help."
+  ],
+  [
+   "B",
+   "Susan owns the brochure and will deliver the first draft by Thursday."
+  ],
+  [
+   "B",
+   "Topic 29 is the firmware update for the smart meter. The reported problem is Bluetooth disconnects, and the fix should ship on September 3rd."
+  ],
+  [
+   "A",
+   "David, please plan the testing. We need at least 3 rounds of regression tests."
+  ],
+  [
+   "C",
+   "Before the rollout we run it on 50 devices for three days, and update everything if there are no problems."
+  ],
+  [
+   "A",
+   "Topic 30 is a quality problem. Last month we had 9 customer complaints about the industrial gateway, mostly loose connectors."
+  ],
+  [
+   "B",
+   "The line added one more inspection station, and the defect rate went from 5 percent down to 1 percent."
+  ],
+  [
+   "C",
+   "Tom will bring an improvement report by October 27th."
+  ],
+  [
+   "A",
+   "Topic 31 is a customer order. Silver Lake in Austin wants 150 car camera samples by June 14th."
+  ],
+  [
+   "B",
+   "They think the unit price is too high and want a 6 percent discount."
+  ],
+  [
+   "C",
+   "I suggest we sign a 50-unit trial order first, keep the new quote, and talk again after the trial."
+  ],
+  [
+   "A",
+   "Agreed. Kevin owns this and will reply to the customer by Thursday."
+  ],
+  [
+   "A",
+   "Topic 32 is inventory. We have 800 smart meter units in stock, enough for about 3 weeks."
+  ],
+  [
+   "B",
+   "The next batch of 3,000 units should arrive on October 20th."
+  ],
+  [
+   "C",
+   "If the Austin order comes early, David will move stock."
+  ],
+  [
+   "C",
+   "Topic 33 is hiring. quality has 3 open positions, and we have interviewed 15 candidates so far."
+  ],
+  [
+   "A",
+   "Next week there will be 3 more interviews, led by Tom."
+  ],
+  [
+   "B",
+   "We hope the new people can start by August 15th."
+  ],
+  [
+   "B",
+   "Topic 34 is safety. Last week there was a small accident at the assembly area. Nobody was hurt."
+  ],
+  [
+   "A",
+   "We installed 8 warning lights, and everyone must finish safety retraining by November 3rd."
+  ],
+  [
+   "C",
+   "Tom is responsible."
+  ],
+  [
+   "C",
+   "Topic 35 is the HR attendance system go-live. Data migration is 85 percent done."
+  ],
+  [
+   "A",
+   "The cutover is set for the night of April 24th, with about 4 hours of downtime."
+  ],
+  [
+   "B",
+   "Peter will notify all users."
+  ],
+  [
+   "B",
+   "Topic 36 is a supplier issue. The battery cell from Apex Motors is delayed to April 5th, 7 days later than planned."
+  ],
+  [
+   "C",
+   "We are qualifying an alternative part, and its yield is 90 percent right now."
+  ],
+  [
+   "A",
+   "John, please confirm with them and report back on Thursday."
+  ],
+  [
+   "A",
+   "Topic 37 is travel. Next month Kevin will visit Blue Harbor in Shanghai for 5 days."
+  ],
+  [
+   "B",
+   "The budget is 8 thousand dollars, and the flights are already booked."
+  ],
+  [
+   "C",
+   "After the trip, please report at the weekly meeting on September 28th."
+  ],
+  [
+   "A",
+   "Topic 38 is the budget. Next year the IT budget is 150 thousand dollars, and hardware takes 40 thousand dollars of that."
+  ],
+  [
+   "B",
+   "For headcount we need 2 more engineers."
+  ],
+  [
+   "A",
+   "Grace will send the budget sheet to finance by September 21st."
+  ],
+  [
+   "B",
+   "Topic 39 is training. There is a security course on October 23rd with 20 seats."
+  ],
+  [
+   "C",
+   "12 people have signed up so far, so 8 seats are left."
+  ],
+  [
+   "A",
+   "Every department, please send your names to Tom by Monday."
+  ],
+  [
+   "C",
+   "Topic 40 is marketing. There is a trade show in Seattle on November 18th, and the booth costs 15 thousand dollars."
+  ],
+  [
+   "A",
+   "We plan to show 6 products and need 3 people to help."
+  ],
+  [
+   "B",
+   "John owns the brochure and will deliver the first draft by Tuesday."
+  ],
+  [
+   "B",
+   "Topic 41 is the firmware update for the power supply. The reported problem is high power drain, and the fix should ship on July 8th."
+  ],
+  [
+   "A",
+   "Peter, please plan the testing. We need at least 5 rounds of regression tests."
+  ],
+  [
+   "C",
+   "Before the rollout we run it on 20 devices for three days, and update everything if there are no problems."
+  ],
+  [
+   "A",
+   "Topic 42 is a quality problem. Last month we had 6 customer complaints about the power supply, mostly stuck buttons."
+  ],
+  [
+   "B",
+   "The line added one more inspection station, and the defect rate went from 5 percent down to 1 percent."
+  ],
+  [
+   "C",
+   "Emily will bring an improvement report by February 17th."
+  ],
+  [
+   "A",
+   "Topic 43 is a customer order. Lotus Tech in Seattle wants 150 smart meter samples by September 17th."
+  ],
+  [
+   "B",
+   "They think the unit price is too high and want a 6 percent discount."
+  ],
+  [
+   "C",
+   "I suggest we sign a 80-unit trial order first, keep the new quote, and talk again after the trial."
+  ],
+  [
+   "A",
+   "Agreed. John owns this and will reply to the customer by Friday."
+  ],
+  [
+   "A",
+   "Topic 44 is inventory. We have 1,500 car camera units in stock, enough for about 6 weeks."
+  ],
+  [
+   "B",
+   "The next batch of 1,000 units should arrive on February 10th."
+  ],
+  [
+   "C",
+   "If the Austin order comes early, Susan will move stock."
+  ],
+  [
+   "C",
+   "Topic 45 is hiring. sales has 3 open positions, and we have interviewed 12 candidates so far."
+  ],
+  [
+   "A",
+   "Next week there will be 6 more interviews, led by John."
+  ],
+  [
+   "B",
+   "We hope the new people can start by November 23rd."
+  ],
+  [
+   "B",
+   "Topic 46 is safety. Last week there was a small accident at the assembly area. Nobody was hurt."
+  ],
+  [
+   "A",
+   "We installed 4 warning lights, and everyone must finish safety retraining by August 27th."
+  ],
+  [
+   "C",
+   "Kevin is responsible."
+  ],
+  [
+   "C",
+   "Topic 47 is the customer ticketing system go-live. Data migration is 85 percent done."
+  ],
+  [
+   "A",
+   "The cutover is set for the night of February 7th, with about 4 hours of downtime."
+  ],
+  [
+   "B",
+   "David will notify all users."
+  ],
+  [
+   "B",
+   "Topic 48 is a supplier issue. The housing mold from Nova Systems is delayed to May 9th, 14 days later than planned."
+  ],
+  [
+   "C",
+   "We are qualifying an alternative part, and its yield is 90 percent right now."
+  ],
+  [
+   "A",
+   "Mary, please confirm with them and report back on Tuesday."
+  ],
+  [
+   "A",
+   "Topic 49 is travel. Next month Peter will visit Redwood Power in Shanghai for 4 days."
+  ],
+  [
+   "B",
+   "The budget is 12 thousand dollars, and the flights are already booked."
+  ],
+  [
+   "C",
+   "After the trip, please report at the weekly meeting on February 17th."
+  ],
+  [
+   "A",
+   "Topic 50 is the budget. Next year the sales budget is 120 thousand dollars, and hardware takes 20 thousand dollars of that."
+  ],
+  [
+   "B",
+   "For headcount we need 4 more engineers."
+  ],
+  [
+   "A",
+   "Peter will send the budget sheet to finance by April 1st."
+  ],
+  [
+   "B",
+   "Topic 51 is training. There is a presentation skills course on June 21st with 30 seats."
+  ],
+  [
+   "C",
+   "18 people have signed up so far, so 12 seats are left."
+  ],
+  [
+   "A",
+   "Every department, please send your names to Grace by Tuesday."
+  ],
+  [
+   "C",
+   "Topic 52 is marketing. There is a trade show in Austin on March 27th, and the booth costs 45 thousand dollars."
+  ],
+  [
+   "A",
+   "We plan to show 8 products and need 6 people to help."
+  ],
+  [
+   "B",
+   "Mary owns the brochure and will deliver the first draft by Thursday."
+  ],
+  [
+   "B",
+   "Topic 53 is the firmware update for the thermostat module. The reported problem is slow boot, and the fix should ship on August 12th."
+  ],
+  [
+   "A",
+   "Susan, please plan the testing. We need at least 10 rounds of regression tests."
+  ],
+  [
+   "C",
+   "Before the rollout we run it on 30 devices for three days, and update everything if there are no problems."
+  ],
+  [
+   "A",
+   "Topic 54 is a quality problem. Last month we had 6 customer complaints about the power supply, mostly loose connectors."
+  ],
+  [
+   "B",
+   "The line added one more inspection station, and the defect rate went from 5 percent down to 1 percent."
+  ],
+  [
+   "C",
+   "Tom will bring an improvement report by May 1st."
+  ],
+  [
+   "A",
+   "Topic 55 is a customer order. Apex Motors in Phoenix wants 200 power supply samples by November 21st."
+  ],
+  [
+   "B",
+   "They think the unit price is too high and want a 8 percent discount."
+  ],
+  [
+   "C",
+   "I suggest we sign a 30-unit trial order first, keep the new quote, and talk again after the trial."
+  ],
+  [
+   "A",
+   "Agreed. Kevin owns this and will reply to the customer by Wednesday."
+  ],
+  [
+   "A",
+   "Topic 56 is inventory. We have 1,200 power supply units in stock, enough for about 4 weeks."
+  ],
+  [
+   "B",
+   "The next batch of 3,000 units should arrive on September 15th."
+  ],
+  [
+   "C",
+   "If the Denver order comes early, Kevin will move stock."
+  ],
+  [
+   "C",
+   "Topic 57 is hiring. R&D has 3 open positions, and we have interviewed 15 candidates so far."
+  ],
+  [
+   "A",
+   "Next week there will be 4 more interviews, led by Linda."
+  ],
+  [
+   "B",
+   "We hope the new people can start by February 5th."
+  ],
+  [
+   "B",
+   "Topic 58 is safety. Last week there was a small accident at the third-floor line. Nobody was hurt."
+  ],
+  [
+   "A",
+   "We installed 4 warning lights, and everyone must finish safety retraining by January 26th."
+  ],
+  [
+   "C",
+   "Peter is responsible."
+  ],
+  [
+   "C",
+   "Topic 59 is the new ERP system go-live. Data migration is 90 percent done."
+  ],
+  [
+   "A",
+   "The cutover is set for the night of November 1st, with about 2 hours of downtime."
+  ],
+  [
+   "B",
+   "Susan will notify all users."
+  ],
+  [
+   "B",
+   "Topic 60 is a supplier issue. The housing mold from Lotus Tech is delayed to November 21st, 14 days later than planned."
+  ],
+  [
+   "C",
+   "We are qualifying an alternative part, and its yield is 85 percent right now."
+  ],
+  [
+   "A",
+   "Tom, please confirm with them and report back on Thursday."
+  ],
+  [
+   "A",
+   "Topic 61 is travel. Next month Susan will visit Redwood Power in Singapore for 4 days."
+  ],
+  [
+   "B",
+   "The budget is 15 thousand dollars, and the flights are already booked."
+  ],
+  [
+   "C",
+   "After the trip, please report at the weekly meeting on June 5th."
+  ],
+  [
+   "A",
+   "Topic 62 is the budget. Next year the sales budget is 350 thousand dollars, and hardware takes 40 thousand dollars of that."
+  ],
+  [
+   "B",
+   "For headcount we need 3 more engineers."
+  ],
+  [
+   "A",
+   "Kevin will send the budget sheet to finance by February 16th."
+  ],
+  [
+   "B",
+   "Topic 63 is training. There is a project management course on January 17th with 40 seats."
+  ],
+  [
+   "C",
+   "35 people have signed up so far, so 5 seats are left."
+  ],
+  [
+   "A",
+   "Every department, please send your names to John by Monday."
+  ],
+  [
+   "C",
+   "Topic 64 is marketing. There is a trade show in Denver on April 18th, and the booth costs 30 thousand dollars."
+  ],
+  [
+   "A",
+   "We plan to show 6 products and need 3 people to help."
+  ],
+  [
+   "B",
+   "Emily owns the brochure and will deliver the first draft by Thursday."
+  ],
+  [
+   "B",
+   "Topic 65 is the firmware update for the car camera. The reported problem is high power drain, and the fix should ship on September 21st."
+  ],
+  [
+   "A",
+   "Susan, please plan the testing. We need at least 5 rounds of regression tests."
+  ],
+  [
+   "C",
+   "Before the rollout we run it on 20 devices for three days, and update everything if there are no problems."
+  ],
+  [
+   "A",
+   "Topic 66 is a quality problem. Last month we had 18 customer complaints about the power supply, mostly dead pixels."
+  ],
+  [
+   "B",
+   "The line added one more inspection station, and the defect rate went from 5 percent down to 1 percent."
+  ],
+  [
+   "C",
+   "Susan will bring an improvement report by January 23rd."
+  ],
+  [
+   "A",
+   "Topic 67 is a customer order. Apex Motors in Chicago wants 120 power supply samples by March 10th."
+  ],
+  [
+   "B",
+   "They think the unit price is too high and want a 6 percent discount."
+  ],
+  [
+   "C",
+   "I suggest we sign a 50-unit trial order first, keep the new quote, and talk again after the trial."
+  ],
+  [
+   "A",
+   "Agreed. Grace owns this and will reply to the customer by Monday."
+  ],
+  [
+   "A",
+   "Topic 68 is inventory. We have 800 industrial gateway units in stock, enough for about 4 weeks."
+  ],
+  [
+   "B",
+   "The next batch of 1,000 units should arrive on October 18th."
+  ],
+  [
+   "C",
+   "If the Austin order comes early, Mary will move stock."
+  ],
+  [
+   "C",
+   "Topic 69 is hiring. quality has 5 open positions, and we have interviewed 12 candidates so far."
+  ],
+  [
+   "A",
+   "Next week there will be 3 more interviews, led by Kevin."
+  ],
+  [
+   "B",
+   "We hope the new people can start by April 20th."
+  ],
+  [
+   "B",
+   "Topic 70 is safety. Last week there was a small accident at the third-floor line. Nobody was hurt."
+  ],
+  [
+   "A",
+   "We installed 8 warning lights, and everyone must finish safety retraining by October 4th."
+  ],
+  [
+   "C",
+   "David is responsible."
+  ],
+  [
+   "C",
+   "Topic 71 is the HR attendance system go-live. Data migration is 90 percent done."
+  ],
+  [
+   "A",
+   "The cutover is set for the night of December 4th, with about 3 hours of downtime."
+  ],
+  [
+   "B",
+   "Kevin will notify all users."
+  ],
+  [
+   "B",
+   "Topic 72 is a supplier issue. The power chip from Blue Harbor is delayed to October 8th, 7 days later than planned."
+  ],
+  [
+   "C",
+   "We are qualifying an alternative part, and its yield is 95 percent right now."
+  ],
+  [
+   "A",
+   "Kevin, please confirm with them and report back on Tuesday."
+  ],
+  [
+   "A",
+   "Topic 73 is travel. Next month Emily will visit Nova Systems in Seoul for 4 days."
+  ],
+  [
+   "B",
+   "The budget is 15 thousand dollars, and the flights are already booked."
+  ],
+  [
+   "C",
+   "After the trip, please report at the weekly meeting on December 3rd."
+  ],
+  [
+   "A",
+   "Topic 74 is the budget. Next year the IT budget is 200 thousand dollars, and hardware takes 30 thousand dollars of that."
+  ],
+  [
+   "B",
+   "For headcount we need 3 more engineers."
+  ],
+  [
+   "A",
+   "John will send the budget sheet to finance by August 13th."
+  ],
+  [
+   "B",
+   "Topic 75 is training. There is a quality engineering course on September 26th with 30 seats."
+  ],
+  [
+   "C",
+   "18 people have signed up so far, so 12 seats are left."
+  ],
+  [
+   "A",
+   "Every department, please send your names to Peter by Wednesday."
+  ],
+  [
+   "C",
+   "Topic 76 is marketing. There is a trade show in Phoenix on January 9th, and the booth costs 45 thousand dollars."
+  ],
+  [
+   "A",
+   "We plan to show 4 products and need 3 people to help."
+  ],
+  [
+   "B",
+   "Susan owns the brochure and will deliver the first draft by Friday."
+  ],
+  [
+   "B",
+   "Topic 77 is the firmware update for the car camera. The reported problem is high power drain, and the fix should ship on August 10th."
+  ],
+  [
+   "A",
+   "Mary, please plan the testing. We need at least 10 rounds of regression tests."
+  ],
+  [
+   "C",
+   "Before the rollout we run it on 30 devices for three days, and update everything if there are no problems."
+  ],
+  [
+   "A",
+   "Topic 78 is a quality problem. Last month we had 9 customer complaints about the industrial gateway, mostly stuck buttons."
+  ],
+  [
+   "B",
+   "The line added one more inspection station, and the defect rate went from 4 percent down to 1 percent."
+  ],
+  [
+   "C",
+   "Kevin will bring an improvement report by January 17th."
+  ],
+  [
+   "A",
+   "Topic 79 is a customer order. Blue Harbor in Boston wants 120 thermostat module samples by December 26th."
+  ],
+  [
+   "B",
+   "They think the unit price is too high and want a 6 percent discount."
+  ],
+  [
+   "C",
+   "I suggest we sign a 30-unit trial order first, keep the new quote, and talk again after the trial."
+  ],
+  [
+   "A",
+   "Agreed. Grace owns this and will reply to the customer by Thursday."
+  ],
+  [
+   "A",
+   "Topic 80 is inventory. We have 1,200 Bluetooth headset units in stock, enough for about 6 weeks."
+  ],
+  [
+   "B",
+   "The next batch of 500 units should arrive on October 2nd."
+  ],
+  [
+   "C",
+   "If the Boston order comes early, Kevin will move stock."
+  ],
+  [
+   "C",
+   "Topic 81 is hiring. R&D has 2 open positions, and we have interviewed 15 candidates so far."
+  ],
+  [
+   "A",
+   "Next week there will be 6 more interviews, led by Linda."
+  ],
+  [
+   "B",
+   "We hope the new people can start by April 28th."
+  ],
+  [
+   "B",
+   "Topic 82 is safety. Last week there was a small accident at the assembly area. Nobody was hurt."
+  ],
+  [
+   "A",
+   "We installed 6 warning lights, and everyone must finish safety retraining by September 8th."
+  ],
+  [
+   "C",
+   "David is responsible."
+  ],
+  [
+   "C",
+   "Topic 83 is the warehouse management system go-live. Data migration is 85 percent done."
+  ],
+  [
+   "A",
+   "The cutover is set for the night of June 12th, with about 6 hours of downtime."
+  ],
+  [
+   "B",
+   "Linda will notify all users."
+  ],
+  [
+   "B",
+   "Topic 84 is a supplier issue. The antenna module from Apex Motors is delayed to September 7th, 14 days later than planned."
+  ],
+  [
+   "C",
+   "We are qualifying an alternative part, and its yield is 85 percent right now."
+  ],
+  [
+   "A",
+   "Kevin, please confirm with them and report back on Tuesday."
+  ],
+  [
+   "A",
+   "Topic 85 is travel. Next month Emily will visit Blue Harbor in Seoul for 5 days."
+  ],
+  [
+   "B",
+   "The budget is 8 thousand dollars, and the flights are already booked."
+  ],
+  [
+   "C",
+   "After the trip, please report at the weekly meeting on January 6th."
+  ],
+  [
+   "A",
+   "Topic 86 is the budget. Next year the quality budget is 120 thousand dollars, and hardware takes 50 thousand dollars of that."
+  ],
+  [
+   "B",
+   "For headcount we need 2 more engineers."
+  ],
+  [
+   "A",
+   "Kevin will send the budget sheet to finance by February 21st."
+  ],
+  [
+   "B",
+   "Topic 87 is training. There is a presentation skills course on March 6th with 40 seats."
+  ],
+  [
+   "C",
+   "35 people have signed up so far, so 5 seats are left."
+  ],
+  [
+   "A",
+   "Every department, please send your names to Peter by Tuesday."
+  ],
+  [
+   "C",
+   "Topic 88 is marketing. There is a trade show in Chicago on June 19th, and the booth costs 30 thousand dollars."
+  ],
+  [
+   "A",
+   "We plan to show 6 products and need 6 people to help."
+  ],
+  [
+   "B",
+   "Mary owns the brochure and will deliver the first draft by Tuesday."
+  ],
+  [
+   "B",
+   "Topic 89 is the firmware update for the thermostat module. The reported problem is high power drain, and the fix should ship on January 16th."
+  ],
+  [
+   "A",
+   "Susan, please plan the testing. We need at least 5 rounds of regression tests."
+  ],
+  [
+   "C",
+   "Before the rollout we run it on 20 devices for three days, and update everything if there are no problems."
+  ],
+  [
+   "A",
+   "Okay, to wrap up."
+  ],
+  [
+   "B",
+   "On travel, we decided that Tom travels to Tokyo, and the action item is that Tom reports at the weekly meeting."
+  ],
+  [
+   "C",
+   "On hiring, we decided that new hires start by November 23rd, and the action item is that John leads the interviews."
+  ],
+  [
+   "B",
+   "On firmware, we decided that the firmware fix ships on January 16th, and the action item is that Susan plans the regression tests."
+  ],
+  [
+   "A",
+   "That's all for today, thank you everyone."
+  ]
+ ],
+ "audio": {
+  "file": "meeting_en_30min.wav",
+  "duration_s": 1889.98,
+  "sr": 16000,
+  "noise_dbfs": -55.0,
+  "gain": 0.7,
+  "sha256": "e81ff6770a8c94a12c9e40c3a3b21813ea0fc22c655131a3e4f6fd7434ac236b",
+  "tts": "edge-tts 7.3.1"
+ },
+ "timeline": [
+  {
+   "segment": "opening",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1.0,
+   "end_s": 7.0
+  },
+  {
+   "segment": "T1travel",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 8.2,
+   "end_s": 14.896
+  },
+  {
+   "segment": "T1travel",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 15.496,
+   "end_s": 20.152
+  },
+  {
+   "segment": "T1travel",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 20.752,
+   "end_s": 25.432
+  },
+  {
+   "segment": "T2budget",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 26.632,
+   "end_s": 35.824
+  },
+  {
+   "segment": "T2budget",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 36.424,
+   "end_s": 39.688
+  },
+  {
+   "segment": "T2budget",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 40.288,
+   "end_s": 44.344
+  },
+  {
+   "segment": "T3training",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 45.544,
+   "end_s": 52.288
+  },
+  {
+   "segment": "T3training",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 52.888,
+   "end_s": 57.328
+  },
+  {
+   "segment": "T3training",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 57.928,
+   "end_s": 61.96
+  },
+  {
+   "segment": "T4trade show",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 63.16,
+   "end_s": 71.968
+  },
+  {
+   "segment": "T4trade show",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 72.568,
+   "end_s": 76.432
+  },
+  {
+   "segment": "T4trade show",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 77.032,
+   "end_s": 81.4
+  },
+  {
+   "segment": "T5firmware",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 82.6,
+   "end_s": 92.08
+  },
+  {
+   "segment": "T5firmware",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 92.68,
+   "end_s": 98.704
+  },
+  {
+   "segment": "T5firmware",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 99.304,
+   "end_s": 106.672
+  },
+  {
+   "segment": "T6quality",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 107.872,
+   "end_s": 116.992
+  },
+  {
+   "segment": "T6quality",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 117.592,
+   "end_s": 124.528
+  },
+  {
+   "segment": "T6quality",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 125.128,
+   "end_s": 129.232
+  },
+  {
+   "segment": "T7order",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 130.432,
+   "end_s": 138.88
+  },
+  {
+   "segment": "T7order",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 139.48,
+   "end_s": 144.112
+  },
+  {
+   "segment": "T7order",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 144.712,
+   "end_s": 151.648
+  },
+  {
+   "segment": "T7order",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 152.248,
+   "end_s": 157.912
+  },
+  {
+   "segment": "T8inventory",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 159.112,
+   "end_s": 166.624
+  },
+  {
+   "segment": "T8inventory",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 167.224,
+   "end_s": 171.712
+  },
+  {
+   "segment": "T8inventory",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 172.312,
+   "end_s": 176.56
+  },
+  {
+   "segment": "T9hiring",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 177.76,
+   "end_s": 185.8
+  },
+  {
+   "segment": "T9hiring",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 186.4,
+   "end_s": 190.576
+  },
+  {
+   "segment": "T9hiring",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 191.176,
+   "end_s": 194.896
+  },
+  {
+   "segment": "T10safety",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 196.096,
+   "end_s": 204.304
+  },
+  {
+   "segment": "T10safety",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 204.904,
+   "end_s": 210.832
+  },
+  {
+   "segment": "T10safety",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 211.432,
+   "end_s": 213.856
+  },
+  {
+   "segment": "T11go-live",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 215.056,
+   "end_s": 222.136
+  },
+  {
+   "segment": "T11go-live",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 222.736,
+   "end_s": 228.16
+  },
+  {
+   "segment": "T11go-live",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 228.76,
+   "end_s": 231.472
+  },
+  {
+   "segment": "T12supplier",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 232.672,
+   "end_s": 241.552
+  },
+  {
+   "segment": "T12supplier",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 242.152,
+   "end_s": 247.648
+  },
+  {
+   "segment": "T12supplier",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 248.248,
+   "end_s": 252.28
+  },
+  {
+   "segment": "T13travel",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 253.48,
+   "end_s": 260.416
+  },
+  {
+   "segment": "T13travel",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 261.016,
+   "end_s": 265.72
+  },
+  {
+   "segment": "T13travel",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 266.32,
+   "end_s": 270.712
+  },
+  {
+   "segment": "T14budget",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 271.912,
+   "end_s": 281.728
+  },
+  {
+   "segment": "T14budget",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 282.328,
+   "end_s": 285.592
+  },
+  {
+   "segment": "T14budget",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 286.192,
+   "end_s": 290.536
+  },
+  {
+   "segment": "T15training",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 291.736,
+   "end_s": 298.984
+  },
+  {
+   "segment": "T15training",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 299.584,
+   "end_s": 304.024
+  },
+  {
+   "segment": "T15training",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 304.624,
+   "end_s": 308.728
+  },
+  {
+   "segment": "T16trade show",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 309.928,
+   "end_s": 318.688
+  },
+  {
+   "segment": "T16trade show",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 319.288,
+   "end_s": 323.128
+  },
+  {
+   "segment": "T16trade show",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 323.728,
+   "end_s": 328.168
+  },
+  {
+   "segment": "T17firmware",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 329.368,
+   "end_s": 339.568
+  },
+  {
+   "segment": "T17firmware",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 340.168,
+   "end_s": 346.336
+  },
+  {
+   "segment": "T17firmware",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 346.936,
+   "end_s": 354.016
+  },
+  {
+   "segment": "T18quality",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 355.216,
+   "end_s": 364.36
+  },
+  {
+   "segment": "T18quality",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 364.96,
+   "end_s": 371.848
+  },
+  {
+   "segment": "T18quality",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 372.448,
+   "end_s": 376.792
+  },
+  {
+   "segment": "T19order",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 377.992,
+   "end_s": 386.512
+  },
+  {
+   "segment": "T19order",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 387.112,
+   "end_s": 391.696
+  },
+  {
+   "segment": "T19order",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 392.296,
+   "end_s": 399.304
+  },
+  {
+   "segment": "T19order",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 399.904,
+   "end_s": 405.328
+  },
+  {
+   "segment": "T20inventory",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 406.528,
+   "end_s": 415.12
+  },
+  {
+   "segment": "T20inventory",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 415.72,
+   "end_s": 420.496
+  },
+  {
+   "segment": "T20inventory",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 421.096,
+   "end_s": 425.392
+  },
+  {
+   "segment": "T21hiring",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 426.592,
+   "end_s": 435.328
+  },
+  {
+   "segment": "T21hiring",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 435.928,
+   "end_s": 440.104
+  },
+  {
+   "segment": "T21hiring",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 440.704,
+   "end_s": 444.304
+  },
+  {
+   "segment": "T22safety",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 445.504,
+   "end_s": 453.712
+  },
+  {
+   "segment": "T22safety",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 454.312,
+   "end_s": 459.832
+  },
+  {
+   "segment": "T22safety",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 460.432,
+   "end_s": 462.76
+  },
+  {
+   "segment": "T23go-live",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 463.96,
+   "end_s": 471.112
+  },
+  {
+   "segment": "T23go-live",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 471.712,
+   "end_s": 477.136
+  },
+  {
+   "segment": "T23go-live",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 477.736,
+   "end_s": 480.448
+  },
+  {
+   "segment": "T24supplier",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 481.648,
+   "end_s": 490.792
+  },
+  {
+   "segment": "T24supplier",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 491.392,
+   "end_s": 496.888
+  },
+  {
+   "segment": "T24supplier",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 497.488,
+   "end_s": 501.64
+  },
+  {
+   "segment": "T25travel",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 502.84,
+   "end_s": 509.968
+  },
+  {
+   "segment": "T25travel",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 510.568,
+   "end_s": 515.272
+  },
+  {
+   "segment": "T25travel",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 515.872,
+   "end_s": 521.032
+  },
+  {
+   "segment": "T26budget",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 522.232,
+   "end_s": 531.4
+  },
+  {
+   "segment": "T26budget",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 532.0,
+   "end_s": 535.264
+  },
+  {
+   "segment": "T26budget",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 535.864,
+   "end_s": 540.04
+  },
+  {
+   "segment": "T27training",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 541.24,
+   "end_s": 548.752
+  },
+  {
+   "segment": "T27training",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 549.352,
+   "end_s": 554.104
+  },
+  {
+   "segment": "T27training",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 554.704,
+   "end_s": 558.736
+  },
+  {
+   "segment": "T28trade show",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 559.936,
+   "end_s": 568.888
+  },
+  {
+   "segment": "T28trade show",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 569.488,
+   "end_s": 573.256
+  },
+  {
+   "segment": "T28trade show",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 573.856,
+   "end_s": 578.32
+  },
+  {
+   "segment": "T29firmware",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 579.52,
+   "end_s": 589.168
+  },
+  {
+   "segment": "T29firmware",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 589.768,
+   "end_s": 595.864
+  },
+  {
+   "segment": "T29firmware",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 596.464,
+   "end_s": 603.64
+  },
+  {
+   "segment": "T30quality",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 604.84,
+   "end_s": 613.744
+  },
+  {
+   "segment": "T30quality",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 614.344,
+   "end_s": 621.28
+  },
+  {
+   "segment": "T30quality",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 621.88,
+   "end_s": 626.104
+  },
+  {
+   "segment": "T31order",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 627.304,
+   "end_s": 635.92
+  },
+  {
+   "segment": "T31order",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 636.52,
+   "end_s": 641.152
+  },
+  {
+   "segment": "T31order",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 641.752,
+   "end_s": 648.76
+  },
+  {
+   "segment": "T31order",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 649.36,
+   "end_s": 654.928
+  },
+  {
+   "segment": "T32inventory",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 656.128,
+   "end_s": 663.808
+  },
+  {
+   "segment": "T32inventory",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 664.408,
+   "end_s": 668.992
+  },
+  {
+   "segment": "T32inventory",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 669.592,
+   "end_s": 673.912
+  },
+  {
+   "segment": "T33hiring",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 675.112,
+   "end_s": 683.704
+  },
+  {
+   "segment": "T33hiring",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 684.304,
+   "end_s": 688.432
+  },
+  {
+   "segment": "T33hiring",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 689.032,
+   "end_s": 692.728
+  },
+  {
+   "segment": "T34safety",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 693.928,
+   "end_s": 702.352
+  },
+  {
+   "segment": "T34safety",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 702.952,
+   "end_s": 708.568
+  },
+  {
+   "segment": "T34safety",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 709.168,
+   "end_s": 711.4
+  },
+  {
+   "segment": "T35go-live",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 712.6,
+   "end_s": 720.208
+  },
+  {
+   "segment": "T35go-live",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 720.808,
+   "end_s": 726.232
+  },
+  {
+   "segment": "T35go-live",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 726.832,
+   "end_s": 729.616
+  },
+  {
+   "segment": "T36supplier",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 730.816,
+   "end_s": 739.912
+  },
+  {
+   "segment": "T36supplier",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 740.512,
+   "end_s": 746.008
+  },
+  {
+   "segment": "T36supplier",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 746.608,
+   "end_s": 750.64
+  },
+  {
+   "segment": "T37travel",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 751.84,
+   "end_s": 759.016
+  },
+  {
+   "segment": "T37travel",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 759.616,
+   "end_s": 764.272
+  },
+  {
+   "segment": "T37travel",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 764.872,
+   "end_s": 769.96
+  },
+  {
+   "segment": "T38budget",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 771.16,
+   "end_s": 780.472
+  },
+  {
+   "segment": "T38budget",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 781.072,
+   "end_s": 784.264
+  },
+  {
+   "segment": "T38budget",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 784.864,
+   "end_s": 789.376
+  },
+  {
+   "segment": "T39training",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 790.576,
+   "end_s": 797.512
+  },
+  {
+   "segment": "T39training",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 798.112,
+   "end_s": 802.552
+  },
+  {
+   "segment": "T39training",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 803.152,
+   "end_s": 807.136
+  },
+  {
+   "segment": "T40trade show",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 808.336,
+   "end_s": 817.24
+  },
+  {
+   "segment": "T40trade show",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 817.84,
+   "end_s": 821.68
+  },
+  {
+   "segment": "T40trade show",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 822.28,
+   "end_s": 826.6
+  },
+  {
+   "segment": "T41firmware",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 827.8,
+   "end_s": 836.968
+  },
+  {
+   "segment": "T41firmware",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 837.568,
+   "end_s": 843.712
+  },
+  {
+   "segment": "T41firmware",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 844.312,
+   "end_s": 851.416
+  },
+  {
+   "segment": "T42quality",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 852.616,
+   "end_s": 861.352
+  },
+  {
+   "segment": "T42quality",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 861.952,
+   "end_s": 868.888
+  },
+  {
+   "segment": "T42quality",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 869.488,
+   "end_s": 873.832
+  },
+  {
+   "segment": "T43order",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 875.032,
+   "end_s": 884.128
+  },
+  {
+   "segment": "T43order",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 884.728,
+   "end_s": 889.36
+  },
+  {
+   "segment": "T43order",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 889.96,
+   "end_s": 896.896
+  },
+  {
+   "segment": "T43order",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 897.496,
+   "end_s": 902.992
+  },
+  {
+   "segment": "T44inventory",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 904.192,
+   "end_s": 912.784
+  },
+  {
+   "segment": "T44inventory",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 913.384,
+   "end_s": 917.92
+  },
+  {
+   "segment": "T44inventory",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 918.52,
+   "end_s": 922.84
+  },
+  {
+   "segment": "T45hiring",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 924.04,
+   "end_s": 932.392
+  },
+  {
+   "segment": "T45hiring",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 932.992,
+   "end_s": 937.168
+  },
+  {
+   "segment": "T45hiring",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 937.768,
+   "end_s": 941.584
+  },
+  {
+   "segment": "T46safety",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 942.784,
+   "end_s": 951.352
+  },
+  {
+   "segment": "T46safety",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 951.952,
+   "end_s": 958.0
+  },
+  {
+   "segment": "T46safety",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 958.6,
+   "end_s": 960.88
+  },
+  {
+   "segment": "T47go-live",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 962.08,
+   "end_s": 969.784
+  },
+  {
+   "segment": "T47go-live",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 970.384,
+   "end_s": 975.88
+  },
+  {
+   "segment": "T47go-live",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 976.48,
+   "end_s": 979.264
+  },
+  {
+   "segment": "T48supplier",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 980.464,
+   "end_s": 989.248
+  },
+  {
+   "segment": "T48supplier",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 989.848,
+   "end_s": 995.344
+  },
+  {
+   "segment": "T48supplier",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 995.944,
+   "end_s": 999.976
+  },
+  {
+   "segment": "T49travel",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1001.176,
+   "end_s": 1008.28
+  },
+  {
+   "segment": "T49travel",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1008.88,
+   "end_s": 1013.584
+  },
+  {
+   "segment": "T49travel",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1014.184,
+   "end_s": 1019.272
+  },
+  {
+   "segment": "T50budget",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1020.472,
+   "end_s": 1029.832
+  },
+  {
+   "segment": "T50budget",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1030.432,
+   "end_s": 1033.744
+  },
+  {
+   "segment": "T50budget",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1034.344,
+   "end_s": 1038.472
+  },
+  {
+   "segment": "T51training",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1039.672,
+   "end_s": 1047.088
+  },
+  {
+   "segment": "T51training",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1047.688,
+   "end_s": 1052.416
+  },
+  {
+   "segment": "T51training",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1053.016,
+   "end_s": 1057.024
+  },
+  {
+   "segment": "T52trade show",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1058.224,
+   "end_s": 1067.608
+  },
+  {
+   "segment": "T52trade show",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1068.208,
+   "end_s": 1071.976
+  },
+  {
+   "segment": "T52trade show",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1072.576,
+   "end_s": 1077.016
+  },
+  {
+   "segment": "T53firmware",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1078.216,
+   "end_s": 1087.552
+  },
+  {
+   "segment": "T53firmware",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1088.152,
+   "end_s": 1094.296
+  },
+  {
+   "segment": "T53firmware",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1094.896,
+   "end_s": 1101.976
+  },
+  {
+   "segment": "T54quality",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1103.176,
+   "end_s": 1112.128
+  },
+  {
+   "segment": "T54quality",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1112.728,
+   "end_s": 1119.664
+  },
+  {
+   "segment": "T54quality",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1120.264,
+   "end_s": 1123.912
+  },
+  {
+   "segment": "T55order",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1125.112,
+   "end_s": 1134.064
+  },
+  {
+   "segment": "T55order",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1134.664,
+   "end_s": 1139.2
+  },
+  {
+   "segment": "T55order",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1139.8,
+   "end_s": 1146.736
+  },
+  {
+   "segment": "T55order",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1147.336,
+   "end_s": 1152.928
+  },
+  {
+   "segment": "T56inventory",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1154.128,
+   "end_s": 1162.744
+  },
+  {
+   "segment": "T56inventory",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1163.344,
+   "end_s": 1168.024
+  },
+  {
+   "segment": "T56inventory",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1168.624,
+   "end_s": 1172.8
+  },
+  {
+   "segment": "T57hiring",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1174.0,
+   "end_s": 1182.688
+  },
+  {
+   "segment": "T57hiring",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1183.288,
+   "end_s": 1187.464
+  },
+  {
+   "segment": "T57hiring",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1188.064,
+   "end_s": 1191.784
+  },
+  {
+   "segment": "T58safety",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1192.984,
+   "end_s": 1201.432
+  },
+  {
+   "segment": "T58safety",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1202.032,
+   "end_s": 1208.248
+  },
+  {
+   "segment": "T58safety",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1208.848,
+   "end_s": 1211.176
+  },
+  {
+   "segment": "T59go-live",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1212.376,
+   "end_s": 1219.624
+  },
+  {
+   "segment": "T59go-live",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1220.224,
+   "end_s": 1225.408
+  },
+  {
+   "segment": "T59go-live",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1226.008,
+   "end_s": 1228.84
+  },
+  {
+   "segment": "T60supplier",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1230.04,
+   "end_s": 1239.304
+  },
+  {
+   "segment": "T60supplier",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1239.904,
+   "end_s": 1245.592
+  },
+  {
+   "segment": "T60supplier",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1246.192,
+   "end_s": 1250.224
+  },
+  {
+   "segment": "T61travel",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1251.424,
+   "end_s": 1258.792
+  },
+  {
+   "segment": "T61travel",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1259.392,
+   "end_s": 1264.288
+  },
+  {
+   "segment": "T61travel",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1264.888,
+   "end_s": 1269.4
+  },
+  {
+   "segment": "T62budget",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1270.6,
+   "end_s": 1280.056
+  },
+  {
+   "segment": "T62budget",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1280.656,
+   "end_s": 1283.92
+  },
+  {
+   "segment": "T62budget",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1284.52,
+   "end_s": 1288.984
+  },
+  {
+   "segment": "T63training",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1290.184,
+   "end_s": 1297.84
+  },
+  {
+   "segment": "T63training",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1298.44,
+   "end_s": 1303.312
+  },
+  {
+   "segment": "T63training",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1303.912,
+   "end_s": 1307.8
+  },
+  {
+   "segment": "T64trade show",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1309.0,
+   "end_s": 1318.0
+  },
+  {
+   "segment": "T64trade show",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1318.6,
+   "end_s": 1322.44
+  },
+  {
+   "segment": "T64trade show",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1323.04,
+   "end_s": 1327.504
+  },
+  {
+   "segment": "T65firmware",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1328.704,
+   "end_s": 1338.496
+  },
+  {
+   "segment": "T65firmware",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1339.096,
+   "end_s": 1345.336
+  },
+  {
+   "segment": "T65firmware",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1345.936,
+   "end_s": 1353.04
+  },
+  {
+   "segment": "T66quality",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1354.24,
+   "end_s": 1363.336
+  },
+  {
+   "segment": "T66quality",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1363.936,
+   "end_s": 1370.872
+  },
+  {
+   "segment": "T66quality",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1371.472,
+   "end_s": 1375.888
+  },
+  {
+   "segment": "T67order",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1377.088,
+   "end_s": 1386.184
+  },
+  {
+   "segment": "T67order",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1386.784,
+   "end_s": 1391.416
+  },
+  {
+   "segment": "T67order",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1392.016,
+   "end_s": 1399.024
+  },
+  {
+   "segment": "T67order",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1399.624,
+   "end_s": 1405.048
+  },
+  {
+   "segment": "T68inventory",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1406.248,
+   "end_s": 1414.48
+  },
+  {
+   "segment": "T68inventory",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1415.08,
+   "end_s": 1419.616
+  },
+  {
+   "segment": "T68inventory",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1420.216,
+   "end_s": 1424.488
+  },
+  {
+   "segment": "T69hiring",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1425.688,
+   "end_s": 1434.184
+  },
+  {
+   "segment": "T69hiring",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1434.784,
+   "end_s": 1438.912
+  },
+  {
+   "segment": "T69hiring",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1439.512,
+   "end_s": 1443.232
+  },
+  {
+   "segment": "T70safety",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1444.432,
+   "end_s": 1452.832
+  },
+  {
+   "segment": "T70safety",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1453.432,
+   "end_s": 1459.144
+  },
+  {
+   "segment": "T70safety",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1459.744,
+   "end_s": 1462.096
+  },
+  {
+   "segment": "T71go-live",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1463.296,
+   "end_s": 1470.712
+  },
+  {
+   "segment": "T71go-live",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1471.312,
+   "end_s": 1476.616
+  },
+  {
+   "segment": "T71go-live",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1477.216,
+   "end_s": 1480.048
+  },
+  {
+   "segment": "T72supplier",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1481.248,
+   "end_s": 1490.296
+  },
+  {
+   "segment": "T72supplier",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1490.896,
+   "end_s": 1496.656
+  },
+  {
+   "segment": "T72supplier",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1497.256,
+   "end_s": 1501.312
+  },
+  {
+   "segment": "T73travel",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1502.512,
+   "end_s": 1509.808
+  },
+  {
+   "segment": "T73travel",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1510.408,
+   "end_s": 1515.304
+  },
+  {
+   "segment": "T73travel",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1515.904,
+   "end_s": 1520.608
+  },
+  {
+   "segment": "T74budget",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1521.808,
+   "end_s": 1530.976
+  },
+  {
+   "segment": "T74budget",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1531.576,
+   "end_s": 1534.84
+  },
+  {
+   "segment": "T74budget",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1535.44,
+   "end_s": 1539.616
+  },
+  {
+   "segment": "T75training",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1540.816,
+   "end_s": 1548.592
+  },
+  {
+   "segment": "T75training",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1549.192,
+   "end_s": 1553.92
+  },
+  {
+   "segment": "T75training",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1554.52,
+   "end_s": 1558.648
+  },
+  {
+   "segment": "T76trade show",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1559.848,
+   "end_s": 1569.232
+  },
+  {
+   "segment": "T76trade show",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1569.832,
+   "end_s": 1573.672
+  },
+  {
+   "segment": "T76trade show",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1574.272,
+   "end_s": 1578.664
+  },
+  {
+   "segment": "T77firmware",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1579.864,
+   "end_s": 1589.224
+  },
+  {
+   "segment": "T77firmware",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1589.824,
+   "end_s": 1595.824
+  },
+  {
+   "segment": "T77firmware",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1596.424,
+   "end_s": 1603.504
+  },
+  {
+   "segment": "T78quality",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1604.704,
+   "end_s": 1613.8
+  },
+  {
+   "segment": "T78quality",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1614.4,
+   "end_s": 1621.288
+  },
+  {
+   "segment": "T78quality",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1621.888,
+   "end_s": 1626.184
+  },
+  {
+   "segment": "T79order",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1627.384,
+   "end_s": 1636.816
+  },
+  {
+   "segment": "T79order",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1637.416,
+   "end_s": 1642.048
+  },
+  {
+   "segment": "T79order",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1642.648,
+   "end_s": 1649.584
+  },
+  {
+   "segment": "T79order",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1650.184,
+   "end_s": 1655.728
+  },
+  {
+   "segment": "T80inventory",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1656.928,
+   "end_s": 1665.496
+  },
+  {
+   "segment": "T80inventory",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1666.096,
+   "end_s": 1670.56
+  },
+  {
+   "segment": "T80inventory",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1671.16,
+   "end_s": 1675.408
+  },
+  {
+   "segment": "T81hiring",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1676.608,
+   "end_s": 1685.08
+  },
+  {
+   "segment": "T81hiring",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1685.68,
+   "end_s": 1689.904
+  },
+  {
+   "segment": "T81hiring",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1690.504,
+   "end_s": 1694.296
+  },
+  {
+   "segment": "T82safety",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1695.496,
+   "end_s": 1703.968
+  },
+  {
+   "segment": "T82safety",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1704.568,
+   "end_s": 1710.376
+  },
+  {
+   "segment": "T82safety",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1710.976,
+   "end_s": 1713.328
+  },
+  {
+   "segment": "T83go-live",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1714.528,
+   "end_s": 1722.184
+  },
+  {
+   "segment": "T83go-live",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1722.784,
+   "end_s": 1727.896
+  },
+  {
+   "segment": "T83go-live",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1728.496,
+   "end_s": 1731.352
+  },
+  {
+   "segment": "T84supplier",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1732.552,
+   "end_s": 1742.08
+  },
+  {
+   "segment": "T84supplier",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1742.68,
+   "end_s": 1748.368
+  },
+  {
+   "segment": "T84supplier",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1748.968,
+   "end_s": 1753.024
+  },
+  {
+   "segment": "T85travel",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1754.224,
+   "end_s": 1761.16
+  },
+  {
+   "segment": "T85travel",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1761.76,
+   "end_s": 1766.416
+  },
+  {
+   "segment": "T85travel",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1767.016,
+   "end_s": 1771.984
+  },
+  {
+   "segment": "T86budget",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1773.184,
+   "end_s": 1782.736
+  },
+  {
+   "segment": "T86budget",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1783.336,
+   "end_s": 1786.528
+  },
+  {
+   "segment": "T86budget",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1787.128,
+   "end_s": 1791.736
+  },
+  {
+   "segment": "T87training",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1792.936,
+   "end_s": 1800.184
+  },
+  {
+   "segment": "T87training",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1800.784,
+   "end_s": 1805.656
+  },
+  {
+   "segment": "T87training",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1806.256,
+   "end_s": 1810.336
+  },
+  {
+   "segment": "T88trade show",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1811.536,
+   "end_s": 1820.44
+  },
+  {
+   "segment": "T88trade show",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1821.04,
+   "end_s": 1824.928
+  },
+  {
+   "segment": "T88trade show",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1825.528,
+   "end_s": 1829.92
+  },
+  {
+   "segment": "T89firmware",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1831.12,
+   "end_s": 1840.984
+  },
+  {
+   "segment": "T89firmware",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1841.584,
+   "end_s": 1847.824
+  },
+  {
+   "segment": "T89firmware",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1848.424,
+   "end_s": 1855.528
+  },
+  {
+   "segment": "closing",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1856.728,
+   "end_s": 1859.032
+  },
+  {
+   "segment": "closing",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1859.632,
+   "end_s": 1867.024
+  },
+  {
+   "segment": "closing",
+   "spk": "C",
+   "voice": "en-US-AriaNeural",
+   "start_s": 1867.624,
+   "end_s": 1875.52
+  },
+  {
+   "segment": "closing",
+   "spk": "B",
+   "voice": "en-US-JennyNeural",
+   "start_s": 1876.12,
+   "end_s": 1884.76
+  },
+  {
+   "segment": "closing",
+   "spk": "A",
+   "voice": "en-US-GuyNeural",
+   "start_s": 1885.36,
+   "end_s": 1888.48
+  }
+ ]
+}

@@ -25,6 +25,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import meeting_gen  # noqa: E402
+import meeting_gen_en  # noqa: E402
 
 SR = 16000
 NOISE_DBFS = -55.0
@@ -35,6 +36,9 @@ VOICE_FALLBACK = {   # edge-tts 偶發單一聲線限流 ("No audio was received
     "zh-TW-YunJheNeural": ["zh-CN-YunxiNeural"],
     "zh-TW-HsiaoChenNeural": ["zh-TW-HsiaoYuNeural"],
     "zh-TW-HsiaoYuNeural": ["zh-TW-HsiaoChenNeural"],
+    "en-US-GuyNeural": ["en-US-ChristopherNeural"],
+    "en-US-JennyNeural": ["en-US-MichelleNeural"],
+    "en-US-AriaNeural": ["en-US-AvaNeural"],
 }
 
 
@@ -126,15 +130,16 @@ def write_wav(events, wav_path, seed=1):
     return h.hexdigest()
 
 
-def build_one(minutes, fixtures_dir, out_dir, cache_dir):
-    target = min(minutes * 60.0, meeting_gen.MAX_AUDIO_S)
+def build_one(minutes, fixtures_dir, out_dir, cache_dir, gen=meeting_gen, prefix="meeting_"):
+    """gen：腳本產生器 (meeting_gen 中文／meeting_gen_en 英文)；prefix：fixture／WAV 檔名前綴 (英文 meeting_en_)。"""
+    target = min(minutes * 60.0, gen.MAX_AUDIO_S)
     t, best = target, None
     for it in range(4):
-        m = meeting_gen.build_meeting(minutes, target_s=t)
+        m = gen.build_meeting(minutes, target_s=t)
         paths, voices, new = synth_lines(m, cache_dir)
         events, timeline, n_samples = layout(m, paths, voices)
         dur = n_samples / SR
-        fits_cap = dur <= meeting_gen.MAX_AUDIO_S
+        fits_cap = dur <= gen.MAX_AUDIO_S
         ok = fits_cap and 0.88 * target <= dur <= 1.12 * target
         print(f"  {minutes:g}min iter{it}: topics={m['n_topics']} lines={len(m['lines'])} new_tts={new} audio={dur:.1f}s target={target:.0f}s {'OK' if ok else 'adjust'}", flush=True)
         if fits_cap and (best is None or abs(dur - target) < abs(best[2] - target)):
@@ -147,7 +152,7 @@ def build_one(minutes, fixtures_dir, out_dir, cache_dir):
     if best is None or abs(best[2] - target) > tol * target:
         raise SystemExit(f"could not fit {minutes} min within tolerance")
     m, (events, timeline), dur = best
-    wav_name = f"meeting_{minutes:g}min.wav"
+    wav_name = f"{prefix}{minutes:g}min.wav"
     wav_path = os.path.join(out_dir, wav_name)
     sha = write_wav(events, wav_path)
     try:
@@ -158,7 +163,7 @@ def build_one(minutes, fixtures_dir, out_dir, cache_dir):
     m["audio"] = {"file": wav_name, "duration_s": round(dur, 2), "sr": SR, "noise_dbfs": NOISE_DBFS, "gain": GAIN,
                   "sha256": sha, "tts": f"edge-tts {ver}"}
     m["timeline"] = timeline
-    fx_path = os.path.join(fixtures_dir, f"meeting_{minutes:g}min.json")
+    fx_path = os.path.join(fixtures_dir, f"{prefix}{minutes:g}min.json")
     with open(fx_path, "w", encoding="utf-8") as f:
         json.dump(m, f, ensure_ascii=False, indent=1)
     return {"minutes": minutes, "wav": wav_path, "fixture": fx_path, "duration_s": round(dur, 1), "topics": m["n_topics"], "sha256": sha[:12]}
@@ -172,10 +177,12 @@ def main():
     ap.add_argument("--fixtures", default=os.path.join(here, "fixtures"))
     ap.add_argument("--out", required=True, help="WAV 輸出目錄 (不進 git)")
     ap.add_argument("--cache", default=os.path.join(os.path.expanduser("~"), ".cache", "ln_tts"), help="逐句 TTS 快取目錄")
+    ap.add_argument("--lang", choices=["zh", "en"], default="zh", help="en：英文測試會議 (meeting_gen_en；檔名 meeting_en_<分>min)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True); os.makedirs(a.fixtures, exist_ok=True)
     cache = a.cache
-    res = [build_one(m, a.fixtures, a.out, cache) for m in a.minutes]
+    gen, prefix = (meeting_gen_en, "meeting_en_") if a.lang == "en" else (meeting_gen, "meeting_")
+    res = [build_one(m, a.fixtures, a.out, cache, gen, prefix) for m in a.minutes]
     with open(os.path.join(a.out, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(res, f, ensure_ascii=False, indent=1)
     for r in res:
