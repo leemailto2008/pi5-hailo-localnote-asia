@@ -8,6 +8,7 @@ and Ollama LLM meeting minutes generation with markdown parsing.
 import math
 import os
 import re
+import statistics
 import time
 import asyncio
 import subprocess
@@ -235,8 +236,8 @@ def dual_map_extra(secs: float, hailo_secs: List[float], cpu_secs: List[float], 
     48 s → 網頁預估約 754、實際 586 s，在 92%「剩 178 秒」時就做完；照這裡算 528＋47.9＋26.5 ≈ 602 s。"""
     if not shared:
         return secs
-    h = sum(hailo_secs) / len(hailo_secs) if hailo_secs else float(SUMMARY_MAP_SEC_PER_CHUNK)
-    c = sum(cpu_secs) / len(cpu_secs) if cpu_secs else DUAL_MAP_CPU_PRIOR_S
+    h = statistics.median(hailo_secs) if hailo_secs else float(SUMMARY_MAP_SEC_PER_CHUNK)
+    c = statistics.median(cpu_secs) if cpu_secs else DUAL_MAP_CPU_PRIOR_S
     return secs * c / (h + c)
 
 
@@ -245,8 +246,9 @@ def inflight_eta(now: float, hailo_t0: Optional[float], hailo_loading: bool, hai
     """分段整理最後 (每段都已經有人在做) 還要多久：兩路手上那段照各路每段平均秒數 (Hailo 不含載入) 還剩多少，取最大 (至少 0)；
     Hailo 那段還在載入模型就再加 LLM_LOAD_EST_S。總預估偏低時網頁原本停在「剩 1 秒」(12-06 .228 Whisper 30 分：
     預估 303 s、實際 327 s，94%「剩 1 秒」約 30 s；最後一段 4B 剛做 61 s、平均 79 s → 這裡算剩 18 s)。"""
-    h = sum(hailo_secs) / len(hailo_secs) if hailo_secs else float(SUMMARY_MAP_SEC_PER_CHUNK)
-    c = sum(cpu_secs) / len(cpu_secs) if cpu_secs else DUAL_MAP_CPU_PRIOR_S
+    # 中位數：偶爾一段重寫 (多一倍時間) 不把平均拉高 (12-06 SV 30 分預先整理 5 段 78.7–91.4 s、其中 1 段重寫 174.4 s)
+    h = statistics.median(hailo_secs) if hailo_secs else float(SUMMARY_MAP_SEC_PER_CHUNK)
+    c = statistics.median(cpu_secs) if cpu_secs else DUAL_MAP_CPU_PRIOR_S
     rem = [0.0]
     if hailo_t0 is not None:
         rem.append(h + (LLM_LOAD_EST_S if hailo_loading else 0.0) - (now - hailo_t0))
@@ -893,6 +895,7 @@ class MeetingJobManager:
         self._peaks_task: Optional[asyncio.Task] = None   # 錄音後背景算波形峰值 (留參考，避免被回收)
         self._premap_prefix: str = ""          # 錄音中已預先整理的逐字稿前段 (tidy_live_transcript 後)
         self._premap_notes: List[str] = []     # 對應的各段重點 (compact_notes 後)
+        self._premap_secs: List[float] = []    # 預先整理每段秒數 (錄完沿用時當 Hailo 每段秒數的起點，網頁剩餘時間用)
         self._premap_lang: str = ""            # 預先整理用的提示詞語言 (detect_language)；跟錄音後整份逐字稿的語言不同就不沿用
         self._hailo_pinned: bool = False   # map 階段讓 hailo-ollama 模型常駐 NPU 中
         self._map_progress_cap: int = 0        # 分段整理時進度條計時器的上限 (下一段做完時的進度減 1)
@@ -1446,6 +1449,7 @@ class MeetingJobManager:
             self._chunk_worker_task = chunk_worker_task
 
             self._premap_prefix, self._premap_notes, self._premap_lang = "", [], ""
+            self._premap_secs = []
             premap_stop = asyncio.Event()
             premap_alt = [False]   # 輪流 NPU 模式的預先整理 (只在這場用不到 Whisper、LLM 還常駐時；見下面啟動處)
 
@@ -1504,6 +1508,7 @@ class MeetingJobManager:
                     text = compact_notes(text or "", max_len=lim["note_len"], source=piece) or                         compact_notes("- " + piece[:120], max_lines=1, max_len=60, keep_transcript=True)
                     self._premap_lang = lang_now
                     self._premap_notes.append(text)
+                    self._premap_secs.append(time.time() - t_req)
                     glossed_prefix += seg
                     self._premap_prefix = glossed_prefix
                     done_upto = end
@@ -2155,10 +2160,14 @@ class MeetingJobManager:
         notes: List[str] = []
         rest = transcript
         pre, prefix, pre_lang = self._premap_notes, self._premap_prefix, self._premap_lang
+        pre_secs = list(getattr(self, "_premap_secs", []))
         self._premap_notes, self._premap_prefix, self._premap_lang = [], "", ""     # 只用一次 (重新整理紀要時從頭來)
+        self._premap_secs = []
         lang = detect_language(transcript)
+        seed_secs: List[float] = []   # 沿用預先整理時：那幾段 Hailo 的秒數 (錄完只剩 1 段時剩餘時間不必用先驗 75 s)
         if premap_reusable(pre, prefix, pre_lang, transcript, lang):
             notes, rest = list(pre), transcript[len(prefix):].strip()
+            seed_secs = pre_secs
             print(f"[MeetingMinutes] 沿用錄音中預先整理的 {len(pre)} 段 ({len(prefix)} 字)，剩 {len(rest)} 字")
         elif pre and pre_lang != lang:
             print(f"[MeetingMinutes] 預先整理用 {pre_lang} 提示詞、逐字稿是 {lang}，不沿用，全部重新整理")
@@ -2215,7 +2224,7 @@ class MeetingJobManager:
         durations: Dict[str, List[float]] = {"hailo": [], "cpu": []}
         hailo_started: List[Optional[float]] = [None]   # Hailo 手上這段的開始時間；None = 閒著
         cpu_rejected: set = set()       # CPU 寫壞交回 Hailo 的段 (CPU 不再拿)
-        hailo_plain: List[float] = []   # Hailo 每段秒數，不含要先載入模型的那段 (網頁剩餘時間用)
+        hailo_plain: List[float] = list(seed_secs)   # Hailo 每段秒數，不含要先載入模型的那段 (網頁剩餘時間用；含沿用的預先整理)
         cpu_alive = [False]             # CPU 那一路還在做
         hailo_now: Dict[str, Any] = {"t0": None, "loading": False}   # Hailo 手上那段開始寫的時間、是否還在載入 (剩餘時間用)
         cpu_started: Dict[int, float] = {}                          # CPU 手上那段 → 開始時間
@@ -2437,7 +2446,7 @@ class MeetingJobManager:
                             # Hailo 要多做這一段：網頁剩餘時間加一段 Hailo 的時間 (12-05 .228 30 分 SV：CPU 0 字交回，
                             # 4B 做完第 5 段 94.9 s 再做第 6 段 135.1 s，錄完 230 s)；CPU 還會繼續做別段時兩路分攤 (hailo_extra)
                             took = hailo_plain
-                            hailo_extra(sum(took) / len(took) if took else float(SUMMARY_MAP_SEC_PER_CHUNK),
+                            hailo_extra(statistics.median(took) if took else float(SUMMARY_MAP_SEC_PER_CHUNK),
                                         shared=not cpu_lane_should_quit(len(cpu_rejected), len(cpu_done)))
                     print(f"[MeetingMinutes] 第 {slot + 1}/{total} 段 CPU 沒有寫出重點 (整理完 {len(cpu_kept)} 字)，交回 Hailo")
                     if cpu_lane_should_quit(len(cpu_rejected), len(cpu_done)):   # 一直寫壞 (例如內容不合 CPU 模型)：不再佔 CPU

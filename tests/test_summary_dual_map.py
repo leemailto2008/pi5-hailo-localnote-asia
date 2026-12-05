@@ -30,7 +30,7 @@ NOTE = ("- 第{idx}段重點：王專員追蹤交期並在週五前回報主管\
 
 def _setup(monkeypatch, dual=True, recording=lambda: False, cpu_stop_after=None, cpu_template_only=False,
            transcript=None, premap=None, cpu_delay=0.025, hailo_delay=0.01, hailo_empty_for=(), cpu_tiny=False,
-           load_delay=0.0, retry_on=(), on_hailo=None):
+           load_delay=0.0, retry_on=(), on_hailo=None, premap_secs=()):
     calls = {"hailo": [], "cpu": [], "cpu_stopped": [], "hailo_cancelled": []}
     monkeypatch.setattr(mm, "map_user_prompt", lambda piece, idx, total, lang="zh": f"IDX={idx}")
     monkeypatch.setattr(mm, "DUAL_MAP_POLL_S", 0.005)
@@ -88,6 +88,7 @@ def _setup(monkeypatch, dual=True, recording=lambda: False, cpu_stop_after=None,
     job._cancellation_token = None
     job._hailo_pinned = False
     job._premap_notes, job._premap_prefix, job._premap_lang = premap or ([], "", "")
+    job._premap_secs = list(premap_secs)
     job.notify_status_update = lambda: None
     out = asyncio.run(job._hierarchical_summary_body(transcript or _transcript(), None))
     return job, calls, out
@@ -410,3 +411,18 @@ def test_cpu_chunks_during_model_load_not_used_for_remaining_time(monkeypatch):
     assert calls["cpu"][:4] == [total, total - 1, total - 2, total - 3]
     # 交回時 Hailo 還在做含載入的第一段 (h＝先驗 75 s)；CPU 平均只算載完之後的 0.02 s 段 → 約 0.02 (算進 0.6 s 那段會是約 0.21)
     assert len(added) == 1 and 0 < added[0] < 0.1
+
+
+def test_tail_eta_uses_premap_chunk_seconds(monkeypatch):
+    """錄完只剩 1 段 (SenseVoice 路徑錄音中預先整理過)：剩餘時間照預先整理那幾段 Hailo 秒數的中位數
+    (12-06 .228 SV 30 分：預先整理 78.7–91.4 s＋1 段重寫 174.4 s，錄完那段 91.4 s；原本用先驗 75 s → 最後「剩 1 秒」約 20 s)。"""
+    text = _transcript()
+    cut = len(text) - 800
+    while text[cut - 1] != "。":
+        cut += 1
+    seen = {}
+    job, calls, out = _setup(monkeypatch, dual=False, transcript=text, premap=(["- 採購：王專員追蹤交期"], text[:cut], "zh"),
+                             premap_secs=(90.5, 91.4, 174.4), on_hailo=lambda idx, j: seen.setdefault(idx, j._map_tail_eta()))
+    assert job.status.metrics["summary_premap_used"] == 1 and len(calls["hailo"]) == 1
+    assert 85 < seen[calls["hailo"][0]] < 91.4                  # 中位數 91.4 減掉這段已經做的時間 (原本先驗 75)
+    assert abs(mm.inflight_eta(100.0, 100.0, False, [78.7, 90.5, 91.4, 174.4], [], []) - 90.95) < 1e-9   # 重寫那段不把平均拉高
