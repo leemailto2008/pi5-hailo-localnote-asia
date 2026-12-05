@@ -138,6 +138,7 @@ def label_only_notes(text: str) -> bool:
 
 
 MAP_RETRY_SOURCE_MIN, MAP_RETRY_KEPT_MIN = 500, 50   # 這麼長的一段 (字) 整理完 (compact_notes 後) 不到這麼多字就重寫
+CPU_MAP_REJECT_MAX = 2   # 分段兩路：CPU 寫壞 (交回 Hailo) 這麼多段就收工
 
 
 async def stream_map_notes(prompt: str, keep_alive: Optional[int] = None, hailo_only: bool = False, lang: str = "zh",
@@ -2174,19 +2175,22 @@ class MeetingJobManager:
         hailo_raced: List[int] = []     # Hailo 搶先寫完的 CPU 段
         durations: Dict[str, List[float]] = {"hailo": [], "cpu": []}
         hailo_started: List[Optional[float]] = [None]   # Hailo 手上這段的開始時間；None = 閒著
+        cpu_rejected: set = set()       # CPU 寫壞交回 Hailo 的段 (CPU 不再拿)
 
         def cancelled() -> bool:
             return bool(self._cancellation_token and self._cancellation_token.is_set())
 
         async def take(from_back: bool) -> Optional[int]:
             async with lock:
-                if not todo:
+                pool = [s for s in todo if s not in cpu_rejected] if from_back else todo
+                if not pool:
                     return None
                 if from_back and len(todo) == 1:
                     elapsed = None if hailo_started[0] is None else time.time() - hailo_started[0]
                     if not cpu_should_take_last(durations["hailo"], durations["cpu"], elapsed):
                         return None   # 最後一段 Hailo 會比較早做完：CPU 那一路收工
-                slot = todo.pop() if from_back else todo.pop(0)
+                slot = pool[-1] if from_back else pool[0]
+                todo.remove(slot)
                 if not from_back:
                     hailo_started[0] = time.time()
                 return slot
@@ -2346,16 +2350,21 @@ class MeetingJobManager:
                     # CPU qwen2.5:3b 遇到跟範例議題無關的內容會只照抄範例標籤：podcast 最後一段重跑 2 次都是
                     # 「- 教育訓練：-／- 客戶訂單：-／- 預算：」(11-16，exp_last_chunk.py)，compact_notes 全部不收 → 原本退回逐字稿原句。
                     # 只剩一點點也算 (12-05 .228 30 分 SV：972 字的段整理完 8 字被採用，同段 A 那次 86 字；4B 那一路有重寫，CPU 這邊交回)。
-                    # 交回 Hailo 重做（同一段 Hailo 寫得出重點）；CPU 那一路收工，不然從後面拿會又拿到同一段。
+                    # 交回 Hailo 重做（同一段 Hailo 寫得出重點），排在 Hailo 下一個；CPU 那一路繼續從後面拿別段 (cpu_rejected 不再拿這段)。
+                    # 原本交回後 CPU 那一路就收工：12-05 .228 輪流模式 Whisper 60 分，CPU 第一段 42 字交回 → 4B 一個人做 12 段，錄完 1127 s。
                     async with lock:
+                        cpu_rejected.add(slot)
                         if slot not in racing:   # Hailo 正在做同一段就不必交回
-                            todo.append(slot)
+                            todo.insert(0, slot)
                             # Hailo 要多做這一段：網頁剩餘時間加一段 Hailo 的時間 (12-05 .228 30 分 SV：CPU 0 字交回，
                             # 4B 做完第 5 段 94.9 s 再做第 6 段 135.1 s，錄完 230 s)
                             took = durations["hailo"]
                             self._add_est_extra(sum(took) / len(took) if took else float(SUMMARY_MAP_SEC_PER_CHUNK))
                     print(f"[MeetingMinutes] 第 {slot + 1}/{total} 段 CPU 沒有寫出重點 (整理完 {len(cpu_kept)} 字)，交回 Hailo")
-                    return
+                    if len(cpu_rejected) >= CPU_MAP_REJECT_MAX:   # 一直寫壞 (例如內容不合 CPU 模型)：不再佔 CPU
+                        print(f"[MeetingMinutes] CPU 那一路寫壞 {len(cpu_rejected)} 段，收工")
+                        return
+                    continue
                 if await claim(slot):
                     cpu_done.append(slot)
                     durations["cpu"].append(time.time() - t_req)

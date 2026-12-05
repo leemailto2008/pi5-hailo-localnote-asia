@@ -56,7 +56,7 @@ def _setup(monkeypatch, dual=True, recording=lambda: False, cpu_stop_after=None,
                 return "", None, True
         if cpu_stop_after is not None and len(calls["cpu"]) > cpu_stop_after:
             return "", None, True
-        if cpu_tiny:            # 12-05 .228 30 分 SV：972 字的段 CPU 整理完只剩 8 字
+        if cpu_tiny is True or (cpu_tiny and idx in cpu_tiny):   # 12-05 .228 30 分 SV：972 字的段 CPU 整理完只剩 8 字
             return "- 品質異常", _Backend(False), False
         if cpu_template_only:   # 11-16 podcast：CPU 只照抄範例標籤
             return "- 教育訓練：-\n- 客戶訂單：-\n- 預算：", _Backend(False), False
@@ -113,7 +113,7 @@ def test_cpu_notes_with_too_little_left_go_back_to_hailo(monkeypatch):
     """CPU 寫出一點點 (整理完 < 50 字、段 >= 500 字) 也交回 Hailo，不採用 (12-05 B3：972 字 → 8 字被採用)。"""
     job, calls, out = _setup(monkeypatch, cpu_tiny=True)
     total = job.status.metrics["summary_chunks"]
-    assert calls["cpu"] == [total]
+    assert calls["cpu"][0] == total and len(calls["cpu"]) <= mm.CPU_MAP_REJECT_MAX   # 寫壞 2 段就收工
     assert sorted(calls["hailo"]) == list(range(1, total + 1))
     assert job.status.metrics["summary_cpu_chunks"] == 0
     assert f"第{total}段重點" in out and "品質異常" not in out
@@ -123,7 +123,7 @@ def test_cpu_notes_with_too_little_left_go_back_to_hailo(monkeypatch):
 def test_cpu_notes_with_only_template_labels_go_back_to_hailo(monkeypatch):
     job, calls, out = _setup(monkeypatch, cpu_template_only=True)
     total = job.status.metrics["summary_chunks"]
-    assert calls["cpu"] == [total]                                  # CPU 第一段就只寫範例標籤 → 收工
+    assert calls["cpu"][0] == total and len(calls["cpu"]) <= mm.CPU_MAP_REJECT_MAX   # 只寫範例標籤：寫壞 2 段就收工
     assert sorted(calls["hailo"]) == list(range(1, total + 1))      # 那段由 Hailo 重做
     assert job.status.metrics["summary_cpu_chunks"] == 0
     assert f"第{total}段重點" in out and "教育訓練" not in out
@@ -280,3 +280,18 @@ def test_summary_estimate_4b_dual_fits_30min():
     est = mm.estimate_summary_seconds
     assert 215 <= est(6047, True, dual=True, big_model=True) <= 250
     assert 290 <= est(6047, True, dual=True, big_model=True, load_s=mm.LLM_LOAD_EST_S) <= 345
+
+
+def test_cpu_keeps_working_after_one_bad_chunk(monkeypatch):
+    """CPU 只有一段寫壞：那段交回 Hailo (排在 Hailo 下一個)，CPU 那一路繼續做別段 (12-05 .228 Whisper 60 分：
+    CPU 第一段 42 字交回後整路收工，4B 一個人做 12 段，錄完 1127 s)。每段只採用一次、順序不亂。"""
+    probe = _transcript()
+    job, calls, out = _setup(monkeypatch, cpu_tiny={0}, cpu_delay=0.02, hailo_delay=0.03)   # 先量總段數
+    total = job.status.metrics["summary_chunks"]
+    job, calls, out = _setup(monkeypatch, cpu_tiny={total}, cpu_delay=0.02, hailo_delay=0.03, transcript=probe)
+    assert calls["cpu"][0] == total and len(calls["cpu"]) >= 2       # 交回後還繼續拿別段
+    assert calls["cpu"].count(total) == 1                             # 寫壞的那段 CPU 不再拿
+    assert total in calls["hailo"]                                    # 由 Hailo 重做
+    assert job.status.metrics["summary_cpu_chunks"] >= 1
+    found = [int(n) for n in re.findall(r"第(\d+)段重點", out)]
+    assert found == sorted(found) and len(found) == len(set(found)) and total in found
