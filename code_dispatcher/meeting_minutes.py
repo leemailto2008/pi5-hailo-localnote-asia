@@ -110,7 +110,7 @@ SUMMARY_PREMAP_ALT = os.environ.get("PI5_SUMMARY_PREMAP_ALT", "0").strip().lower
 NO_SPEECH_TEXTS = frozenset({"（未能辨識出清晰人聲語音）", "（錄音結束，未能從耳麥中辨識出清晰人聲語音）"})
 
 
-_LABEL_ONLY_LINE = re.compile(r"^-\s*議題名稱\s*[：:]\s*\S{0,12}$")
+_LABEL_ONLY_LINE = re.compile(r"^-\s*\S?題名稱\s*[：:]\s*\S{0,12}$")   # 4B 常把「議」寫成「譭」(12-05 B3 第 5 段)
 MAP_LABEL_ONLY_RETRY_NOTE = "（每行要寫出這個議題的內容：數字、日期、金額、負責人與期限；不要只寫議題名稱，也不要寫「議題名稱」四個字）"
 
 
@@ -2288,14 +2288,18 @@ class MeetingJobManager:
                             todo.append(slot)
                     print(f"[MeetingMinutes] CPU 整理那一路停止，第 {slot + 1}/{total} 段交回 Hailo")
                     return
-                if not compact_notes(text or "", max_len=lim["note_len"], source=chunks[slot - base]):
+                piece = chunks[slot - base]
+                cpu_kept = compact_notes(text or "", max_len=lim["note_len"], source=piece)
+                too_little = lang == "zh" and len(piece) >= MAP_RETRY_SOURCE_MIN and len(cpu_kept) < MAP_RETRY_KEPT_MIN
+                if not cpu_kept or too_little:
                     # CPU qwen2.5:3b 遇到跟範例議題無關的內容會只照抄範例標籤：podcast 最後一段重跑 2 次都是
                     # 「- 教育訓練：-／- 客戶訂單：-／- 預算：」(11-16，exp_last_chunk.py)，compact_notes 全部不收 → 原本退回逐字稿原句。
+                    # 只剩一點點也算 (12-05 .228 30 分 SV：972 字的段整理完 8 字被採用，同段 A 那次 86 字；4B 那一路有重寫，CPU 這邊交回)。
                     # 交回 Hailo 重做（同一段 Hailo 寫得出重點）；CPU 那一路收工，不然從後面拿會又拿到同一段。
                     async with lock:
                         if slot not in racing:   # Hailo 正在做同一段就不必交回
                             todo.append(slot)
-                    print(f"[MeetingMinutes] 第 {slot + 1}/{total} 段 CPU 沒有寫出重點，交回 Hailo")
+                    print(f"[MeetingMinutes] 第 {slot + 1}/{total} 段 CPU 沒有寫出重點 (整理完 {len(cpu_kept)} 字)，交回 Hailo")
                     return
                 if await claim(slot):
                     cpu_done.append(slot)

@@ -23,8 +23,12 @@ def _transcript():
     return "".join(topics)
 
 
+NOTE = ("- 第{idx}段重點：王專員追蹤交期並在週五前回報主管\n- 採購：供應商第{idx}批零件預計下週到貨\n"
+        "- 預算：本季採購預算三百萬元由劉課長控管")   # 整理後 >= 50 字 (真實輸出 70–150 字)
+
+
 def _setup(monkeypatch, dual=True, recording=lambda: False, cpu_stop_after=None, cpu_template_only=False,
-           transcript=None, premap=None, cpu_delay=0.025, hailo_delay=0.01, hailo_empty_for=()):
+           transcript=None, premap=None, cpu_delay=0.025, hailo_delay=0.01, hailo_empty_for=(), cpu_tiny=False):
     calls = {"hailo": [], "cpu": [], "cpu_stopped": [], "hailo_cancelled": []}
     monkeypatch.setattr(mm, "map_user_prompt", lambda piece, idx, total, lang="zh": f"IDX={idx}")
     monkeypatch.setattr(mm, "DUAL_MAP_POLL_S", 0.005)
@@ -39,7 +43,7 @@ def _setup(monkeypatch, dual=True, recording=lambda: False, cpu_stop_after=None,
             raise
         if idx in hailo_empty_for:
             return "", _Backend(True)
-        return f"- 第{idx}段重點：王專員追蹤交期", _Backend(True)
+        return NOTE.format(idx=idx), _Backend(True)
 
     async def fake_cpu(prompt, lang="zh", should_stop=None):
         idx = int(re.search(r"IDX=(\d+)", prompt).group(1))
@@ -52,9 +56,11 @@ def _setup(monkeypatch, dual=True, recording=lambda: False, cpu_stop_after=None,
                 return "", None, True
         if cpu_stop_after is not None and len(calls["cpu"]) > cpu_stop_after:
             return "", None, True
+        if cpu_tiny:            # 12-05 .228 30 分 SV：972 字的段 CPU 整理完只剩 8 字
+            return "- 品質異常", _Backend(False), False
         if cpu_template_only:   # 11-16 podcast：CPU 只照抄範例標籤
             return "- 教育訓練：-\n- 客戶訂單：-\n- 預算：", _Backend(False), False
-        return f"- 第{idx}段重點：王專員追蹤交期", _Backend(False), False
+        return NOTE.format(idx=idx), _Backend(False), False
 
     monkeypatch.setattr(mm, "stream_map_notes", fake_hailo)
     monkeypatch.setattr(mm, "stream_map_notes_cpu", fake_cpu)
@@ -100,6 +106,16 @@ def test_dual_map_cpu_stops_when_recording_starts_and_hailo_takes_the_chunk(monk
     assert sorted(calls["hailo"]) == list(range(1, total + 1))   # 交回的那段也由 Hailo 做完
     assert job.status.metrics["summary_cpu_chunks"] == 0
     assert f"第{total}段重點" in out
+
+
+def test_cpu_notes_with_too_little_left_go_back_to_hailo(monkeypatch):
+    """CPU 寫出一點點 (整理完 < 50 字、段 >= 500 字) 也交回 Hailo，不採用 (12-05 B3：972 字 → 8 字被採用)。"""
+    job, calls, out = _setup(monkeypatch, cpu_tiny=True)
+    total = job.status.metrics["summary_chunks"]
+    assert calls["cpu"] == [total]
+    assert sorted(calls["hailo"]) == list(range(1, total + 1))
+    assert job.status.metrics["summary_cpu_chunks"] == 0
+    assert f"第{total}段重點" in out and "品質異常" not in out
 
 
 def test_cpu_notes_with_only_template_labels_go_back_to_hailo(monkeypatch):
