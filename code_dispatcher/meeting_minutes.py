@@ -256,7 +256,11 @@ def estimate_summary_seconds(chars: int, hierarchical: bool, dual: bool = False,
         est = max(25.0, chars * 0.034)
     else:
         est = max(25.0, chars * 0.09)
-    if big_model:
+    if big_model and hierarchical and dual:
+        # 4B＋CPU 兩路 (12-05 .228 實測擬合)：不載入 10 分 (2,140 字) 88–108 s、30 分 (6,047 字) 221–246 s
+        # (舊式 ×1.25 估 96／202 s：30 分網頁在 94%「剩 1 秒」停約 70 s)；60 分預先整理後剩 1,565 字 72 s。
+        est = 23.5 + chars * 0.0348
+    elif big_model:
         est = est * 1.25 if hierarchical else (145.0 if lang == "zh" else 95.0)
     if big_model and hierarchical and load_s > 0:
         # 要先載入 4B 時 4B 那一路＝載入＋整理第一段 (載入時 CPU 也變慢，先做完的是 CPU)，短會議切兩半也要這麼久：

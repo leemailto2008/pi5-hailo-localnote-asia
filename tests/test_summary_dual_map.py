@@ -273,3 +273,10 @@ def test_premap_notes_reused_only_when_language_matches(monkeypatch):
     en = ("We reviewed the supplier schedule and the parts will arrive next week, so Wang will track the delivery dates. " * 60)
     job, calls, out = _setup(monkeypatch, dual=False, transcript=en, premap=(["- 中文重點：不該沿用"], en[:1000], "zh"))
     assert job.status.metrics["summary_premap_used"] == 0 and calls["hailo"][0] == 1 and "不該沿用" not in out
+
+
+def test_summary_estimate_4b_dual_fits_30min():
+    """12-05 .228：4B＋CPU 兩路 30 分 (6,047 字) 不載入 221–246 s、含載入 331.6–336.5 s (舊式 202／272 s)。"""
+    est = mm.estimate_summary_seconds
+    assert 215 <= est(6047, True, dual=True, big_model=True) <= 250
+    assert 290 <= est(6047, True, dual=True, big_model=True, load_s=mm.LLM_LOAD_EST_S) <= 345
