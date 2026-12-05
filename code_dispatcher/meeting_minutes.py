@@ -70,7 +70,7 @@ from summary_utils import (assemble_long_minutes, clean_summary_markdown, compac
                            strip_unspoken_example_labels,
                            ground_todo_table, is_recap_chunk, keep_alive_plan, localize_minutes,
                            merge_body_todos, merge_recap_into_minutes, recap_notes, to_internal_sections, transcript_todo_rows,
-                           clean_live_segment, live_join_sep, map_notes_complete, minutes_extra_start, line_repeat_start, generation_loop_start, split_with_recap, summary_limit_chunks, summary_limits, take_stable_chunk,
+                           clean_live_segment, live_join_sep, map_notes_complete, minutes_extra_start, line_repeat_start, generation_loop_start, split_with_recap, has_recap_phrase, recap_tail_ratio, summary_limit_chunks, summary_limits, take_stable_chunk,
                            tidy_live_transcript)
 import logging
 _log = logging.getLogger(__name__)
@@ -107,6 +107,19 @@ SUMMARY_PREMAP_POLL_S = 10.0
 # 不預先整理 facts 109／104／109、錄完 221–246 s；預先整理 126–129、91.5 s (實錄只來得及 4 段，約 150–190 s)；recap／topic 都 1.0。
 # 只開中文：英文 4B 預先整理 (每段 3200 字) 沒量過。
 SUMMARY_PREMAP_ALT = os.environ.get("PI5_SUMMARY_PREMAP_ALT", "1").strip().lower() not in ("0", "false", "off", "no")
+# 輪流模式預先整理尾端只保留這麼多字 (共用模式照 SUMMARY_PREMAP_LAG)：這種場次即時稿是 SenseVoice (CPU)，NPU 不必讓給 STT，
+# 可以整理到更接近錄音結尾。12-05 .228 30 分 SV 實錄 LAG 1000：錄完剩 2 段＋總結，CPU 那一路寫壞交回 4B → 錄完 230／270 s。
+# 離線模擬 (premap_lag_sim.py：逐字稿逐步長出來、一段 4B 約 90 s，錄音結束沒做完的段不算)：PC 存的 17 場中文實錄逐字稿
+# 錄完要 LLM 做的段平均 2.00 → 1.29 (2 段以上 17 → 5 場)。還沒預先整理的部分出現總結用語就照 SUMMARY_PREMAP_LAG (結尾總結留給錄完)。
+SUMMARY_PREMAP_LAG_ALT = int(os.environ.get("PI5_SUMMARY_PREMAP_LAG_ALT", "300"))
+
+
+def premap_lag(alt: bool, live: str, done_upto: int) -> int:
+    """錄音中預先整理這次要在尾端保留幾字：輪流模式 SUMMARY_PREMAP_LAG_ALT，但還沒預先整理的部分有總結用語時照共用模式的
+    SUMMARY_PREMAP_LAG (總結不被切進預先整理的段)。"""
+    if alt and SUMMARY_PREMAP_LAG_ALT < SUMMARY_PREMAP_LAG and not has_recap_phrase(live, done_upto):
+        return SUMMARY_PREMAP_LAG_ALT
+    return SUMMARY_PREMAP_LAG
 # 沒有辨識到人聲時的逐字稿 (即時切片與母帶轉錄都空)：不送 LLM 出紀要 (2026-12-01 .229 試按出 bug)
 NO_SPEECH_TEXTS = frozenset({"（未能辨識出清晰人聲語音）", "（錄音結束，未能從耳麥中辨識出清晰人聲語音）"})
 
@@ -1409,7 +1422,7 @@ class MeetingJobManager:
                         print(f"[MeetingMinutes] 逐字稿語言由 {self._premap_lang} 變成 {lang_now}，停止錄音中預先整理")
                         return
                     lim = LANG_LIMITS[lang_now]
-                    end = take_stable_chunk(live, done_upto, lim["chunk"], SUMMARY_PREMAP_LAG)
+                    end = take_stable_chunk(live, done_upto, lim["chunk"], premap_lag(premap_alt[0], live, done_upto))
                     if end is None or premap_stop.is_set() or self._cancellation_token.is_set():
                         continue
                     if premap_alt[0]:
@@ -2108,7 +2121,8 @@ class MeetingJobManager:
             print(f"[MeetingMinutes] 正文交辦擷取失敗，長會議待辦表改用各段筆記: {e}")
             body_todos = []
         chunk = chunk_chars or lim["chunk"]
-        chunks = split_with_recap(rest, chunk) if rest else []   # 結尾總結自成一段
+        # 結尾總結自成一段；沿用預先整理時找總結的範圍照整份逐字稿的後 30% 算 (recap_tail_ratio)
+        chunks = split_with_recap(rest, chunk, tail_ratio=recap_tail_ratio(len(transcript), len(rest))) if rest else []
         total = len(notes) + len(chunks)
         has_recap = bool(chunks) and is_recap_chunk(chunks[-1])
         limits = summary_limits(summary_limit_chunks(len(transcript), chunk, total, has_recap))

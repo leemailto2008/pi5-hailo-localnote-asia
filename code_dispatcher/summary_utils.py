@@ -1719,6 +1719,20 @@ _RECAP_RE = re.compile(r"(最後總結|總結一下|做個總結|做一下總結
                        r"|(?i:to wrap up|to sum up|to summari[sz]e|let me summari[sz]e|let'?s recap|to recap|in summary))")
 
 
+def has_recap_phrase(text: str, start: int = 0) -> bool:
+    """text[start:] 有總結用語 (split_with_recap 認的那些)。"""
+    return _RECAP_RE.search(text or "", start) is not None
+
+
+def recap_tail_ratio(full_len: int, rest_len: int, tail_ratio: float = 0.3) -> float:
+    """錄音中預先整理過前段、只剩 rest_len 字時，split_with_recap 找總結用語的範圍換算成「整份逐字稿的後 tail_ratio」：
+    只看剩下部分的後 30% 時，總結比剩下部分的 30% 長就切不出來 (12-05 離線模擬：總結拉長到約 470–500 字，
+    8 場有 5 場沒切出總結；不預先整理時整份的後 30% 都切得出來)。沒有預先整理 (rest_len＝full_len) 照舊。"""
+    if rest_len <= 0:
+        return tail_ratio
+    return min(1.0, tail_ratio * max(full_len, rest_len) / rest_len)
+
+
 def split_with_recap(text: str, max_chars: int = 1000, tail_ratio: float = 0.3, min_recap: int = 30) -> List[str]:
     """會議常以總結收尾，但總結只是最後一段的一小部分，小模型整理該段時常略過。
     在逐字稿最後 tail_ratio 範圍內找總結用語，找到就把總結切成獨立的最後一段 (長度需在 min_recap..max_chars)。"""
