@@ -77,3 +77,14 @@ def test_retry_when_too_little_is_kept(monkeypatch):
     seen = _calls(monkeypatch, [GOOD])                                     # 寫得好：不重寫
     asyncio.run(mm.stream_map_notes("P", lang="zh", source=SOURCE))
     assert len(seen) == 1
+
+
+def test_on_retry_called_only_when_rewriting(monkeypatch):
+    """要重寫時通知呼叫端 (紀要進度條把剩餘時間加上重寫的時間)；沒重寫不通知。"""
+    hits = []
+    _calls(monkeypatch, [LABEL_ONLY, GOOD])
+    asyncio.run(mm.stream_map_notes("P", lang="zh", on_retry=lambda: hits.append(1)))
+    assert hits == [1]
+    _calls(monkeypatch, [GOOD])
+    asyncio.run(mm.stream_map_notes("P", lang="zh", on_retry=lambda: hits.append(2)))
+    assert hits == [1]

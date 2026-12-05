@@ -107,7 +107,7 @@ def _map_msgs(monkeypatch, text, chunk_chars, must_load):
     class _Backend:
         is_hailo, label = True, "Hailo fake"
 
-    async def fake_hailo(prompt, keep_alive=None, hailo_only=False, lang="zh", on_first_token=None, source=None):
+    async def fake_hailo(prompt, keep_alive=None, hailo_only=False, lang="zh", on_first_token=None, source=None, on_retry=None):
         msgs.append(job.status.msg)
         progress.append((job.status.progress, job._map_progress_cap))
         if on_first_token is not None:   # 第一個字出來＝模型載完
@@ -199,7 +199,7 @@ def test_hierarchical_uses_same_premap_reuse_rule(monkeypatch):
     class _Backend:
         is_hailo, label = True, "Hailo fake"
 
-    async def fake_hailo(prompt, keep_alive=None, hailo_only=False, lang="zh", on_first_token=None, source=None):
+    async def fake_hailo(prompt, keep_alive=None, hailo_only=False, lang="zh", on_first_token=None, source=None, on_retry=None):
         seen.append(len(source or ""))
         return "- 王專員追蹤交期", _Backend()
 
@@ -213,3 +213,39 @@ def test_hierarchical_uses_same_premap_reuse_rule(monkeypatch):
     asyncio.run(job._hierarchical_summary_body(text, None, None))
     assert job.status.metrics["summary_premap_used"] == 1
     assert 0 < sum(seen) <= expect_rest < len(text)
+
+
+def test_map_retry_adds_to_remaining_time(monkeypatch):
+    """逐段重點要重寫 (stream_map_notes 呼叫 on_retry)：網頁剩餘時間加上第一次用掉的時間 (12-05 D：預估 67 s、實際 125 s)。"""
+    text = _fixture_text("meeting_3min.json") * 3
+    job = _job()
+    job._hailo_pinned = False
+    job._premap_notes, job._premap_prefix, job._premap_lang = [], "", ""
+    job.notify_status_update = lambda: None
+    job.status.progress = 65
+    retried = []
+
+    class _Backend:
+        is_hailo, label = True, "Hailo fake"
+
+    async def fake_hailo(prompt, keep_alive=None, hailo_only=False, lang="zh", on_first_token=None, source=None, on_retry=None):
+        if not retried and on_retry is not None:
+            retried.append(1)
+            on_retry()
+        return "- 王專員追蹤交期", _Backend()
+
+    async def broadcast(*a, **k):
+        return None
+    monkeypatch.setattr(mm, "stream_map_notes", fake_hailo)
+    monkeypatch.setattr(mm, "SUMMARY_DUAL_MAP", False)
+    monkeypatch.setattr(mm, "_hailo_summary_model", lambda: "qwen3:4b")
+    monkeypatch.setattr(mm, "_llm_must_load_now", lambda metrics: False)
+    added = []
+    monkeypatch.setattr(job, "_add_est_extra", added.append)
+    monkeypatch.setitem(sys.modules, "ws_manager", types.SimpleNamespace(ws_manager=types.SimpleNamespace(broadcast=broadcast)))
+    asyncio.run(job._hierarchical_summary_body(text, None, None))
+    assert retried == [1] and len(added) == 1 and added[0] >= 0
+    job2 = _job()
+    job2._add_est_extra(12.5)
+    job2._add_est_extra(-3)                       # 負的不減
+    assert job2._summary_est_extra == 12.5

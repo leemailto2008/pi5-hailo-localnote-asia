@@ -141,11 +141,12 @@ MAP_RETRY_SOURCE_MIN, MAP_RETRY_KEPT_MIN = 500, 50   # 這麼長的一段 (字) 
 
 
 async def stream_map_notes(prompt: str, keep_alive: Optional[int] = None, hailo_only: bool = False, lang: str = "zh",
-                           on_first_token: Optional[Callable[[], None]] = None, source: Optional[str] = None):
+                           on_first_token: Optional[Callable[[], None]] = None, source: Optional[str] = None,
+                           on_retry: Optional[Callable[[], None]] = None):
     """逐段抽重點 (_stream_map_notes_once)；中文寫壞時補一句要求寫內容、重寫一次：只列出議題名稱 (label_only_notes)，
     或給了這段逐字稿 (source，>= MAP_RETRY_SOURCE_MIN 字) 而 compact_notes 後不到 MAP_RETRY_KEPT_MIN 字
     (12-05 B2 預先整理第 2 段 998 → 33 字、寫滿 160 token，形式不是「- 議題名稱：」，只看格式抓不到)。
-    重寫的結果不是只列名稱、而且留下的比第一次多才用。"""
+    重寫的結果不是只列名稱、而且留下的比第一次多才用。on_retry：要重寫時呼叫 (紀要進度條把剩餘時間加上重寫的時間)。"""
     text, backend = await _stream_map_notes_once(prompt, keep_alive, hailo_only, lang, on_first_token)
     if lang != "zh":
         return text, backend
@@ -158,6 +159,8 @@ async def stream_map_notes(prompt: str, keep_alive: Optional[int] = None, hailo_
     if label_only_notes(text) or short:
         why = "只列了議題名稱" if label_only_notes(text) else f"整理完只剩 {first_kept} 字"
         print(f"[MeetingMinutes] 逐段重點{why}，要求寫出內容再寫一次 (第一次：{(text or '')[:80]!r})")
+        if on_retry is not None:
+            on_retry()
         retry, retry_backend = await _stream_map_notes_once(prompt + "\n" + MAP_LABEL_ONLY_RETRY_NOTE, keep_alive, hailo_only,
                                                             lang, None)
         if retry and not label_only_notes(retry) and (not source or kept(retry) > first_kept):
@@ -2037,6 +2040,10 @@ class MeetingJobManager:
         asyncio.create_task(_regen_worker())
         return job_id
 
+    def _add_est_extra(self, secs: float) -> None:
+        """分段整理中多出來的工作 (CPU 交回 Hailo、逐段重點重寫)：加進網頁剩餘時間 (_llm_ticker 讀 _summary_est_extra)。"""
+        self._summary_est_extra = getattr(self, "_summary_est_extra", 0.0) + max(0.0, secs)
+
     def _summary_est_chars(self, transcript: str, hierarchical: bool, lang: str) -> int:
         """進度條預估用的字數：分段整理會沿用錄音中預先整理的段時，只算錄完還要整理的部分
         (12-05 .228 輪流模式 60 分 SV：沿用 11 段、剩 1565 字；照整份 12,487 字估 378 s，實際 72 s，網頁剩餘時間差 5 倍)。"""
@@ -2228,7 +2235,8 @@ class MeetingJobManager:
             t_req = time.time()
             self._hailo_pinned = True
             task = asyncio.ensure_future(stream_map_notes(map_user_prompt(chunks[slot - base], slot + 1, total, lang),
-                                                          keep_alive=plan[slot], lang=lang, source=chunks[slot - base]))
+                                                          keep_alive=plan[slot], lang=lang, source=chunks[slot - base],
+                                                          on_retry=lambda t0=t_req: self._add_est_extra(time.time() - t0)))
             while not task.done():
                 await asyncio.wait({task}, timeout=DUAL_MAP_POLL_S)
                 if not task.done() and (slot in finished or cancelled()):
@@ -2283,6 +2291,8 @@ class MeetingJobManager:
                 self.notify_status_update()
                 ka = plan[slot]   # None = 這是載入視窗的最後一段，完成即卸載
                 t_req, text, label = time.time(), "", "-"
+                # 這段寫壞要重寫：網頁剩餘時間加上第一次用掉的時間 (12-05 D 30 分：錄完最後一段 4B 重寫，預估 67 s、實際 125 s)
+                extra["on_retry"] = lambda t0=t_req: self._add_est_extra(time.time() - t0)
                 try:
                     self._hailo_pinned = True
                     text, backend = await stream_map_notes(map_user_prompt(chunks[slot - base], slot + 1, total, lang),
@@ -2339,7 +2349,7 @@ class MeetingJobManager:
                             # Hailo 要多做這一段：網頁剩餘時間加一段 Hailo 的時間 (12-05 .228 30 分 SV：CPU 0 字交回，
                             # 4B 做完第 5 段 94.9 s 再做第 6 段 135.1 s，錄完 230 s)
                             took = durations["hailo"]
-                            self._summary_est_extra += sum(took) / len(took) if took else float(SUMMARY_MAP_SEC_PER_CHUNK)
+                            self._add_est_extra(sum(took) / len(took) if took else float(SUMMARY_MAP_SEC_PER_CHUNK))
                     print(f"[MeetingMinutes] 第 {slot + 1}/{total} 段 CPU 沒有寫出重點 (整理完 {len(cpu_kept)} 字)，交回 Hailo")
                     return
                 if await claim(slot):

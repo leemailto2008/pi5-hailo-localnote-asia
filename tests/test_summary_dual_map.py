@@ -33,7 +33,7 @@ def _setup(monkeypatch, dual=True, recording=lambda: False, cpu_stop_after=None,
     monkeypatch.setattr(mm, "map_user_prompt", lambda piece, idx, total, lang="zh": f"IDX={idx}")
     monkeypatch.setattr(mm, "DUAL_MAP_POLL_S", 0.005)
 
-    async def fake_hailo(prompt, keep_alive=None, hailo_only=False, lang="zh", source=None):
+    async def fake_hailo(prompt, keep_alive=None, hailo_only=False, lang="zh", source=None, on_retry=None):
         idx = int(re.search(r"IDX=(\d+)", prompt).group(1))
         calls["hailo"].append(idx)
         try:
