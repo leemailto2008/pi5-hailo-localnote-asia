@@ -57,7 +57,7 @@ def _setup(monkeypatch, dual=True, recording=lambda: False, cpu_stop_after=None,
     async def fake_cpu(prompt, lang="zh", should_stop=None):
         idx = int(re.search(r"IDX=(\d+)", prompt).group(1))
         calls["cpu"].append(idx)
-        t_end = asyncio.get_running_loop().time() + cpu_delay
+        t_end = asyncio.get_running_loop().time() + (cpu_delay(idx) if callable(cpu_delay) else cpu_delay)
         while asyncio.get_running_loop().time() < t_end:   # 跟真的 stream_map_notes_cpu 一樣輪詢 should_stop
             await asyncio.sleep(0.005)
             if should_stop is not None and should_stop():
@@ -394,3 +394,19 @@ def test_tail_eta_only_when_every_chunk_is_taken(monkeypatch):
     assert all(seen[i] is None for i in range(1, total))                    # 還有段沒人拿：照總預估
     assert seen[total] is not None and 0 <= seen[total] < 1                 # 最後一段：照 Hailo 平均每段秒數算
     assert job._map_tail_eta is None                                        # 做完清掉
+
+
+def test_cpu_chunks_during_model_load_not_used_for_remaining_time(monkeypatch):
+    """4B 載入期間開始的 CPU 段 (讀 5.6 GB HEF，慢一倍) 不算進 CPU 每段平均秒數 (網頁剩餘時間用)：
+    12-06 .228 Whisper 30 分 CPU 121 s vs 之後 45–62 s，結尾剩餘時間多估 20 s。"""
+    added = []
+    monkeypatch.setattr(mm.MeetingJobManager, "_add_est_extra", lambda self, secs: added.append(secs))
+    probe = _transcript()
+    job, calls, out = _setup(monkeypatch, transcript=probe)   # 先量總段數
+    total = job.status.metrics["summary_chunks"]
+    added.clear()
+    job, calls, out = _setup(monkeypatch, transcript=probe, load_delay=0.5, hailo_delay=0.3, cpu_tiny={total - 3},
+                             cpu_delay=lambda idx: 0.6 if idx == total else 0.02)
+    assert calls["cpu"][:4] == [total, total - 1, total - 2, total - 3]
+    # 交回時 Hailo 還在做含載入的第一段 (h＝先驗 75 s)；CPU 平均只算載完之後的 0.02 s 段 → 約 0.02 (算進 0.6 s 那段會是約 0.21)
+    assert len(added) == 1 and 0 < added[0] < 0.1

@@ -2219,13 +2219,17 @@ class MeetingJobManager:
         cpu_alive = [False]             # CPU 那一路還在做
         hailo_now: Dict[str, Any] = {"t0": None, "loading": False}   # Hailo 手上那段開始寫的時間、是否還在載入 (剩餘時間用)
         cpu_started: Dict[int, float] = {}                          # CPU 手上那段 → 開始時間
+        # CPU 每段秒數，不含 4B 載入期間開始的段 (載入時讀 5.6 GB HEF，CPU 那段慢一倍：12-06 Whisper 30 分 121 s vs 之後 45–62 s；
+        # 網頁剩餘時間用)。load_done＝4B 載完的時間 (不必載入＝0；載入中＝None)
+        cpu_plain: List[float] = []
+        load_done: List[Optional[float]] = [None if load_note else 0.0]
 
         def tail_eta() -> Optional[float]:
             """每段都有人在做了 (todo 空)：照兩路手上那段算還要幾秒；還有段沒人拿就 None (照總預估)。"""
             if todo:
                 return None
             return inflight_eta(time.time(), hailo_now["t0"], hailo_now["loading"], hailo_plain,
-                                list(cpu_started.values()), durations["cpu"])
+                                list(cpu_started.values()), cpu_plain)
         self._map_tail_eta = tail_eta
 
         def cancelled() -> bool:
@@ -2234,7 +2238,7 @@ class MeetingJobManager:
         def hailo_extra(secs: float, shared: bool = True) -> None:
             """Hailo 那一路多花 secs 秒 (逐段重寫、CPU 交回的段) 加到網頁剩餘時間；CPU 那一路還在做、也還有段可拿時兩路分攤。"""
             shared = shared and cpu_alive[0] and any(s not in cpu_rejected for s in todo)
-            self._add_est_extra(dual_map_extra(secs, hailo_plain, durations["cpu"], shared))
+            self._add_est_extra(dual_map_extra(secs, hailo_plain, cpu_plain, shared))
 
         async def take(from_back: bool) -> Optional[int]:
             async with lock:
@@ -2353,6 +2357,7 @@ class MeetingJobManager:
                     def loaded(loading_msg=loading_msg, plain_msg=plain_msg, t_work=t_work) -> None:
                         t_work[0] = time.time()
                         hailo_now["t0"], hailo_now["loading"] = t_work[0], False
+                        load_done[0] = t_work[0]
                         if self.status.msg == loading_msg:
                             self.status.msg = plain_msg
                             self.notify_status_update()
@@ -2382,6 +2387,8 @@ class MeetingJobManager:
                     hailo_plain.append(time.time() - t_req)
                 hailo_started[0] = None
                 hailo_now["t0"], hailo_now["loading"] = None, False
+                if loading and load_done[0] is None:   # 沒出字就結束 (失敗)：之後的 CPU 段照常算
+                    load_done[0] = time.time()
                 if await claim(slot):
                     await finish(slot, text, label, time.time() - t_req)
                 if ka is None and todo:
@@ -2440,6 +2447,8 @@ class MeetingJobManager:
                 if await claim(slot):
                     cpu_done.append(slot)
                     durations["cpu"].append(time.time() - t_req)
+                    if load_done[0] is not None and t_req >= load_done[0]:
+                        cpu_plain.append(time.time() - t_req)
                     await finish(slot, text, getattr(backend, "label", "-"), time.time() - t_req)
 
         async def cpu_lane() -> None:
