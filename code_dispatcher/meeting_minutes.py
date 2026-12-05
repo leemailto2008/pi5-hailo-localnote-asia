@@ -102,6 +102,8 @@ SUMMARY_MAP_KEEP_ALIVE_MAX = 1800
 SUMMARY_PREMAP = os.environ.get("PI5_SUMMARY_PREMAP", "1") == "1"
 SUMMARY_PREMAP_LAG = int(os.environ.get("PI5_SUMMARY_PREMAP_LAG", "1000"))     # 尾端保留不預先整理的字數
 SUMMARY_PREMAP_POLL_S = 10.0
+# 輪流 NPU 模式也預先整理 (只在這場用不到 Whisper、LLM 還常駐時)；PI5_SUMMARY_PREMAP_ALT=0／false／off／no 關。
+SUMMARY_PREMAP_ALT = os.environ.get("PI5_SUMMARY_PREMAP_ALT", "1").strip().lower() not in ("0", "false", "off", "no")
 # 沒有辨識到人聲時的逐字稿 (即時切片與母帶轉錄都空)：不送 LLM 出紀要 (2026-12-01 .229 試按出 bug)
 NO_SPEECH_TEXTS = frozenset({"（未能辨識出清晰人聲語音）", "（錄音結束，未能從耳麥中辨識出清晰人聲語音）"})
 
@@ -325,14 +327,15 @@ def _release_llm_for_recording(metrics: Dict[str, Any]) -> None:
 
 
 def _llm_must_load_now(metrics: Dict[str, Any]) -> bool:
-    """輪流 NPU 模式下這場紀要要先載入 LLM：錄音開始卸掉了 (npu_llm_released)，或服務啟動後還沒用過 Hailo LLM (不預熱)。
-    共用模式一律 False。"""
+    """輪流 NPU 模式下這場紀要要先載入 LLM：錄音開始卸掉了 (npu_llm_released)，或 LLM 不在 NPU 上
+    (服務啟動後還沒用過 (不預熱)、閒置超過 keep_alive 被 hailo-ollama 卸了，見 npu_share.alternate_llm_resident)。共用模式一律 False。
+    12-05 .228：30 分 SenseVoice 那場錄音前 4B 已閒置 30 分 (keep_alive 1800 s) 被卸，紀要第 1 段含載入 170 s，原本這裡回 False
+    → 進度條沒算載入 (估 202、實際 332 s)、也沒寫「先載入」。"""
     try:
-        import llm_backend
-        from npu_share import shared_group
+        from npu_share import alternate_llm_resident, shared_group
         if shared_group():
             return False
-        return bool(metrics.get("npu_llm_released")) or getattr(llm_backend, "_hailo_last_activity", 0.0) == 0.0
+        return bool(metrics.get("npu_llm_released")) or not alternate_llm_resident(margin_s=0.0)
     except Exception as e:
         print(f"[MeetingMinutes] 查不到 LLM 是否常駐: {e}")
         return False
@@ -1335,6 +1338,7 @@ class MeetingJobManager:
 
             self._premap_prefix, self._premap_notes, self._premap_lang = "", [], ""
             premap_stop = asyncio.Event()
+            premap_alt = [False]   # 輪流 NPU 模式的預先整理 (只在這場用不到 Whisper、LLM 還常駐時；見下面啟動處)
 
             async def _premap_loop():
                 """錄音中預先整理：逐字稿前段穩定後 (後面還有 SUMMARY_PREMAP_LAG 字) 就逐段抽重點，結果留給錄音後的長會議整理沿用。"""
@@ -1357,6 +1361,18 @@ class MeetingJobManager:
                     end = take_stable_chunk(live, done_upto, lim["chunk"], SUMMARY_PREMAP_LAG)
                     if end is None or premap_stop.is_set() or self._cancellation_token.is_set():
                         continue
+                    if premap_alt[0]:
+                        # 輪流模式：引擎定了 (知道收音來源) 才送；要用 Whisper (藍牙不能用 SenseVoice 等) 就停，
+                        # 不然請求失敗後重試會把 LLM 又載回 NPU，Whisper 開不了
+                        if live_engine is None:
+                            continue
+                        if live_engine != "sensevoice" or llm_released[0]:
+                            print("[MeetingMinutes] 輪流模式這場要用 Whisper，停止錄音中預先整理")
+                            return
+                        import npu_share
+                        if not npu_share.alternate_llm_resident():   # 開始錄音時快到 keep_alive，第一段前 hailo-ollama 已經卸了
+                            print("[MeetingMinutes] 輪流模式 LLM 已不在 NPU 上，停止錄音中預先整理 (不在錄音中載入)")
+                            return
                     # 會議詞彙 (與錄音後同一套整理)：只套這一段——整份 60 分鐘逐字稿要 0.3 s (11-13 Pi 實測)，不在錄音中每 10 秒重算；
                     # 詞彙不改字數 (位置照舊)，切點在標點、詞彙全是中文字，不會跨段，接起來與錄音後整份套用相同
                     seg, _ = await asyncio.to_thread(apply_meeting_glossary, live[done_upto:end])
@@ -1390,8 +1406,14 @@ class MeetingJobManager:
                 self.status.metrics["summary_premap_skipped"] = "live_translate"
             if SUMMARY_PREMAP and not bypass_summary and not skip_for_translate:
                 try:
-                    from npu_share import shared_group
+                    from npu_share import alternate_llm_resident, shared_group
                     if shared_group():
+                        self._premap_task = asyncio.create_task(_premap_loop())
+                    elif SUMMARY_PREMAP_ALT and not llm_released[0] and alternate_llm_resident():
+                        # 輪流 NPU 模式、但這場只用 SenseVoice (語系固定)：錄音中 NPU 上一直是常駐的 LLM，也能預先整理
+                        # (原本只在共用模式做 → 30 分會議錄完才整理 7 段)。LLM 不在 NPU 上就不做 (不在錄音中載入 4B)。
+                        premap_alt[0] = True
+                        self.status.metrics["summary_premap_alt"] = True
                         self._premap_task = asyncio.create_task(_premap_loop())
                 except Exception as e:
                     print(f"[MeetingMinutes] 錄音中預先整理未啟用: {e}")

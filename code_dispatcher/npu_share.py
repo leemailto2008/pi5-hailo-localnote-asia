@@ -158,6 +158,21 @@ def reset_now(reason: str, prewarm: Optional[Callable[[], Any]] = None) -> bool:
         _reset_state["running"] = False
 
 
+_llm_released_at = [0.0]   # 輪流模式錄音開始重啟 hailo-ollama 卸 LLM 的時間 (time.monotonic)
+
+
+def alternate_llm_resident(margin_s: float = 120.0) -> bool:
+    """輪流模式：LLM 現在應該還在 NPU 上 —— 這個服務用過 Hailo LLM、之後沒有被錄音開始卸掉 (release_llm_for_recording)、
+    閒置還沒超過 keep_alive (hailo-ollama 會自己卸；留 margin_s 餘裕)。用來決定錄音中能不能預先整理 (不在 NPU 上就不做，
+    免得錄音中載入 4B)。keep_alive 是 0 (用完即卸) 或從沒用過時 False。"""
+    import llm_backend
+    idle = llm_backend.hailo_idle_seconds()
+    if idle is None or llm_backend.HAILO_KEEP_ALIVE <= 0:
+        return False
+    last = time.monotonic() - idle
+    return last > _llm_released_at[0] and idle < llm_backend.HAILO_KEEP_ALIVE - margin_s
+
+
 def release_llm_for_recording() -> bool:
     """輪流模式 (hailo-ollama 不在群組，switch.sh npu alt)：錄音開始時卸掉可能還常駐的 LLM，Whisper 才開得了 NPU (12-02)。
     輪流模式下 LLM 用完會留著 (PI5_HAILO_KEEP_ALIVE，switch.sh npu alt 設 1800 s)：會後翻譯／潤稿這類連續請求才不會
@@ -177,6 +192,7 @@ def release_llm_for_recording() -> bool:
         from stt_worker import stt_worker
         with stt_worker.paused():
             _restart_hailo_ollama()
+        _llm_released_at[0] = time.monotonic()
         print(f"[NpuShare] 輪流模式：錄音開始，卸掉常駐的 LLM (重啟 hailo-ollama {time.time() - t0:.1f} s)", flush=True)
         return True
     except Exception as e:

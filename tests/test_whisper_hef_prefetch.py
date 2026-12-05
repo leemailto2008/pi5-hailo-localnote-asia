@@ -54,3 +54,24 @@ def test_prefetch_skipped(tmp_path, monkeypatch):
     _hef(tmp_path, monkeypatch, 100)
     monkeypatch.setattr(npu_share, "_prefetch_running", [True])                          # 已經在讀
     assert not npu_share.prefetch_whisper_hef("測試", background=False)
+
+
+def test_alternate_llm_resident(monkeypatch):
+    """輪流模式錄音中能不能預先整理：LLM 用過、之後沒被錄音開始卸掉、閒置沒超過 keep_alive (留 120 s)。"""
+    import llm_backend
+    monkeypatch.setattr(llm_backend, "HAILO_KEEP_ALIVE", 1800)
+    monkeypatch.setattr(npu_share, "_llm_released_at", [0.0])
+    idle = {"v": None}
+    monkeypatch.setattr(llm_backend, "hailo_idle_seconds", lambda: idle["v"])
+    assert not npu_share.alternate_llm_resident()                 # 服務啟動後沒用過 (輪流模式不預熱)
+    idle["v"] = 60.0
+    assert npu_share.alternate_llm_resident()                     # 1 分鐘前剛寫完紀要
+    idle["v"] = 1800 - 100.0
+    assert not npu_share.alternate_llm_resident()                 # 快到 keep_alive：hailo-ollama 可能已經卸了
+    idle["v"] = 60.0
+    npu_share._llm_released_at[0] = npu_share.time.monotonic() - 5   # 5 s 前有一場錄音開始卸掉 (Whisper 那場還沒寫紀要)
+    assert not npu_share.alternate_llm_resident()
+    idle["v"] = 0.0                                               # 卸掉之後又用過 (那場的紀要)
+    assert npu_share.alternate_llm_resident()
+    monkeypatch.setattr(llm_backend, "HAILO_KEEP_ALIVE", 0)        # 用完即卸
+    assert not npu_share.alternate_llm_resident()

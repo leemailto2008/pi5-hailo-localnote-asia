@@ -88,9 +88,18 @@ def test_llm_must_load_now_only_in_alternate_mode(monkeypatch):
     import importlib as _il
     mm = _il.import_module("meeting_minutes")
     monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: None)
-    monkeypatch.setattr(lb, "_hailo_last_activity", 123.0)
+    monkeypatch.setattr(lb, "HAILO_KEEP_ALIVE", 1800)            # switch.sh npu alt
+    monkeypatch.setattr(npu_share, "_llm_released_at", [0.0])
+    now = npu_share.time.monotonic()
+    monkeypatch.setattr(lb, "_hailo_last_activity", now - 60)    # 1 分鐘前用過
     assert mm._llm_must_load_now({"npu_llm_released": True}) is True
     assert mm._llm_must_load_now({}) is False                    # 4B 還常駐 (語系固定＋SenseVoice 沒卸)
+    monkeypatch.setattr(lb, "_hailo_last_activity", now - 2000)
+    assert mm._llm_must_load_now({}) is True                     # 閒置超過 keep_alive：hailo-ollama 已經卸了 (12-05 30 分 SV)
+    monkeypatch.setattr(lb, "_hailo_last_activity", now - 60)
+    npu_share._llm_released_at[0] = now - 5
+    assert mm._llm_must_load_now({}) is True                     # 之後有一場錄音開始卸掉 (那場沒寫紀要)
+    npu_share._llm_released_at[0] = 0.0
     monkeypatch.setattr(lb, "_hailo_last_activity", 0.0)
     assert mm._llm_must_load_now({}) is True                     # 啟動後還沒用過 (不預熱)
     monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: "HAILO_OLLAMA_SHARED")
