@@ -243,7 +243,11 @@ def run_case(wav, fixture_path, label, bypass_summary=False, out_dir="/tmp", pla
                                           "hailo_live_preloaded",   # 選項 B 閒置時已換回錄音中模型 (12-04 d357f3e)
                                           "summary_chunks",
                                           # 分段兩路 CPU 做了幾段、逐段整理秒數、進度條預估 (12-05 短會議切兩半驗證時看不到)
-                                          "summary_cpu_chunks", "summary_map_s", "summary_est_s")},
+                                          "summary_cpu_chunks", "summary_map_s", "summary_est_s",
+                                          # 即時稿引擎／收音來源、藍牙封包到達與補靜音、輪流模式錄音中預先整理做了幾段
+                                          # (12-05 輪流模式預先整理的藍牙驗證要看；原本只在 /api/status)
+                                          "live_asr", "record_source", "link_arrival_pct", "link_dropout_pct", "link_inserted_s",
+                                          "summary_premap_alt", "summary_premap_chunks")},
         "stt_npu_chunks": log.count("Hailo-10H 轉錄完成"), "stt_cpu_chunks": log.count("Zero-Disk Transcribed text"),
         "stt_sv_chunks": log.count("SenseVoice 即時切片："),   # 即時稿選 SenseVoice 時 (11-13)
         "hailo_busy_errors": log.count("HailoWhisper] Hailo-10H runtime initialization failed"),
