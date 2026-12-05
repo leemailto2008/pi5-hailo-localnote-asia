@@ -52,6 +52,8 @@ Andrew 12-01：「全力做 Qwen3-4B」「早晚都是要上到最新的」。Qw
   Whisper-Medium (語系 auto；中文固定 SenseVoice) 30 分：cer 2.46%、錄完重載 4B＋7 段 336 s。
   60 分：cer 2.54／2.65%；CPU 那一路一段寫壞交回 4B 後繼續做別段、寫壞 2 段才收工 (aecadcb；原本交回後整路收工，4B 一個人做 12 段 1127 s → 586 s)；
   Hailo 多花的時間 (逐段重寫、CPU 交回) 加到網頁剩餘時間時照兩路分攤、不含載入 4B 那段 (2ac1c59；60 分原本多估約 170 s)。
+  CPU 那一路每段請求留 qwen2.5:3b 20 s (`PI5_DUAL_MAP_CPU_KEEP_ALIVE`，0＝照舊用完即卸；原本每段重開 llama-server 約 5.3 s)、
+  寫壞至少 2 段而且不比寫好的少才收工 (41d8e61；60 分同逐字稿重做紀要 794 → 459 s)。
   不採用 (實驗過)：錄音中先讀 4B HEF 進快取、CPU 那一路等 4B 載完才開始、中文逐段提示拿掉「議題名稱：」。
 - 夜間數位 e2e（不出聲）：`night_run.sh <deploy dir> <分鐘> <結果名>`（語系暫設 auto、跑完還原）；`night_fix.sh`／`night_b.sh`
   ＝部署＋重跑／選項 B 實測（trap 一定回復設定）。都用 `setsid nohup` 啟動、完成訊號 grep 錨定行首。
