@@ -97,6 +97,7 @@ def test_dual_map_hailo_front_cpu_back_each_chunk_once(monkeypatch):
     assert job.status.metrics["summary_cpu_chunks"] + raced == len(calls["cpu"]) and len(calls["cpu"]) >= 1
     found = [int(n) for n in re.findall(r"第(\d+)段重點", out)]
     assert found == sorted(found) and len(found) == len(set(found))   # 紀要裡順序跟逐字稿一樣、同一段不重複
+    assert job._summary_est_extra == 0    # 沒有交回的段：預估不加
 
 
 def test_dual_map_cpu_stops_when_recording_starts_and_hailo_takes_the_chunk(monkeypatch):
@@ -116,6 +117,7 @@ def test_cpu_notes_with_too_little_left_go_back_to_hailo(monkeypatch):
     assert sorted(calls["hailo"]) == list(range(1, total + 1))
     assert job.status.metrics["summary_cpu_chunks"] == 0
     assert f"第{total}段重點" in out and "品質異常" not in out
+    assert job._summary_est_extra > 0     # Hailo 多做一段：網頁剩餘時間加上去 (12-05 B4 錄完 230 s、預估只算 94 s)
 
 
 def test_cpu_notes_with_only_template_labels_go_back_to_hailo(monkeypatch):

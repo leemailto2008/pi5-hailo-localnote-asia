@@ -249,6 +249,11 @@ def estimate_summary_seconds(chars: int, hierarchical: bool, dual: bool = False,
     return est + load_s
 
 
+def premap_reusable(notes: List[str], prefix: str, pre_lang: str, transcript: str, lang: str) -> bool:
+    """錄音中預先整理的段能不能沿用：錄完的逐字稿前段跟預先整理時相同、語言相同 (分段整理與進度條預估用同一個判斷)。"""
+    return bool(notes and prefix and transcript.startswith(prefix) and pre_lang == lang)
+
+
 def _hailo_summary_model() -> str:
     """紀要用的 Hailo 模型名稱 (進度條預估用)；查不到回空字串。"""
     try:
@@ -833,6 +838,8 @@ class MeetingJobManager:
         self._premap_notes: List[str] = []     # 對應的各段重點 (compact_notes 後)
         self._premap_lang: str = ""            # 預先整理用的提示詞語言 (detect_language)；跟錄音後整份逐字稿的語言不同就不沿用
         self._hailo_pinned: bool = False   # map 階段讓 hailo-ollama 模型常駐 NPU 中
+        self._map_progress_cap: int = 0        # 分段整理時進度條計時器的上限 (下一段做完時的進度減 1)
+        self._summary_est_extra: float = 0.0   # 分段整理中 CPU 交回 Hailo 的段加的預估秒數 (網頁剩餘時間)
         # 一場會議整理完成 (state=done) 後呼叫 on_meeting_done(job_id)：main.py 用來自動跑高精度逐字稿
         self.on_meeting_done: Optional[Callable[[str], None]] = None
         # 逐字稿收尾完成、紀要整理要開始而且整理不用 CPU 時呼叫 on_transcript_ready(job_id)：main.py 用來提早開始高精度逐字稿
@@ -1822,19 +1829,22 @@ class MeetingJobManager:
                     self._transcript_ready(job_id)
             llm_load_first = _llm_must_load_now(self.status.metrics)   # 輪流 NPU 模式：錄完要先載入 4B (約 70 s)
             summary_model = _hailo_summary_model()
-            est_total_llm_sec = estimate_summary_seconds(len(transcript.strip()), is_long_hierarchical,
+            est_total_llm_sec = estimate_summary_seconds(self._summary_est_chars(transcript, is_long_hierarchical, summary_lang),
+                                                         is_long_hierarchical,
                                                          dual=SUMMARY_DUAL_MAP and summary_lang == "zh",
                                                          big_model="4b" in summary_model.lower(), lang=summary_lang,
                                                          load_s=LLM_LOAD_EST_S if llm_load_first else 0.0)
             self.status.metrics["summary_est_s"] = round(est_total_llm_sec, 1)   # 進度條預估，e2e 記下來和 llm_duration 比
             self._map_progress_cap = 0   # 分段整理時由 _hierarchical_summary_body 設
+            self._summary_est_extra = 0.0   # 分段整理中 CPU 交回 Hailo 的段：網頁剩餘時間加上 Hailo 多做的時間
 
             async def _llm_ticker():
                 while not llm_done_event.is_set() and not self._cancellation_token.is_set():
                     await asyncio.sleep(0.8)
                     elapsed_llm = time.time() - llm_start
-                    pct = min(96, int(65 + (elapsed_llm / est_total_llm_sec) * 30))
-                    rem_eta = max(1.0, est_total_llm_sec - elapsed_llm)
+                    est_now = est_total_llm_sec + self._summary_est_extra
+                    pct = min(96, int(65 + (elapsed_llm / est_now) * 30))
+                    rem_eta = max(1.0, est_now - elapsed_llm)
                     if not is_long_hierarchical:
                         self.status.progress = pct
                         if llm_load_first and not self.status.summary_stream:   # 還沒出第一個字：在載入模型，不是在打字
@@ -2014,6 +2024,14 @@ class MeetingJobManager:
         asyncio.create_task(_regen_worker())
         return job_id
 
+    def _summary_est_chars(self, transcript: str, hierarchical: bool, lang: str) -> int:
+        """進度條預估用的字數：分段整理會沿用錄音中預先整理的段時，只算錄完還要整理的部分
+        (12-05 .228 輪流模式 60 分 SV：沿用 11 段、剩 1565 字；照整份 12,487 字估 378 s，實際 72 s，網頁剩餘時間差 5 倍)。"""
+        text = (transcript or "").strip()
+        if hierarchical and premap_reusable(self._premap_notes, self._premap_prefix, self._premap_lang, text, lang):
+            return len(text[len(self._premap_prefix):].strip())
+        return len(text)
+
     async def _summary_plan(self, transcript: str) -> Tuple[bool, int]:
         """(要不要分段整理, 每段字數)。超過單次上限照舊分段 (LANG_LIMITS 的 chunk)；
         短會議符合 short_split_chunk (中文、4B、兩路可用) 也分段；其餘 (False, 0) 單次整理。"""
@@ -2069,12 +2087,13 @@ class MeetingJobManager:
         from ws_manager import ws_manager
 
         t_map = time.time()
+        self._summary_est_extra = 0.0
         notes: List[str] = []
         rest = transcript
         pre, prefix, pre_lang = self._premap_notes, self._premap_prefix, self._premap_lang
         self._premap_notes, self._premap_prefix, self._premap_lang = [], "", ""     # 只用一次 (重新整理紀要時從頭來)
         lang = detect_language(transcript)
-        if pre and prefix and transcript.startswith(prefix) and pre_lang == lang:
+        if premap_reusable(pre, prefix, pre_lang, transcript, lang):
             notes, rest = list(pre), transcript[len(prefix):].strip()
             print(f"[MeetingMinutes] 沿用錄音中預先整理的 {len(pre)} 段 ({len(prefix)} 字)，剩 {len(rest)} 字")
         elif pre and pre_lang != lang:
@@ -2303,6 +2322,10 @@ class MeetingJobManager:
                     async with lock:
                         if slot not in racing:   # Hailo 正在做同一段就不必交回
                             todo.append(slot)
+                            # Hailo 要多做這一段：網頁剩餘時間加一段 Hailo 的時間 (12-05 .228 30 分 SV：CPU 0 字交回，
+                            # 4B 做完第 5 段 94.9 s 再做第 6 段 135.1 s，錄完 230 s)
+                            took = durations["hailo"]
+                            self._summary_est_extra += sum(took) / len(took) if took else float(SUMMARY_MAP_SEC_PER_CHUNK)
                     print(f"[MeetingMinutes] 第 {slot + 1}/{total} 段 CPU 沒有寫出重點 (整理完 {len(cpu_kept)} 字)，交回 Hailo")
                     return
                 if await claim(slot):

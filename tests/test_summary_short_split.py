@@ -161,3 +161,55 @@ def test_estimate_short_split_with_model_load():
     for chars, actual in ((665, 152.5), (1045, 148.9), (2140, 157.6)):
         assert abs(est(chars, True, dual=True, big_model=True, load_s=load) - actual) <= 15
     assert est(665, True, dual=True, big_model=True) < 80          # 4B 常駐 (SenseVoice 即時稿) 不加下限：實際 37.6–60.1 s
+
+
+def test_estimate_chars_after_premap():
+    """沿用錄音中預先整理的段時，進度條只算錄完還要整理的字數 (12-05 .228 輪流模式 60 分 SV：
+    沿用 11 段、剩 1565 字，照整份 12,487 字估 378 s、實際 72 s)；前段不同或語言不同 (不沿用) 照整份算。"""
+    text = _fixture_text("meeting_3min.json") * 6
+    job = _job()
+    cut = len(text) * 2 // 3
+    job._premap_notes, job._premap_prefix, job._premap_lang = ["- 王專員追蹤交期"], text[:cut], "zh"
+    rest = len(text[cut:].strip())
+    assert job._summary_est_chars("  " + text + "\n", True, "zh") == rest
+    assert job._summary_est_chars(text, False, "zh") == len(text)          # 單次整理不沿用
+    assert job._summary_est_chars(text, True, "en") == len(text)           # 語言不同不沿用
+    assert job._summary_est_chars("X" + text, True, "zh") == len(text) + 1  # 前段不同不沿用
+    job._premap_notes = []
+    assert job._summary_est_chars(text, True, "zh") == len(text)
+    est = mm.estimate_summary_seconds
+    assert abs(est(1565, True, dual=True, big_model=True) - 72.3) <= 15
+    assert est(12487, True, dual=True, big_model=True) > 300
+
+
+def test_hierarchical_uses_same_premap_reuse_rule(monkeypatch):
+    """分段整理沿用預先整理的條件與進度條預估相同 (premap_reusable)：沿用時只送剩下的段。"""
+    text = _fixture_text("meeting_3min.json") * 6
+    seen = []
+    job = _job()
+    job._hailo_pinned = False
+    job.notify_status_update = lambda: None
+    job.status.progress = 65
+    cut = len(text) // 2
+    while text[cut - 1] not in "。！？":
+        cut += 1
+    job._premap_notes, job._premap_prefix, job._premap_lang = ["- 王專員追蹤交期"], text[:cut], "zh"
+    expect_rest = job._summary_est_chars(text, True, "zh")
+
+    class _Backend:
+        is_hailo, label = True, "Hailo fake"
+
+    async def fake_hailo(prompt, keep_alive=None, hailo_only=False, lang="zh", on_first_token=None, source=None):
+        seen.append(len(source or ""))
+        return "- 王專員追蹤交期", _Backend()
+
+    async def broadcast(*a, **k):
+        return None
+    monkeypatch.setattr(mm, "stream_map_notes", fake_hailo)
+    monkeypatch.setattr(mm, "SUMMARY_DUAL_MAP", False)
+    monkeypatch.setattr(mm, "_hailo_summary_model", lambda: "qwen3:4b")
+    monkeypatch.setattr(mm, "_llm_must_load_now", lambda metrics: False)
+    monkeypatch.setitem(sys.modules, "ws_manager", types.SimpleNamespace(ws_manager=types.SimpleNamespace(broadcast=broadcast)))
+    asyncio.run(job._hierarchical_summary_body(text, None, None))
+    assert job.status.metrics["summary_premap_used"] == 1
+    assert 0 < sum(seen) <= expect_rest < len(text)
