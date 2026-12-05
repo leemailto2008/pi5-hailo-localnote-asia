@@ -43,7 +43,8 @@ Andrew 12-01：「全力做 Qwen3-4B」「早晚都是要上到最新的」。Qw
   Whisper HEF 先讀進頁快取 (39ecab6：服務啟動與「要先載入 LLM 的紀要」寫完後背景讀，錄音開始就停；Medium 載入 19.6 → 5.3 s、首段即時稿 24 → 10 s；
   `PI5_WHISPER_HEF_PREFETCH=0` 關)；「🧠 NPU 模型」照下一場用法標 (94ca37e：SenseVoice＋固定語系寫「qwen3:4b 常駐 NPU」)；
   LLM 閒置超過 keep_alive (1800 s) 被 hailo-ollama 卸掉時算「要先載入」(d023bd6)；中文逐段重點寫壞 (只列議題名稱／整理完太少) 重寫一次 (ebe2c18、f845d85)。
-  錄音中預先整理 (只用 SenseVoice、LLM 還常駐的場次) `PI5_SUMMARY_PREMAP_ALT=1` 開，預設關 (評估中：30 分紀要 331.6 → 153.7–193.6 s，facts 要不比 A 差才開)。
+  錄音中預先整理 (只用 SenseVoice、LLM 還常駐、中文的場次) 預設開，`PI5_SUMMARY_PREMAP_ALT=0` 關 (30 分同逐字稿離線各 3 輪：
+  facts 104–109 → 126–129、錄完 221–246 → 91.5 s；實錄只來得及預先整理 4 段，約 150–190 s；英文沒量過不開)。
   不採用 (實驗過)：錄音中先讀 4B HEF 進快取、CPU 那一路等 4B 載完才開始、中文逐段提示拿掉「議題名稱：」。
 - 夜間數位 e2e（不出聲）：`night_run.sh <deploy dir> <分鐘> <結果名>`（語系暫設 auto、跑完還原）；`night_fix.sh`／`night_b.sh`
   ＝部署＋重跑／選項 B 實測（trap 一定回復設定）。都用 `setsid nohup` 啟動、完成訊號 grep 錨定行首。

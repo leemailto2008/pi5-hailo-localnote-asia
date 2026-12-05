@@ -102,10 +102,11 @@ SUMMARY_MAP_KEEP_ALIVE_MAX = 1800
 SUMMARY_PREMAP = os.environ.get("PI5_SUMMARY_PREMAP", "1") == "1"
 SUMMARY_PREMAP_LAG = int(os.environ.get("PI5_SUMMARY_PREMAP_LAG", "1000"))     # 尾端保留不預先整理的字數
 SUMMARY_PREMAP_POLL_S = 10.0
-# 輪流 NPU 模式也預先整理 (只在這場用不到 Whisper、LLM 還常駐時)；PI5_SUMMARY_PREMAP_ALT=1／true／on／yes 開。
-# 預設關 (12-05 .228 30 分 SenseVoice：紀要 331.6 → 153.7 s、recap／topic 1.0，但 fixture facts 115 → 105：
-# 4B 逐段整理有時只列「- 議題名稱：X」(重跑那兩段 3 次有 1–2 次)，預先整理讓更多段交給 4B → 先修這個再評估)。
-SUMMARY_PREMAP_ALT = os.environ.get("PI5_SUMMARY_PREMAP_ALT", "0").strip().lower() in ("1", "true", "on", "yes")
+# 輪流 NPU 模式也預先整理 (只在這場用不到 Whisper、LLM 還常駐、中文時)；PI5_SUMMARY_PREMAP_ALT=0／false／off／no 關。
+# 12-05 .228 30 分 SenseVoice 同一份逐字稿離線 A/B 各 3 輪 (premap_offline_ab，f010d74：寫壞重寫＋CPU 太少交回之後)：
+# 不預先整理 facts 109／104／109、錄完 221–246 s；預先整理 126–129、91.5 s (實錄只來得及 4 段，約 150–190 s)；recap／topic 都 1.0。
+# 只開中文：英文 4B 預先整理 (每段 3200 字) 沒量過。
+SUMMARY_PREMAP_ALT = os.environ.get("PI5_SUMMARY_PREMAP_ALT", "1").strip().lower() not in ("0", "false", "off", "no")
 # 沒有辨識到人聲時的逐字稿 (即時切片與母帶轉錄都空)：不送 LLM 出紀要 (2026-12-01 .229 試按出 bug)
 NO_SPEECH_TEXTS = frozenset({"（未能辨識出清晰人聲語音）", "（錄音結束，未能從耳麥中辨識出清晰人聲語音）"})
 
@@ -1407,6 +1408,9 @@ class MeetingJobManager:
                     if premap_alt[0]:
                         # 輪流模式：引擎定了 (知道收音來源) 才送；要用 Whisper (藍牙不能用 SenseVoice 等) 就停，
                         # 不然請求失敗後重試會把 LLM 又載回 NPU，Whisper 開不了
+                        if lang_now != "zh":
+                            print(f"[MeetingMinutes] 輪流模式錄音中預先整理只做中文 (這場 {lang_now})，停止")
+                            return
                         if live_engine is None:
                             continue
                         if live_engine != "sensevoice" or llm_released[0]:
