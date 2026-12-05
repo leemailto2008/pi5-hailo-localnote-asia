@@ -110,8 +110,34 @@ SUMMARY_PREMAP_ALT = os.environ.get("PI5_SUMMARY_PREMAP_ALT", "0").strip().lower
 NO_SPEECH_TEXTS = frozenset({"（未能辨識出清晰人聲語音）", "（錄音結束，未能從耳麥中辨識出清晰人聲語音）"})
 
 
+_LABEL_ONLY_LINE = re.compile(r"^-\s*議題名稱\s*[：:]\s*\S{0,12}$")
+MAP_LABEL_ONLY_RETRY_NOTE = "（每行要寫出這個議題的內容：數字、日期、金額、負責人與期限；不要只寫議題名稱，也不要寫「議題名稱」四個字）"
+
+
+def label_only_notes(text: str) -> bool:
+    """中文逐段重點有一半以上只是「- 議題名稱：X」(照抄系統提示的「議題名稱：」，沒寫內容)。
+    12-05 .228 30 分 SenseVoice 那份 (1000 字裡 6–7 個議題)：4B 重跑同一段 3 次有 1–2 次這樣，compact_notes 後只剩 10–33 字。"""
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip().startswith("-")]
+    if len(lines) < 2:
+        return False
+    return sum(1 for ln in lines if _LABEL_ONLY_LINE.match(ln)) * 2 >= len(lines)
+
+
 async def stream_map_notes(prompt: str, keep_alive: Optional[int] = None, hailo_only: bool = False, lang: str = "zh",
                            on_first_token: Optional[Callable[[], None]] = None):
+    """逐段抽重點 (_stream_map_notes_once)；中文只列出議題名稱時 (label_only_notes) 補一句要求寫內容再寫一次 (只重寫一次)。"""
+    text, backend = await _stream_map_notes_once(prompt, keep_alive, hailo_only, lang, on_first_token)
+    if lang == "zh" and label_only_notes(text):
+        print("[MeetingMinutes] 逐段重點只列了議題名稱，要求寫出內容再寫一次")
+        retry, retry_backend = await _stream_map_notes_once(prompt + "\n" + MAP_LABEL_ONLY_RETRY_NOTE, keep_alive, hailo_only,
+                                                            lang, None)
+        if retry and not label_only_notes(retry):
+            return retry, retry_backend
+    return text, backend
+
+
+async def _stream_map_notes_once(prompt: str, keep_alive: Optional[int] = None, hailo_only: bool = False, lang: str = "zh",
+                                 on_first_token: Optional[Callable[[], None]] = None):
     """長會議逐段抽重點：串流生成，compact_notes() 會留下的 4 條都寫完就停 (map_notes_complete)。
     取消串流時 hailo-ollama 會立刻停止生成 (2026-11-01 228 實測)；非串流必須等 num_predict 用完，模型常多寫一兩條被丟掉。
     Hailo 在第一個 token 前失敗 (例如 hailo-ollama 正在重啟) 時，每 5 s 重試、最多 2 次，才改用 CPU 後端。回傳 (文字, backend)。
