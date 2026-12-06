@@ -2432,6 +2432,18 @@ def _todo_parts_en(line: str):
     return _cut_keep_word(action, 40), owner, mt.group(1)
 
 
+_DENSE_NUM_RE = re.compile(r"\d+")
+_DENSE_NAME_RE = re.compile(r"\b[A-Z][a-z]+")
+
+
+def dense_lines_first(note: str) -> str:
+    """英文逐段重點：數字、大寫開頭的字 (人名、公司、月份) 多的條目排前面，同樣多的照原順序。assemble_long_minutes 的摘要
+    多取每段第 1 條，英文 4B 第 1 條常是「Grace will reply to the customer by Monday.」這種待辦句 (進待辦表後摘要那條又被拿掉)。
+    12-06 .228 英文 30 分同一批 4B 輸出離線重放：紀要 facts 不預先整理 128 → 139、預先整理 114 → 127 (topic 0.8 → 1.0)。"""
+    lines = [l for l in (note or "").splitlines() if l.strip()]
+    return "\n".join(sorted(lines, key=lambda l: -(len(_DENSE_NUM_RE.findall(l)) + len(_DENSE_NAME_RE.findall(l)))))
+
+
 def _note_lines(notes: str) -> List[str]:
     return [l[2:].strip() for l in (notes or "").splitlines() if l.startswith("- ") and l[2:].strip()]
 

@@ -71,7 +71,7 @@ from summary_utils import (assemble_long_minutes, clean_summary_markdown, compac
                            strip_unspoken_example_labels,
                            ground_todo_table, is_recap_chunk, keep_alive_plan, localize_minutes,
                            merge_body_todos, merge_recap_into_minutes, recap_notes, to_internal_sections, transcript_todo_rows,
-                           clean_live_segment, live_join_sep, map_notes_complete, minutes_extra_start, line_repeat_start, generation_loop_start, split_with_recap, has_recap_phrase, recap_tail_ratio, summary_limit_chunks, summary_limits, take_stable_chunk,
+                           clean_live_segment, live_join_sep, map_notes_complete, minutes_extra_start, line_repeat_start, generation_loop_start, split_with_recap, has_recap_phrase, recap_tail_ratio, summary_limit_chunks, summary_limits, take_stable_chunk, dense_lines_first, english_share,
                            tidy_live_transcript)
 import logging
 _log = logging.getLogger(__name__)
@@ -266,6 +266,9 @@ def inflight_eta(now: float, hailo_t0: Optional[float], hailo_loading: bool, hai
     return max(rem)
 
 
+# 英文長會議組紀要前，每段重點裡數字／專有名詞多的條目排前面 (summary_utils.dense_lines_first)；PI5_SUMMARY_EN_DENSE_FIRST=0／false／off／no 關。
+# 12-06 .228 英文 30 分同一份逐字稿 3 輪 4B 輸出離線重放 (replay_assemble.py)：紀要 facts 128／134／139 → 139／150／143、topic 1.0 不變。
+SUMMARY_EN_DENSE_FIRST = os.environ.get("PI5_SUMMARY_EN_DENSE_FIRST", "1").strip().lower() not in ("0", "false", "off", "no")
 EN_4B_SEC_PER_CHAR = 0.0173   # 英文 4B 逐段 (只有 Hailo) 每字秒數，見 estimate_summary_seconds
 LLM_LOAD_EST_S = 70.0   # 輪流 NPU 模式錄完重新載入 qwen3:4b (.228 實測 67–74 s；.229 16 GB 主機較快)
 # 短會議 (不超過單次上限) 也切兩半、4B＋CPU 兩路同時抽重點 (2026-12-05 .228 short_dual_ab／ab2，中文 3／5 分逐字稿 665–1057 字)：
@@ -2505,6 +2508,10 @@ class MeetingJobManager:
         # 照抄提示詞範例的標籤在組紀要前就拿掉：assemble_long_minutes 以標籤分議題挑條目，
         # 一堆「教育訓練：」會被當成同一個議題 (11-16 podcast 第三次，10 段 36 條重點有 22 條是範例標籤)
         notes = [strip_unspoken_example_labels(n, transcript, MAP_EXAMPLE_LABELS) for n in notes]
+        if lang == "en" and SUMMARY_EN_DENSE_FIRST and english_share(transcript) >= 0.5:
+            # 英文：每段重點裡數字／專有名詞多的排前面 (摘要多取每段第 1 條)；結尾總結那段照原順序 (決議依總結的順序)。
+            # 只量過英文：法／西／馬來文 (detect_language 也是 en) english_share 0.00–0.06，不套
+            notes = [n if has_recap and i == len(notes) - 1 else dense_lines_first(n) for i, n in enumerate(notes)]
 
         self.status.metrics["summary_map_s"] = round(time.time() - t_map, 1)
         # 最後一段優先 (tail_lines) 是為了結尾總結；沒有總結的會議 (podcast) 各段平均挑，不讓最後幾分鐘佔掉一半摘要
