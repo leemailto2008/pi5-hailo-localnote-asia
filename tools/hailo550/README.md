@@ -58,6 +58,12 @@ Andrew 12-01：「全力做 Qwen3-4B」「早晚都是要上到最新的」。Qw
   CPU 平均不含 4B 載入期間開始的段 (e08199a；那段跟讀 5.6 GB HEF 同時跑，慢一倍)；錄完沿用預先整理時 Hailo 每段秒數從預先整理那幾段起算、
   一律用中位數 (208156f；SenseVoice 30 分錄完只剩 1 段，原本照先驗 75 s 倒數，停在「剩 1 秒」約 20 s)。
   不採用 (實驗過)：錄音中先讀 4B HEF 進快取、CPU 那一路等 4B 載完才開始、中文逐段提示拿掉「議題名稱：」。
+- 12-06 輪流模式英文會議 (英文 30 分測資 `tools/e2e/meeting_gen_en.py`＋`gen_test_audio.py --lang en`、`run_suite.py --en en_30min`，48d0d40)：
+  錄音中預先整理也做英文 (`PI5_SUMMARY_PREMAP_ALT_LANGS=zh,en`，110cf5e) 錄完 441.7 → 41.1 s，但同一份逐字稿離線各 3 輪紀要事實 131–137 → 114–117、
+  topic 1.0 → 0.8 → 預設只做中文 (4df039e，原因查中)。英文 4B 逐段的紀要預估改 0.0173 s／字 (658f92f；30 分原本估 979 s、實際 442 s)。
+  閒置保溫 (795f97f，`PI5_ALT_KEEP_LLM_WARM=0` 關)：下一場只用 SenseVoice (語系固定) 時，LLM 不在 NPU 上 (服務剛啟動、閒置超過 keep_alive) 就約 1 分鐘內載入、
+  快到期就送 1 token 續命；重啟 hailo-ollama＋服務後第一場 SV 30 分錄完 300.8 → 92.4 s (原本錄音中不預先整理、錄完先載入 4B，網頁卻標「常駐」)。
+  下一場用到 Whisper 時照舊不預熱；保溫後改 Whisper 馬上錄，錄音開始卸 4B 約 6 s (沒載入時 0.5–1 s)。
 - 夜間數位 e2e（不出聲）：`night_run.sh <deploy dir> <分鐘> <結果名>`（語系暫設 auto、跑完還原）；`night_fix.sh`／`night_b.sh`
   ＝部署＋重跑／選項 B 實測（trap 一定回復設定）。都用 `setsid nohup` 啟動、完成訊號 grep 錨定行首。
 - `whisper_ab.py`／`whisper_ab.sh`：Whisper HEF 離線比較（Small vs Medium，en_short／en_long／中文 5 分，WER／cer_num／每片耗時）。
