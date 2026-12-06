@@ -141,3 +141,22 @@ def test_pin_cpu_runners_only_new_pids(monkeypatch):
     assert calls[0][:3] == ["pgrep", "-u", "ollama"]
     assert ["sudo", "-n", "taskset", "-apc", "2,3", "222"] in calls and ["sudo", "-n", "renice", "-n", "10", "-p", "222"] in calls
     assert not any("111" in c for c in calls[1:])
+
+
+def test_premap_cpu_notes_retries_once_when_bad(monkeypatch):
+    """12-07 .228：qwen2.5:3b 同一段 3 次有 2 次只照抄範例標籤 → 錄音中 CPU 閒著，寫壞先重寫一次，還壞才停止預先整理。"""
+    monkeypatch.setattr(_lb(), "pin_cpu_runners", lambda cpus, nice, done: [])
+    outs = []
+
+    def stream_seq(texts):
+        async def stream(prompt, **kwargs):
+            outs.append(1)
+            yield texts[min(len(outs), len(texts)) - 1], True, _Backend(False)
+        return stream
+    piece = "第一個議題是採購。" * 40   # 500 字以下：不套「整理完太少」，只看照抄標籤要重寫
+    good = "- 採購：供應商下週三到貨，王專員追蹤進度\n- 預算：硬體費用八十萬元，十月底前送財務部"
+    monkeypatch.setattr(mm, "aiter_chat_stream", stream_seq(["- 教育訓練：- 客戶訂單：- 預算：", good]))
+    assert asyncio.run(mm.premap_cpu_notes(piece, 1, "zh", lambda: False)) == good and len(outs) == 2
+    outs.clear()
+    monkeypatch.setattr(mm, "aiter_chat_stream", stream_seq(["- 教育訓練：- 客戶訂單：- 預算："]))
+    assert asyncio.run(mm.premap_cpu_notes(piece, 1, "zh", lambda: False)) is None and len(outs) == mm.PREMAP_CPU_TRIES == 2

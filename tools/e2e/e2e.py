@@ -247,7 +247,8 @@ def run_case(wav, fixture_path, label, bypass_summary=False, out_dir="/tmp", pla
                                           # 即時稿引擎／收音來源、藍牙封包到達與補靜音、輪流模式錄音中預先整理做了幾段
                                           # (12-05 輪流模式預先整理的藍牙驗證要看；原本只在 /api/status)
                                           "live_asr", "record_source", "link_arrival_pct", "link_dropout_pct", "link_inserted_s",
-                                          "summary_premap_alt", "summary_premap_chunks")},
+                                          # 輪流模式 Whisper 錄音中改用 CPU 預先整理 (12-07 e75a3cc，PI5_SUMMARY_PREMAP_WHISPER_CPU)
+                                          "summary_premap_alt", "summary_premap_cpu", "summary_premap_chunks")},
         "stt_npu_chunks": log.count("Hailo-10H 轉錄完成"), "stt_cpu_chunks": log.count("Zero-Disk Transcribed text"),
         "stt_sv_chunks": log.count("SenseVoice 即時切片："),   # 即時稿選 SenseVoice 時 (11-13)
         "hailo_busy_errors": log.count("HailoWhisper] Hailo-10H runtime initialization failed"),

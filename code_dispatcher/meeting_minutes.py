@@ -246,6 +246,7 @@ SUMMARY_PREMAP_WHISPER_CPU = os.environ.get("PI5_SUMMARY_PREMAP_WHISPER_CPU", "0
 PREMAP_CPU_THREADS = 2
 PREMAP_CPU_KEEP_ALIVE = 600
 PREMAP_CPU_PIN_S = 2.0
+PREMAP_CPU_TRIES = 2     # 錄音中 CPU 預先整理一段寫壞就重寫，最多試幾次
 
 
 def cpu_should_take_last(hailo_secs: List[float], cpu_secs: List[float], hailo_elapsed: Optional[float]) -> bool:
@@ -520,10 +521,25 @@ def summary_may_use_cpu(lang: str, hierarchical: bool = True) -> bool:
 async def premap_cpu_notes(piece: str, idx: int, lang: str, should_stop: Callable[[], bool]) -> Optional[str]:
     """輪流模式 Whisper 錄音中用 CPU 預先整理一段 (SUMMARY_PREMAP_WHISPER_CPU)：只用 CPU Ollama (不退回 Hailo)、2 執行緒，
     runner 綁 CPU 2、3＋nice 10 (請求進行中每 PREMAP_CPU_PIN_S 秒看一次有沒有新開的 runner)。
-    寫壞 (沒有重點，或中文長段只剩一點點，同 CPU 那一路的判斷)、失敗、錄音結束中止 → 回傳 None＝停止預先整理
-    (錄完從這段起由 4B＋CPU 兩路照常整理)。"""
-    import llm_backend
+    寫壞 (沒有重點，或中文長段只剩一點點，同 CPU 那一路的判斷) 先重寫一次 (qwen2.5:3b 寫壞多半是隨機照抄範例標籤：
+    12-07 .228 同一段跑 3 次 1 次寫好、2 次「- 教育訓練：- 客戶訂單：- 預算：…」；錄音中 CPU 閒著，每 1000 字約 287 s 才來一段)；
+    還是寫壞、失敗、錄音結束中止 → 回傳 None＝停止預先整理 (錄完從這段起由 4B＋CPU 兩路照常整理)。"""
     lim = LANG_LIMITS[lang]
+    for attempt in range(PREMAP_CPU_TRIES):
+        text = await _premap_cpu_once(piece, idx, lang, should_stop)
+        if text is None:
+            return None
+        kept = compact_notes(text, max_len=lim["note_len"], source=piece)
+        if kept and not (lang == "zh" and len(piece) >= MAP_RETRY_SOURCE_MIN and len(kept) < MAP_RETRY_KEPT_MIN):
+            return text
+        print(f"[MeetingMinutes] 錄音中 CPU 預先整理第 {idx} 段沒有寫出重點 (整理完 {len(kept)} 字)"
+              f"{'，重寫一次' if attempt + 1 < PREMAP_CPU_TRIES else '，停止預先整理'}")
+    return None
+
+
+async def _premap_cpu_once(piece: str, idx: int, lang: str, should_stop: Callable[[], bool]) -> Optional[str]:
+    """premap_cpu_notes 的一次請求 (runner 綁 CPU 2、3)；失敗或中止回傳 None。"""
+    import llm_backend
     pinned: set = set()
     done = asyncio.Event()
 
@@ -550,11 +566,7 @@ async def premap_cpu_notes(piece: str, idx: int, lang: str, should_stop: Callabl
         await pin_task
     if stopped:
         return None
-    kept = compact_notes(text or "", max_len=lim["note_len"], source=piece)
-    if not kept or (lang == "zh" and len(piece) >= MAP_RETRY_SOURCE_MIN and len(kept) < MAP_RETRY_KEPT_MIN):
-        print(f"[MeetingMinutes] 錄音中 CPU 預先整理第 {idx} 段沒有寫出重點 (整理完 {len(kept)} 字)，停止預先整理")
-        return None
-    return text
+    return text or ""
 
 
 def premap_alt_route(live_engine: Optional[str], llm_released: bool, lang: str, cpu_now: bool) -> str:
