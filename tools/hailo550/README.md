@@ -71,6 +71,9 @@ Andrew 12-01：「全力做 Qwen3-4B」「早晚都是要上到最新的」。Qw
   錄音中續命 (077aed7，同一個開關)：只用 SenseVoice 的錄音、LLM 還在 NPU 上、5 分內到期才送 1 token (不在就不送，錄音中不載入)。
   英文錄音中不預先整理，原本 30 分錄音中 4B 到期被卸、錄完第 1 段 121.3 s (含重新載入)；續命後錄音中 1.6 s、第 1 段 55.4 s，紀要 441.7 → 377.5 s。
   英文段落「. 」當句尾試過不採用 (少一段、快 35 s，但 4B 5 輪事實平均 140.4 → 136.0；`.cc_scratch/hailo550/RESULTS.md`)。
+  e4b2e1a：錄音中續命前問 hailo-ollama `/api/ps` 確認 4B 真的在 (服務自己記的閒置時間不知道別的行程送過 keep_alive=0：12-06 實際錄音中載入 67.6 s)，
+  不在／問不到就不送；閒置保溫其實是載入 4B (> 15 s) 時接著把 Whisper HEF 讀回頁快取 (.228 實測 15.2 s、之後 97% 在快取；沒讀回時錄音開始 Whisper 載入 14.0 s)。
+  藍牙 (GS3→耳麥) 30 分輪流模式 12-06 晚：SV＋en 到達 100%／補靜音 0.6 s、cer_num 1.62%、紀要 362 s；Whisper-Medium＋auto 中文 100%／0.56 s、4.17%、313 s。
 - 夜間數位 e2e（不出聲）：`night_run.sh <deploy dir> <分鐘> <結果名>`（語系暫設 auto、跑完還原）；`night_fix.sh`／`night_b.sh`
   ＝部署＋重跑／選項 B 實測（trap 一定回復設定）。都用 `setsid nohup` 啟動、完成訊號 grep 錨定行首。
 - `whisper_ab.py`／`whisper_ab.sh`：Whisper HEF 離線比較（Small vs Medium，en_short／en_long／中文 5 分，WER／cer_num／每片耗時）。
