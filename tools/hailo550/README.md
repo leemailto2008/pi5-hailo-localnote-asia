@@ -68,6 +68,9 @@ Andrew 12-01：「全力做 Qwen3-4B」「早晚都是要上到最新的」。Qw
   閒置保溫 (795f97f，`PI5_ALT_KEEP_LLM_WARM=0` 關)：下一場只用 SenseVoice (語系固定) 時，LLM 不在 NPU 上 (服務剛啟動、閒置超過 keep_alive) 就約 1 分鐘內載入、
   快到期就送 1 token 續命；重啟 hailo-ollama＋服務後第一場 SV 30 分錄完 300.8 → 92.4 s (原本錄音中不預先整理、錄完先載入 4B，網頁卻標「常駐」)。
   下一場用到 Whisper 時照舊不預熱；保溫後改 Whisper 馬上錄，錄音開始卸 4B 約 6 s (沒載入時 0.5–1 s)。
+  錄音中續命 (077aed7，同一個開關)：只用 SenseVoice 的錄音、LLM 還在 NPU 上、5 分內到期才送 1 token (不在就不送，錄音中不載入)。
+  英文錄音中不預先整理，原本 30 分錄音中 4B 到期被卸、錄完第 1 段 121.3 s (含重新載入)；續命後錄音中 1.6 s、第 1 段 55.4 s，紀要 441.7 → 377.5 s。
+  英文段落「. 」當句尾試過不採用 (少一段、快 35 s，但 4B 5 輪事實平均 140.4 → 136.0；`.cc_scratch/hailo550/RESULTS.md`)。
 - 夜間數位 e2e（不出聲）：`night_run.sh <deploy dir> <分鐘> <結果名>`（語系暫設 auto、跑完還原）；`night_fix.sh`／`night_b.sh`
   ＝部署＋重跑／選項 B 實測（trap 一定回復設定）。都用 `setsid nohup` 啟動、完成訊號 grep 錨定行首。
 - `whisper_ab.py`／`whisper_ab.sh`：Whisper HEF 離線比較（Small vs Medium，en_short／en_long／中文 5 分，WER／cer_num／每片耗時）。
