@@ -226,7 +226,7 @@ def prefetch_after_warm_load(seconds: float, recording: Optional[Callable[[], bo
     return prefetch_whisper_hef("閒置保溫載入", recording)
 
 
-def release_llm_for_recording() -> bool:
+def release_llm_for_recording(reason: str = "錄音開始") -> bool:
     """輪流模式 (hailo-ollama 不在群組，switch.sh npu alt)：錄音開始時卸掉可能還常駐的 LLM，Whisper 才開得了 NPU (12-02)。
     輪流模式下 LLM 用完會留著 (PI5_HAILO_KEEP_ALIVE，switch.sh npu alt 設 1800 s)：會後翻譯／潤稿這類連續請求才不會
     每次重載 4B (約 70 s)。卸法＝重啟 hailo-ollama (沒有群組就沒有裝置記憶體殘留的問題)。
@@ -246,13 +246,43 @@ def release_llm_for_recording() -> bool:
         with stt_worker.paused():
             _restart_hailo_ollama()
         _llm_released_at[0] = time.monotonic()
-        print(f"[NpuShare] 輪流模式：錄音開始，卸掉常駐的 LLM (重啟 hailo-ollama {time.time() - t0:.1f} s)", flush=True)
+        print(f"[NpuShare] 輪流模式：{reason}，卸掉常駐的 LLM (重啟 hailo-ollama {time.time() - t0:.1f} s)", flush=True)
         return True
     except Exception as e:
         logger.warning(f"[NpuShare] 錄音開始卸 LLM 失敗 (Whisper 可能開不了 NPU)：{type(e).__name__}: {e}")
         return False
     finally:
         _reset_state["running"] = False
+
+
+# 網頁設定改成下一場會用到 Whisper 時先卸 LLM (12-07)：原本按下錄音才卸 (重啟 hailo-ollama 約 6 s；開機後閒置保溫正在載入 4B 時
+# 停不下來要 53 s，12-07 .228 wh30 F 首段推論時差 60.2 s)，第一句即時稿跟著等。改設定時就在背景卸，按錄音時 NPU 已經空了
+# (沒載入時錄音開始重啟只要 0.5–1 s)。閒置保溫的請求正在跑 (_warm_inflight) 時直接卸 (下一場用 Whisper 本來就用不到)；
+# 其他情況 LLM 要在 NPU 上、而且這個服務 ALT_RELEASE_MIN_IDLE_S 秒內沒用過 (會後翻譯／潤稿／重新整理紀要) 才卸。
+# PI5_ALT_RELEASE_ON_WHISPER_SETTING=0／false／off／no 關 (照舊錄音開始才卸)。
+ALT_RELEASE_ON_SETTING = os.environ.get("PI5_ALT_RELEASE_ON_WHISPER_SETTING", "1").strip().lower() not in ("0", "false", "off", "no")
+ALT_RELEASE_MIN_IDLE_S = 60.0
+_warm_inflight = threading.Event()
+
+
+def release_llm_for_next_whisper(next_sensevoice_only: bool, npu_busy: bool) -> bool:
+    """輪流模式、網頁設定剛改：下一場會用到 Whisper (不是只用 SenseVoice)、NPU 沒在忙時先卸 LLM，卸完把 Whisper HEF 讀回頁快取。
+    回傳是否卸了。"""
+    import llm_backend
+    if not ALT_RELEASE_ON_SETTING or next_sensevoice_only or npu_busy:
+        return False
+    if shared_group() or llm_backend.HAILO_KEEP_ALIVE <= 0:
+        return False
+    if not _warm_inflight.is_set():
+        idle = llm_backend.hailo_idle_seconds()
+        if idle is not None and idle < ALT_RELEASE_MIN_IDLE_S:   # 會後翻譯／潤稿剛用過或正在用
+            return False
+        if llm_backend.hailo_model_loaded() is False:            # 本來就不在 NPU 上
+            return False
+    if not release_llm_for_recording("網頁改成下一場用 Whisper"):
+        return False
+    prefetch_whisper_hef("網頁改成 Whisper")
+    return True
 
 
 HEAL_MIN_INTERVAL_SEC = float(os.environ.get("PI5_NPU_HEAL_MIN_INTERVAL", "300"))

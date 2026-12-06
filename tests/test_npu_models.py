@@ -104,3 +104,38 @@ def test_llm_must_load_now_only_in_alternate_mode(monkeypatch):
     assert mm._llm_must_load_now({}) is True                     # 啟動後還沒用過 (不預熱)
     monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: "HAILO_OLLAMA_SHARED")
     assert mm._llm_must_load_now({"npu_llm_released": True}) is False
+
+
+def test_release_llm_for_next_whisper(monkeypatch):
+    """12-07：網頁改成下一場用 Whisper 時先卸 LLM (原本按錄音才卸，保溫載入中要 53 s)。"""
+    lb = _lb()
+    released, prefetched = [], []
+    monkeypatch.setattr(npu_share, "release_llm_for_recording", lambda reason="錄音開始": released.append(reason) or True)
+    monkeypatch.setattr(npu_share, "prefetch_whisper_hef", lambda reason, recording=None, background=True: prefetched.append(reason))
+    monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: None)
+    monkeypatch.setattr(npu_share, "ALT_RELEASE_ON_SETTING", True)
+    monkeypatch.setattr(lb, "HAILO_KEEP_ALIVE", 1800)
+    monkeypatch.setattr(lb, "hailo_idle_seconds", lambda: 300.0)
+    monkeypatch.setattr(lb, "hailo_model_loaded", lambda model=None, timeout=3.0: True)
+    f = npu_share.release_llm_for_next_whisper
+    assert f(next_sensevoice_only=True, npu_busy=False) is False         # 下一場只用 SenseVoice：4B 留著
+    assert f(next_sensevoice_only=False, npu_busy=True) is False         # 錄音中／整理中
+    assert released == []
+    assert f(next_sensevoice_only=False, npu_busy=False) is True and released == ["網頁改成下一場用 Whisper"] and prefetched
+    monkeypatch.setattr(lb, "hailo_idle_seconds", lambda: 10.0)          # 會後翻譯剛用過：不卸
+    assert f(False, False) is False and len(released) == 1
+    npu_share._warm_inflight.set()                                       # 但閒置保溫正在載入：直接卸
+    try:
+        monkeypatch.setattr(lb, "hailo_idle_seconds", lambda: 0.0)
+        monkeypatch.setattr(lb, "hailo_model_loaded", lambda model=None, timeout=3.0: False)
+        assert f(False, False) is True and len(released) == 2
+    finally:
+        npu_share._warm_inflight.clear()
+    monkeypatch.setattr(lb, "hailo_idle_seconds", lambda: 300.0)
+    assert f(False, False) is False and len(released) == 2              # 不在 NPU 上 (沒在載入)：不必卸
+    monkeypatch.setattr(lb, "hailo_model_loaded", lambda model=None, timeout=3.0: True)
+    monkeypatch.setattr(npu_share, "ALT_RELEASE_ON_SETTING", False)
+    assert f(False, False) is False                                      # 開關關掉
+    monkeypatch.setattr(npu_share, "ALT_RELEASE_ON_SETTING", True)
+    monkeypatch.setattr(lb, "HAILO_KEEP_ALIVE", 0)
+    assert f(False, False) is False and len(released) == 2              # 不是輪流模式
