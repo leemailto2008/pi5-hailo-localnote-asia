@@ -148,6 +148,21 @@ def hailo_idle_seconds() -> Optional[float]:
         return None if not _hailo_last_activity else time.monotonic() - _hailo_last_activity
 
 
+def hailo_model_loaded(model: Optional[str] = None, timeout: float = 3.0) -> Optional[bool]:
+    """hailo-ollama 現在有沒有把這個模型 (預設 hailo_model()) 放在 NPU 上：問 /api/ps (0.5.1 有，列出已載入的模型)。
+    問不到 (沒啟動、沒有 /api/ps) 回 None。hailo_idle_seconds() 只記得這個服務自己的請求，不知道別的行程送過 keep_alive=0
+    或 hailo-ollama 被重啟 (12-06 .228：另一個行程卸掉 4B 後，錄音中續命以為還在，實際是錄音中載入 67.6 s)。"""
+    name = model or hailo_model()
+    try:
+        resp = requests.get(f"{HAILO_URL}/api/ps", timeout=timeout)
+        resp.raise_for_status()
+        models = resp.json().get("models") or []
+    except (requests.RequestException, ValueError, AttributeError) as e:
+        logger.debug(f"[LLM] hailo-ollama /api/ps 查不到: {e}")
+        return None
+    return any(isinstance(m, dict) and name in (m.get("name"), m.get("model")) for m in models)
+
+
 class LLMError(RuntimeError):
     """Raised when every configured backend failed."""
 

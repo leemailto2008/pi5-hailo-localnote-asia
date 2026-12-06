@@ -197,13 +197,33 @@ def alt_llm_warm_needed(next_sensevoice_only: bool, npu_busy: bool) -> bool:
 def alt_llm_refresh_while_recording(sensevoice_only: bool) -> bool:
     """輪流模式錄音中續命 (12-06)：只用 SenseVoice 的錄音 LLM 不會被卸，但錄音中沒有 LLM 請求時 (英文預設不預先整理)，
     閒置超過 keep_alive 會被 hailo-ollama 卸掉，錄完要重新載入 (.228 英文 30 分：錄完第一段多約 70 s)。
-    LLM 還在 NPU 上、ALT_WARM_MARGIN_S 內會到期時 True。錄音中只續命不載入：已經不在 (被錄音開始卸掉、早就到期) 一律 False。"""
+    LLM 還在 NPU 上、ALT_WARM_MARGIN_S 內會到期時 True。錄音中只續命不載入：已經不在 (被錄音開始卸掉、早就到期) 一律 False。
+    送之前再問 hailo-ollama (/api/ps) 是不是真的還在：服務自己記的閒置時間不知道別的行程卸過模型 (12-06 .228 錄音中續命
+    實際載入 67.6 s)。不在就不送，並記成已卸掉 (錄音中預先整理也停、錄完照「要先載入」估時間)；問不到也不送。"""
     import llm_backend
     if not ALT_KEEP_LLM_WARM or not sensevoice_only or llm_backend.HAILO_KEEP_ALIVE <= 0:
         return False
     if shared_group():
         return False
-    return alternate_llm_resident(margin_s=ALT_WARM_CHECK_S) and not alternate_llm_resident(margin_s=ALT_WARM_MARGIN_S)
+    if not alternate_llm_resident(margin_s=ALT_WARM_CHECK_S) or alternate_llm_resident(margin_s=ALT_WARM_MARGIN_S):
+        return False
+    loaded = llm_backend.hailo_model_loaded()
+    if loaded is False:
+        _llm_released_at[0] = time.monotonic()
+        print(f"[NpuShare] 輪流模式錄音中續命不送：{llm_backend.hailo_model()} 已不在 NPU 上 (hailo-ollama /api/ps)", flush=True)
+    return loaded is True
+
+
+# 閒置保溫這次是「載入」不是「續命」(請求超過這麼多秒；續命約 1.6 s、載入 4B 33–109 s)：4B HEF (5.66 GB) 讀進來會把
+# Whisper HEF 擠出頁快取，下一場改用 Whisper 時載入變慢 (12-06 .228 閒置保溫載入後 14.0 s；在快取約 5 s)
+ALT_WARM_LOADED_S = 15.0
+
+
+def prefetch_after_warm_load(seconds: float, recording: Optional[Callable[[], bool]] = None) -> bool:
+    """輪流模式閒置保溫花了 seconds 秒：是載入 (> ALT_WARM_LOADED_S) 就把 Whisper HEF 讀回頁快取 (同「紀要寫完」)。回傳是否開始讀。"""
+    if seconds <= ALT_WARM_LOADED_S:
+        return False
+    return prefetch_whisper_hef("閒置保溫載入", recording)
 
 
 def release_llm_for_recording() -> bool:

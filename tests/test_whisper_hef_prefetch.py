@@ -117,6 +117,7 @@ def test_alt_llm_refresh_while_recording(monkeypatch):
     monkeypatch.setattr(npu_share, "ALT_KEEP_LLM_WARM", True)
     idle = {"v": None}
     monkeypatch.setattr(llm_backend, "hailo_idle_seconds", lambda: idle["v"])
+    monkeypatch.setattr(llm_backend, "hailo_model_loaded", lambda model=None, timeout=3.0: True)   # hailo-ollama /api/ps 有列出
     assert not npu_share.alt_llm_refresh_while_recording(True)       # 從沒用過：錄音中不載入
     idle["v"] = 600.0
     assert not npu_share.alt_llm_refresh_while_recording(True)       # 10 分前剛用過：還不必
@@ -134,3 +135,77 @@ def test_alt_llm_refresh_while_recording(monkeypatch):
     monkeypatch.setattr(npu_share, "ALT_KEEP_LLM_WARM", True)
     monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: "group")   # 共用模式
     assert not npu_share.alt_llm_refresh_while_recording(True)
+
+
+def test_alt_llm_refresh_while_recording_checks_hailo_ps(monkeypatch, capsys):
+    """12-06 .228：別的行程送 keep_alive=0 卸掉 4B，服務自己記的閒置時間不知道 → 錄音中續命實際是載入 (67.6 s)。
+    送之前問 hailo-ollama /api/ps：不在就不送並記成已卸掉 (之後預先整理／續命都不做)；問不到也不送。"""
+    import llm_backend
+    monkeypatch.setattr(llm_backend, "HAILO_KEEP_ALIVE", 1800)
+    monkeypatch.setattr(npu_share, "_llm_released_at", [0.0])
+    monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: None)
+    monkeypatch.setattr(npu_share, "ALT_KEEP_LLM_WARM", True)
+    monkeypatch.setattr(llm_backend, "hailo_idle_seconds", lambda: 1800 - 250.0)   # 照服務自己記的：5 分內到期
+    state = {"loaded": None}
+    monkeypatch.setattr(llm_backend, "hailo_model_loaded", lambda model=None, timeout=3.0: state["loaded"])
+    assert not npu_share.alt_llm_refresh_while_recording(True)       # 問不到：錄音中不冒險
+    assert npu_share.alternate_llm_resident(margin_s=npu_share.ALT_WARM_CHECK_S)   # 問不到不改記錄
+    state["loaded"] = False
+    assert not npu_share.alt_llm_refresh_while_recording(True)       # 其實已經被卸掉：不送
+    assert "續命不送" in capsys.readouterr().out
+    assert not npu_share.alternate_llm_resident(margin_s=npu_share.ALT_WARM_CHECK_S)   # 記成已卸掉
+    state["loaded"] = True
+    assert not npu_share.alt_llm_refresh_while_recording(True)       # 記成卸掉後就不再問、不送
+    npu_share._llm_released_at[0] = 0.0
+    assert npu_share.alt_llm_refresh_while_recording(True)
+
+
+class _Resp:
+    def __init__(self, body, status=200):
+        self._body, self.status_code = body, status
+
+    def raise_for_status(self):
+        import requests
+        if self.status_code != 200:
+            raise requests.HTTPError(f"HTTP {self.status_code}")
+
+    def json(self):
+        if isinstance(self._body, Exception):
+            raise self._body
+        return self._body
+
+
+def test_hailo_model_loaded_reads_api_ps(monkeypatch):
+    """hailo-ollama 0.5.1 /api/ps：{"models": [{"name": "qwen3:4b", "model": "qwen3:4b", "expires_at": …}]} (12-06 .228 實際回應)。"""
+    import requests
+    import llm_backend
+    calls = []
+
+    def fake_get(url, timeout):
+        calls.append(url)
+        return resp["v"]
+    monkeypatch.setattr(llm_backend.requests, "get", fake_get)
+    resp = {"v": _Resp({"models": [{"name": "qwen3:4b", "model": "qwen3:4b", "expires_at": "2026-12-06T12:49:56Z"}]})}
+    assert llm_backend.hailo_model_loaded("qwen3:4b") is True
+    assert calls[-1].endswith("/api/ps")
+    assert llm_backend.hailo_model_loaded("qwen3:1.7b") is False
+    resp["v"] = _Resp({"models": []})
+    assert llm_backend.hailo_model_loaded("qwen3:4b") is False       # 重啟後、被卸掉
+    resp["v"] = _Resp({}, status=404)
+    assert llm_backend.hailo_model_loaded("qwen3:4b") is None        # 舊版沒有 /api/ps
+    resp["v"] = _Resp(ValueError("not json"))
+    assert llm_backend.hailo_model_loaded("qwen3:4b") is None
+
+    def boom(url, timeout):
+        raise requests.ConnectionError("refused")
+    monkeypatch.setattr(llm_backend.requests, "get", boom)
+    assert llm_backend.hailo_model_loaded("qwen3:4b") is None        # hailo-ollama 沒啟動
+
+
+def test_prefetch_after_warm_load(monkeypatch):
+    """閒置保溫是載入 4B (> 15 s) 才把 Whisper HEF 讀回頁快取；續命 (約 1.6 s) 不讀。"""
+    got = []
+    monkeypatch.setattr(npu_share, "prefetch_whisper_hef", lambda reason, recording=None, background=True: got.append(reason) or True)
+    assert not npu_share.prefetch_after_warm_load(1.6)
+    assert not npu_share.prefetch_after_warm_load(npu_share.ALT_WARM_LOADED_S)
+    assert npu_share.prefetch_after_warm_load(67.6) and got == ["閒置保溫載入"]
