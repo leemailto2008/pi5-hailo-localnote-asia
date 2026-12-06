@@ -206,6 +206,20 @@ def split_translation_sections(text: str) -> List[tuple]:
 # 英文紀要在模型輸出後先換成內部標題，處理完再換回英文。
 SECTION_MISSING_NOTE_EN = "(Not generated: the model ran out of output length. Please refer to the transcript.)"
 _EN_HEADINGS = {"摘要": "Summary", "待辦": "Action Items", "決議": "Decisions"}
+# 日文紀要 (meeting_minutes.SUMMARY_JA_MINUTES＝ja，12-07)：模型寫日文標題，to_internal_sections 換回內部中文標題、後處理完 localize_minutes 換回日文
+_JA_HEADINGS = {"摘要": "要約", "待辦": "ToDo", "決議": "決定事項"}
+_JA_HEADING_RE = re.compile(r"^[ \t]*#{1,4}[ \t]*\**[ \t]*(要約|概要|ToDo|TODO|To-?do|宿題|やること|アクションアイテム|決定事項|決定)[ \t]*\**[ \t]*[:：]?[ \t]*(?=\r?$)",
+                            re.M)
+_JA_TODO_HEADER_RE = re.compile(r"^\|\s*(?:項目|事項|タスク)\s*\|\s*(?:担当者?|責任者)\s*\|\s*(?:期限|期日|日時|時間)\s*\|[ \t]*(?=\r?$)", re.M)
+SECTION_MISSING_NOTE_JA = "（モデルの出力長が足りず、この項目は生成されませんでした。文字起こしを参照してください）"
+_KANA_ANY_RE = re.compile(r"[\u3041-\u3096\u30a1-\u30fa]")
+
+
+def is_japanese_text(text: str) -> bool:
+    """整份逐字稿是日文：假名至少 20 個、而且佔假名＋漢字一成五以上 (中文會議裡偶爾一個「キ」、一句日文不算)。"""
+    t = text or ""
+    kana = len(_KANA_ANY_RE.findall(t))
+    return kana >= 20 and kana >= 0.15 * (kana + len(_CJK_RE.findall(t)))
 _EN_HEADING_RE = re.compile(r"^[ \t]*#{1,4}[ \t]*\**[ \t]*(summary|key points|recap|overview|highlights|key takeaways|action items?|to-?dos?|tasks"
                             r"|decisions?)[ \t]*\**[ \t]*:?[ \t]*(?=\r?$)", re.I | re.M)   # 只吃行內空白：「^\s*」「\s*$」會吃掉前後的空行 (P100)      # 「## Recap」(11-05 a6da144 en_long 多寫一段) 併進摘要
 _EN_TODO_HEADER_RE = re.compile(r"^\|\s*(?:item|task|action(?: item)?)\s*\|\s*(?:owner|assignee|responsible)\s*\|\s*(?:due|deadline|time|date|when)\s*\|[ \t]*(?=\r?$)", re.I | re.M)
@@ -242,7 +256,12 @@ def to_internal_sections(md: str) -> str:
             else ("決議" if k.startswith("decision") else "待辦")
         return f"## {name}"
     md = _EN_HEADING_RE.sub(head, md)
+    md = _JA_HEADING_RE.sub(lambda m: "## " + ("摘要" if m.group(1) in ("要約", "概要") else ("決議" if m.group(1).startswith("決定") else "待辦")), md)
     md = _EN_TODO_HEADER_RE.sub("| 事項 | 負責人 | 時間 |", md)
+    md = _JA_TODO_HEADER_RE.sub("| 事項 | 負責人 | 時間 |", md)
+    md = md.replace(SECTION_MISSING_NOTE_JA, SECTION_MISSING_NOTE)
+    md = re.sub(r"^\|\s*なし\s*\|", "| 無 |", md, flags=re.M)
+    md = re.sub(r"^([ \t]*[-*•][ \t]*)なし。?(?=[ \t]*\r?$)", r"\1無", md, flags=re.M)
     md = md.replace(SECTION_MISSING_NOTE_EN, SECTION_MISSING_NOTE)     # localize_minutes 換出去的整句換回來 (P100：換回內部格式要回到原樣)
     md = re.sub(r"^\|\s*(?:none|n/a)\s*\|", "| 無 |", md, flags=re.I | re.M)
     # 「- - None」「- - 某事」：雙重項目符號收成一個 (12-01 Qwen3-4B 紀要 12 份有 3 份，1.7B 0 份)；
@@ -252,7 +271,13 @@ def to_internal_sections(md: str) -> str:
 
 
 def localize_minutes(md: str, lang: str) -> str:
-    """內部格式 → 顯示用：英文紀要把段落標題、待辦表頭、「無」與「未產生」說明換回英文；中文紀要原樣。"""
+    """內部格式 → 顯示用：英文紀要把段落標題、待辦表頭、「無」與「未產生」說明換回英文；日文紀要換日文；中文紀要原樣。"""
+    if lang == "ja" and md:
+        for zh, ja in _JA_HEADINGS.items():
+            md = re.sub(rf"^## {zh}[ \t]*(?=\r?$)", f"## {ja}", md, flags=re.M)
+        md = md.replace("| 事項 | 負責人 | 時間 |", "| 項目 | 担当者 | 期限 |").replace(SECTION_MISSING_NOTE, SECTION_MISSING_NOTE_JA)
+        md = re.sub(r"^\|\s*無\s*\|", "| なし |", md, flags=re.M)
+        return re.sub(r"^([ \t]*-[ \t]*)無(?=[ \t]*\r?$)", r"\1なし", md, flags=re.M)
     if lang != "en" or not md:
         return md or ""
     for zh, en in _EN_HEADINGS.items():
@@ -736,6 +761,22 @@ def _name_en_todo_party(md: str, transcript: str) -> str:
 # 60 分 wh60 B／C 都把「品質異常」寫成「質量異常」，議題「品質」沒算到 → topic 0.8 (ALT_MODE_REPORT 已知限制「60 分常漏 1 個議題」的兩場))。
 # 只在紀要有、逐字稿沒有大陸寫法，而且逐字稿有台灣寫法時換：台灣「質量」也指物理的質量，逐字稿真的講了就不動。只放實際看到的詞。
 _TW_TERM_PAIRS = (("營銷", "行銷"), ("質量", "品質"))
+
+
+# 照抄提示詞佔位字的「議題名稱：」「議題名：」(12-07 日文會議 ja_short 4B 紀要「- 議題名：研修參與人數 - 議題名：安全再教育期限 - 議題名：…」
+# 三條擠在一行；.228 存的 817 份紀要另有 1 份中文 240 分「- 議題名稱：招募」)。逐字稿沒講過「議題名」才處理：
+# 行首的標籤拿掉、行中「 - 議題名：」拆成新的一條。
+_TOPIC_NAME_MID_RE = re.compile(r"[ \t]+[-–・][ \t]*議題名稱?[ \t]*[：:][ \t]*")
+_TOPIC_NAME_HEAD_RE = re.compile(r"^([ \t]*[-*•][ \t]*)議題名稱?[ \t]*[：:][ \t]*", re.M)
+
+
+def strip_topic_name_labels(md: str, transcript: str) -> str:
+    """紀要裡照抄的「議題名稱：」佔位標籤拿掉 (逐字稿沒講過「議題名」才動)。"""
+    if not md or "議題名" not in md or "議題名" in (transcript or ""):
+        return md or ""
+    md = _TOPIC_NAME_MID_RE.sub("\n- ", md)
+    md = _TOPIC_NAME_HEAD_RE.sub(r"\1", md)
+    return re.sub(r"^([ \t]*[-*•][ \t]*)[ \t]*(?=\r?$)\n?", "", md, flags=re.M)   # 拿掉標籤後空掉的條目
 
 
 def prefer_transcript_terms(md: str, transcript: str) -> str:

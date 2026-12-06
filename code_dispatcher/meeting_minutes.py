@@ -68,7 +68,7 @@ from summary_utils import (assemble_long_minutes, clean_summary_markdown, compac
                            cut_glued_topic_numbers, detect_language, drop_listed_todos_from_summary, drop_meeting_meta_bullets, drop_placeholder_items, drop_recap_echo_bullets,
                            drop_duplicate_bullets,
                            drop_unspoken_dates, drop_unspoken_years, expand_en_month_abbr, fill_missing_topics, fix_summary_weekdays,
-                           prefer_transcript_terms,
+                           prefer_transcript_terms, strip_topic_name_labels, is_japanese_text,
                            strip_unspoken_example_labels,
                            ground_todo_table, is_recap_chunk, keep_alive_plan, localize_minutes,
                            merge_body_todos, merge_recap_into_minutes, recap_notes, to_internal_sections, transcript_todo_rows,
@@ -337,13 +337,13 @@ def estimate_summary_seconds(chars: int, hierarchical: bool, dual: bool = False,
         # 4B＋CPU 兩路 (12-05 .228 實測擬合)：不載入 10 分 (2,140 字) 88–108 s、30 分 (6,047 字) 221–246 s
         # (舊式 ×1.25 估 96／202 s：30 分網頁在 94%「剩 1 秒」停約 70 s)；60 分預先整理後剩 1,565 字 72 s。
         est = 23.5 + chars * 0.0348
-    elif big_model and hierarchical and lang != "zh":
+    elif big_model and hierarchical and lang == "en":
         # 英文 4B 逐段只有 Hailo 一路 (CPU 那一路只開中文)，每段 3200 字、4B 每段 35–76 s (看輸出長度)。
         # 12-06 .228 英文 30 分 (meeting_gen_en，21,388 字、7 段送 LLM)：扣掉載入共 370 s ≈ 0.0173 s／字；同測資錄音中預先整理
         # 4 段 (2,993–3,165 字) 37.9–64.2 s ≈ 0.0170 s／字。原本照中文 1.7B 的 0.034 s／字 ×1.25 估 909 s (網頁剩餘時間一路多一倍)。
         est = max(25.0, chars * EN_4B_SEC_PER_CHAR)
     elif big_model:
-        est = est * 1.25 if hierarchical else (145.0 if lang == "zh" else 95.0)
+        est = est * 1.25 if hierarchical else (95.0 if lang == "en" else 145.0)
     if big_model and hierarchical and load_s > 0:
         # 要先載入 4B 時 4B 那一路＝載入＋整理第一段 (載入時 CPU 也變慢，先做完的是 CPU)，短會議切兩半也要這麼久：
         # 12-05 .228 輪流模式 Whisper-Medium 3／5／10 分實際 152.5／148.9／157.6 s、上式 125.6／135.9／165.1 s → 段落下限 80 s
@@ -627,6 +627,25 @@ async def stream_map_notes_cpu(prompt: str, lang: str = "zh", should_stop: Optio
     return text, backend, False
 
 
+def post_process_minutes(raw_markdown: str, transcript: str) -> str:
+    """紀要 (內部格式) 的後處理：錄完整理與「重新整理紀要」共用 (原本兩處各寫一份同樣的 14 步)。"""
+    raw_markdown = _safe_post(expand_en_month_abbr, raw_markdown, transcript)   # 「Mar 15」→「March 15」(逐字稿有全名才換)
+    raw_markdown = _safe_post(prefer_transcript_terms, raw_markdown, transcript)   # 「質量」→「品質」(逐字稿講台灣用語才換)
+    raw_markdown = _safe_post(ground_todo_table, raw_markdown, transcript)   # 待辦的負責人／時間必須出自逐字稿
+    raw_markdown = _safe_post(fix_summary_weekdays, raw_markdown, transcript)   # 條目的星期照待辦表更正 (P72，預設開；PI5_SUMMARY_FIX_BULLET_WEEKDAY=0 關)
+    raw_markdown = _safe_post(drop_unspoken_years, raw_markdown, transcript)  # 模型自己補的年份 (逐字稿沒說) 拿掉
+    raw_markdown = _safe_post(drop_unspoken_dates, raw_markdown, transcript)  # 逐字稿沒講過的日期片語 (P92，預設開；PI5_SUMMARY_DROP_UNSPOKEN_DATES=0 關)
+    raw_markdown = _safe_post(strip_unspoken_example_labels, raw_markdown, transcript, MAP_EXAMPLE_LABELS)   # 照抄提示詞範例的標籤
+    raw_markdown = _safe_post(strip_topic_name_labels, raw_markdown, transcript)   # 照抄提示詞佔位字的「議題名稱：」(12-07)
+    raw_markdown = _safe_post(fill_decisions_from_transcript, raw_markdown, transcript)   # 決議段空白但逐字稿有明講
+    raw_markdown = _safe_post(drop_listed_todos_from_summary, raw_markdown)   # 摘要裡已列在待辦表的「待辦事項是…」半句拿掉
+    raw_markdown = _safe_post(cut_glued_topic_numbers, raw_markdown)   # 條目尾巴黏著的「第N個議題」
+    raw_markdown = _safe_post(drop_placeholder_items, raw_markdown)   # 已有條目的段落裡殘留的「- None」
+    raw_markdown = _safe_post(drop_meeting_meta_bullets, raw_markdown)   # 英文的「- Meeting held on…」「- Attendees:」
+    raw_markdown = _safe_post(drop_recap_echo_bullets, raw_markdown)   # 摘要裡重述決議／待辦的「總結：…」
+    return _safe_post(drop_duplicate_bullets, raw_markdown)   # 摘要與決議寫了同一條
+
+
 def _safe_post(fn, md: str, *args, **kwargs) -> str:
     """紀要後處理 (補待辦、對照逐字稿…) 出錯時沿用前一步的結果，不讓整份紀要變成「處理失敗」
     (11-04 夜間 3 分鐘實錄：merge_recap_into_minutes 的 IndexError 讓已經寫好的紀要整份丟掉)。"""
@@ -649,12 +668,20 @@ def map_user_prompt(piece: str, idx: int, total: int, lang: str = "zh") -> str:
         if total <= 0:
             return f"Meeting transcript (part {idx}):\n{piece}\n\nList this part's key points:"
         return f"Meeting transcript (part {idx}/{total}):\n{piece}\n\nList this part's key points:"
+    if lang == "ja":
+        if is_last_recap:
+            return (f"会議の文字起こし（第 {idx}/{total} 部、最後の部分）：\n{piece}\n\n"
+                    "最後にまとめがあれば、まとめにある事項と担当者を先に箇条書きに；なければこの部分の要点を箇条書きに：")
+        if total <= 0:
+            return f"会議の文字起こし（第 {idx} 部）：\n{piece}\n\nこの部分の要点を箇条書きに："
+        return f"会議の文字起こし（第 {idx}/{total} 部）：\n{piece}\n\nこの部分の要点を箇条書きに："
+    note = ja_to_zh_note(piece)
     if is_last_recap:
         return (f"會議逐字稿（第 {idx}/{total} 段，會議最後一段）：\n{piece}\n\n"
-                "如果最後有總結，請優先條列總結提到的事項與負責人；沒有總結就條列本段重點：")
+                f"如果最後有總結，請優先條列總結提到的事項與負責人；沒有總結就條列本段重點{note}：")
     if total <= 0:   # 錄音中預先整理：總段數還不知道
-        return f"會議逐字稿（第 {idx} 段）：\n{piece}\n\n請條列本段重點："
-    return f"會議逐字稿（第 {idx}/{total} 段）：\n{piece}\n\n請條列本段重點："
+        return f"會議逐字稿（第 {idx} 段）：\n{piece}\n\n請條列本段重點{note}："
+    return f"會議逐字稿（第 {idx}/{total} 段）：\n{piece}\n\n請條列本段重點{note}："
 
 
 MINUTES_SYSTEM_MSG = (
@@ -701,6 +728,40 @@ MAP_SYSTEM_MSG_EN = (
     "\"decided\" or \"agreed\". Leave out the meeting date, attendees and anything unrelated to a topic. If this part is the "
     "closing recap, list only what the recap mentions. No preamble, no explanations, do not repeat these rules, output only the list."
 )
+# 日文會議的紀要語言 (12-07 dr：等 Andrew 選，兩種都備好)。日文逐字稿 detect_language 是 zh (漢字多)，原本照中文提示詞寫，
+# 4B 寫成中文夾日文 (「研修：木曜日までにメアリーさんに名前を送る」) 還照抄「議題名：」。
+#   ""／不設：照舊；"zh"：中文紀要 (提示詞補「逐字稿是日文，全部用台灣繁體中文寫」)；"ja"：日文紀要 (日文提示詞、日文標題)。
+# 11-03 Andrew 定過英文會議「紀要跟著逐字稿的語言，不翻譯」。PI5_SUMMARY_JA_MINUTES=zh／ja。
+SUMMARY_JA_MINUTES = os.environ.get("PI5_SUMMARY_JA_MINUTES", "").strip().lower()
+JA_TO_ZH_NOTE = "（逐字稿是日文：紀要全部用台灣繁體中文寫，日文的星期、職稱、說法都翻成中文，例如「木曜日」寫「週四」；人名照逐字稿）"
+MINUTES_SYSTEM_MSG_JA = (
+    "あなたは会議の書記です。日本語だけで簡潔な Markdown の議事録を書いてください。見出しはこの順番の三つだけ：## 要約、## ToDo、## 決定事項。"
+    "規則：要約は議題ごとに一点、最大 5 点、各点 60 字以内で、その議題の重要な数字・日付・金額・人名を書く；"
+    "ToDo は表「| 項目 | 担当者 | 期限 |」で一つの ToDo を一行、最大 4 行、項目は 20 字以内、要約を写さない、ToDo がなければ一行「| なし | - | - |」；"
+    "決定事項は最大 3 点、各点 40 字以内、なければ「- なし」。会議の最後にまとめがあれば、まとめの内容を優先する。"
+    "前置き・説明・規則の繰り返しは書かず、三つの見出しを書き終えたら終わる。"
+)
+MAP_SYSTEM_MSG_JA = (
+    "あなたは会議の書記です。日本語だけで、この部分の会議の要点を箇条書きにしてください。規則：一つの議題を一行、最大 4 行、各行 60 字以内、"
+    "各行は「- 議題の名前：内容」の形で、議題の名前には実際の議題を書く；重要な数字・日付・金額・人名・会社名を必ず残し、担当者と期限を書く；"
+    "会議の日付・出席者など議題と関係ない内容は書かない；この部分が会議の最後のまとめなら、まとめにある事項だけを書く。"
+    "前置き・説明・規則の繰り返しは書かず、箇条書きだけを出力する。"
+)
+
+
+def minutes_language(text: str) -> str:
+    """紀要用的語言：detect_language (zh／en)；SUMMARY_JA_MINUTES＝ja 而且整份是日文 (is_japanese_text) 時 "ja"。"""
+    lang = detect_language(text)
+    if lang == "zh" and SUMMARY_JA_MINUTES == "ja" and is_japanese_text(text):
+        return "ja"
+    return lang
+
+
+def ja_to_zh_note(text: str) -> str:
+    """SUMMARY_JA_MINUTES＝zh 而且這段是日文：中文提示詞後面補一句「全部用繁體中文寫」；其他情況空字串。"""
+    return JA_TO_ZH_NOTE if SUMMARY_JA_MINUTES == "zh" and is_japanese_text(text) else ""
+
+
 # 英文每個字元的資訊量約為中文的 1/4：單次整理、分段大小與每條重點長度都放寬 (Hailo 單次請求上限約 1500 個中文字，
 # 換成英文約 5–6 千字元)。
 LANG_LIMITS = {
@@ -709,6 +770,8 @@ LANG_LIMITS = {
     "en": {"single_max": 4000, "chunk": 3200, "long_single": 2600, "note_len": 120,
            "minutes_sys": MINUTES_SYSTEM_MSG_EN, "map_sys": MAP_SYSTEM_MSG_EN},
 }
+# 日文：字數上限照中文 (漢字＋假名，資訊量比中文少一些 → 每條重點放寬到 60 字)
+LANG_LIMITS["ja"] = dict(LANG_LIMITS["zh"], note_len=60, minutes_sys=MINUTES_SYSTEM_MSG_JA, map_sys=MAP_SYSTEM_MSG_JA)
 
 
 
@@ -911,6 +974,8 @@ def minutes_document(raw_markdown: str, transcript: str, formatted_dt: str, dura
     body = localize_minutes(raw_markdown.strip(), lang)
     if lang == "en":
         return f"# Meeting Minutes · {formatted_dt} · {duration_sec} s\n\n{body}\n\n## Transcript\n{transcript}"
+    if lang == "ja":
+        return f"# 議事録 · {formatted_dt} · {duration_sec} 秒\n\n{body}\n\n## 文字起こし\n{transcript}"
     return f"# 會議紀要 · {formatted_dt} · {duration_sec} 秒\n\n{body}\n\n## 逐字稿\n{transcript}"
 
 
@@ -2017,7 +2082,7 @@ class MeetingJobManager:
             llm_done_event = asyncio.Event()
             llm_start = time.time()
 
-            summary_lang = detect_language(transcript)
+            summary_lang = minutes_language(transcript)
             summary_plan = await self._summary_plan(transcript)
             is_long_hierarchical = summary_plan[0]
             # 紀要只用 Hailo 時 CPU 閒著：高精度逐字稿 (CPU) 現在就開始，不等紀要做完 (見 main._auto_refine_early)
@@ -2088,21 +2153,8 @@ class MeetingJobManager:
                     prefetch_whisper_hef("紀要寫完", _recording_active)
                 except Exception as e:  # 只影響下一場載入速度
                     print(f"[MeetingMinutes] Whisper HEF 讀進頁快取沒啟動: {e}")
-            raw_markdown = _safe_post(expand_en_month_abbr, raw_markdown, transcript)   # 「Mar 15」→「March 15」(逐字稿有全名才換)
-            raw_markdown = _safe_post(prefer_transcript_terms, raw_markdown, transcript)   # 「質量」→「品質」(逐字稿講台灣用語才換)
-            raw_markdown = _safe_post(ground_todo_table, raw_markdown, transcript)   # 待辦的負責人／時間必須出自逐字稿
-            raw_markdown = _safe_post(fix_summary_weekdays, raw_markdown, transcript)   # 條目的星期照待辦表更正 (P72，預設開；PI5_SUMMARY_FIX_BULLET_WEEKDAY=0 關)
-            raw_markdown = _safe_post(drop_unspoken_years, raw_markdown, transcript)  # 模型自己補的年份 (逐字稿沒說) 拿掉
-            raw_markdown = _safe_post(drop_unspoken_dates, raw_markdown, transcript)  # 逐字稿沒講過的日期片語 (P92，預設開；PI5_SUMMARY_DROP_UNSPOKEN_DATES=0 關)
-            raw_markdown = _safe_post(strip_unspoken_example_labels, raw_markdown, transcript, MAP_EXAMPLE_LABELS)   # 照抄提示詞範例的標籤
-            raw_markdown = _safe_post(fill_decisions_from_transcript, raw_markdown, transcript)   # 決議段空白但逐字稿有明講
-            raw_markdown = _safe_post(drop_listed_todos_from_summary, raw_markdown)   # 摘要裡已列在待辦表的「待辦事項是…」半句拿掉
-            raw_markdown = _safe_post(cut_glued_topic_numbers, raw_markdown)   # 條目尾巴黏著的「第N個議題」
-            raw_markdown = _safe_post(drop_placeholder_items, raw_markdown)   # 已有條目的段落裡殘留的「- None」
-            raw_markdown = _safe_post(drop_meeting_meta_bullets, raw_markdown)   # 英文的「- Meeting held on…」「- Attendees:」
-            raw_markdown = _safe_post(drop_recap_echo_bullets, raw_markdown)   # 摘要裡重述決議／待辦的「總結：…」
-            raw_markdown = _safe_post(drop_duplicate_bullets, raw_markdown)   # 摘要與決議寫了同一條
-            minutes_lang = detect_language(transcript)
+            raw_markdown = post_process_minutes(raw_markdown, transcript)
+            minutes_lang = minutes_language(transcript)
             raw_markdown = await self._translate_foreign_minutes_lines(raw_markdown, minutes_lang)
             self.status.summary_stream = localize_minutes(raw_markdown, minutes_lang)
 
@@ -2192,21 +2244,8 @@ class MeetingJobManager:
         async def _regen_worker():
             try:
                 transcript, _ = await asyncio.to_thread(apply_meeting_glossary, self.result.transcript)   # 會後才填／改的詞彙，重新整理時也用上
-                raw_markdown = _safe_post(expand_en_month_abbr, await self._generate_summary_llm(transcript, job_id=job_id), transcript)
-                raw_markdown = _safe_post(prefer_transcript_terms, raw_markdown, transcript)
-                raw_markdown = _safe_post(ground_todo_table, raw_markdown, transcript)
-                raw_markdown = _safe_post(fix_summary_weekdays, raw_markdown, transcript)
-                raw_markdown = _safe_post(drop_unspoken_years, raw_markdown, transcript)
-                raw_markdown = _safe_post(drop_unspoken_dates, raw_markdown, transcript)
-                raw_markdown = _safe_post(strip_unspoken_example_labels, raw_markdown, transcript, MAP_EXAMPLE_LABELS)
-                raw_markdown = _safe_post(fill_decisions_from_transcript, raw_markdown, transcript)
-                raw_markdown = _safe_post(drop_listed_todos_from_summary, raw_markdown)
-                raw_markdown = _safe_post(cut_glued_topic_numbers, raw_markdown)
-                raw_markdown = _safe_post(drop_placeholder_items, raw_markdown)
-                raw_markdown = _safe_post(drop_meeting_meta_bullets, raw_markdown)
-                raw_markdown = _safe_post(drop_recap_echo_bullets, raw_markdown)
-                raw_markdown = _safe_post(drop_duplicate_bullets, raw_markdown)
-                minutes_lang = detect_language(transcript)
+                raw_markdown = post_process_minutes(await self._generate_summary_llm(transcript, job_id=job_id), transcript)
+                minutes_lang = minutes_language(transcript)
                 raw_markdown = await self._translate_foreign_minutes_lines(raw_markdown, minutes_lang)
                 self.status.summary_stream = localize_minutes(raw_markdown, minutes_lang)
                 parsed = localize_parsed(parse_markdown_minutes(raw_markdown), minutes_lang)
@@ -2250,12 +2289,16 @@ class MeetingJobManager:
         """(要不要分段整理, 每段字數)。超過單次上限照舊分段 (LANG_LIMITS 的 chunk)；
         短會議符合 short_split_chunk (中文、4B、兩路可用) 也分段；其餘 (False, 0) 單次整理。"""
         text = (transcript or "").strip()
-        lang = detect_language(text)
+        lang = minutes_language(text)
         lim = LANG_LIMITS[lang]
         if len(text) > lim["single_max"]:
             return True, lim["chunk"]
         big = "4b" in _hailo_summary_model().lower()
         if SUMMARY_SHORT_SPLIT_MIN <= 0 or not (SUMMARY_DUAL_MAP and lang == "zh" and big) or _recording_active():
+            return False, 0
+        if SUMMARY_JA_MINUTES == "zh" and is_japanese_text(text):
+            # 日文會議寫中文紀要：切兩半是照中文會議調的 (待辦／決議由規則從中文重點擷取)，日文重點擷取不到 → 單次整理
+            # (12-07 .228 ja_short 4B：切兩半 64.4 s 事實 6/19、待辦「無」；單次 147.0 s 事實 8/19、待辦 4 列)
             return False, 0
         try:
             dual_ok = await asyncio.to_thread(_dual_map_available)
@@ -2308,7 +2351,7 @@ class MeetingJobManager:
         pre_secs = list(getattr(self, "_premap_secs", []))
         self._premap_notes, self._premap_prefix, self._premap_lang = [], "", ""     # 只用一次 (重新整理紀要時從頭來)
         self._premap_secs = []
-        lang = detect_language(transcript)
+        lang = minutes_language(transcript)
         seed_secs: List[float] = []   # 沿用預先整理時：那幾段 Hailo 的秒數 (錄完只剩 1 段時剩餘時間不必用先驗 75 s)
         if premap_reusable(pre, prefix, pre_lang, transcript, lang):
             notes, rest = list(pre), transcript[len(prefix):].strip()
@@ -2651,7 +2694,7 @@ class MeetingJobManager:
         """Call Ollama LLM to synthesize meeting minutes with real-time SSE token streaming.
         plan＝_summary_plan() 的結果 (呼叫端已算過就傳進來，進度條預估與這裡用同一個決定)。"""
         clean_transcript = transcript.strip()
-        lang = detect_language(clean_transcript)
+        lang = minutes_language(clean_transcript)
         lim = LANG_LIMITS[lang]
         hierarchical, chunk = plan if plan is not None else await self._summary_plan(clean_transcript)
         if hierarchical:
@@ -2663,7 +2706,8 @@ class MeetingJobManager:
         # 舊版把「（核心重點 1…）」等佔位說明寫在輸出範本內，小模型會照抄且 num_predict=220 讓待辦/決議被截斷 (事實命中 6/9)；
         # 改為規則放 system、範本不含佔位文字、摘要依議題分點並要求保留數字/日期/金額/人名 → 8/9。
         system_msg = lim["minutes_sys"]
-        prompt = (f"逐字稿：\n{transcript}\n\n請輸出會議紀要：" if lang == "zh"
+        prompt = (f"会議の文字起こし：\n{transcript}\n\n議事録を書いてください：" if lang == "ja"
+                  else f"逐字稿：\n{transcript}\n\n請輸出會議紀要{ja_to_zh_note(transcript)}：" if lang == "zh"
                   else f"Transcript:\n{transcript}\n\nWrite the meeting minutes:")
 
         accumulated = []
