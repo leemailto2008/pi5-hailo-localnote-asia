@@ -85,6 +85,9 @@ Andrew 12-01：「全力做 Qwen3-4B」「早晚都是要上到最新的」。Qw
   443d055：語系自動＋Whisper-Medium，會議開頭輸出明確的日／韓文就照原樣 (原本前 3 片改用中文重解＝翻成中文)。Medium 自動偵測中文約 485 片 0 片誤判成日文；
   ja_short cer_num 0.226 → 0.0985、15 片全日文、紀要 recap 0.5 → 0.67、topic 0.25 → 0.5。`PI5_WHISPER_KEEP_JA_KO_AT_START=0` 關。
   日文會議的紀要仍是中文夾日文、照抄「議題名：」(紀要語言要 Andrew 決定)。
+  83f9a43：日文紀要語言開關 `PI5_SUMMARY_JA_MINUTES` (不設＝照舊；zh＝提示詞要求全中文、日文不切兩半；ja＝日文提示詞＋日文標題)，
+  都會拿掉照抄的「議題名稱／議題名：」(817 份存檔改 2 份)。同一份 ja_short 逐字稿 4B：照舊 53 s 事實 5/19、zh 147 s 8/19 (人名音譯，待辦負責人被清)、
+  ja 148 s 15/19 (待辦有負責人)。開法：drop-in 加 Environment 後 daemon-reload＋重啟；回復＝拿掉那行。部署後數位中文 3 分冒煙 cer_num 1.62%、recap／topic 1.0。
 - 夜間數位 e2e（不出聲）：`night_run.sh <deploy dir> <分鐘> <結果名>`（語系暫設 auto、跑完還原）；`night_fix.sh`／`night_b.sh`
   ＝部署＋重跑／選項 B 實測（trap 一定回復設定）。都用 `setsid nohup` 啟動、完成訊號 grep 錨定行首。
 - `whisper_ab.py`／`whisper_ab.sh`：Whisper HEF 離線比較（Small vs Medium，en_short／en_long／中文 5 分，WER／cer_num／每片耗時）。
