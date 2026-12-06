@@ -68,6 +68,7 @@ from summary_utils import (assemble_long_minutes, clean_summary_markdown, compac
                            cut_glued_topic_numbers, detect_language, drop_listed_todos_from_summary, drop_meeting_meta_bullets, drop_placeholder_items, drop_recap_echo_bullets,
                            drop_duplicate_bullets,
                            drop_unspoken_dates, drop_unspoken_years, expand_en_month_abbr, fill_missing_topics, fix_summary_weekdays,
+                           prefer_transcript_terms,
                            strip_unspoken_example_labels,
                            ground_todo_table, is_recap_chunk, keep_alive_plan, localize_minutes,
                            merge_body_todos, merge_recap_into_minutes, recap_notes, to_internal_sections, transcript_todo_rows,
@@ -2088,6 +2089,7 @@ class MeetingJobManager:
                 except Exception as e:  # 只影響下一場載入速度
                     print(f"[MeetingMinutes] Whisper HEF 讀進頁快取沒啟動: {e}")
             raw_markdown = _safe_post(expand_en_month_abbr, raw_markdown, transcript)   # 「Mar 15」→「March 15」(逐字稿有全名才換)
+            raw_markdown = _safe_post(prefer_transcript_terms, raw_markdown, transcript)   # 「質量」→「品質」(逐字稿講台灣用語才換)
             raw_markdown = _safe_post(ground_todo_table, raw_markdown, transcript)   # 待辦的負責人／時間必須出自逐字稿
             raw_markdown = _safe_post(fix_summary_weekdays, raw_markdown, transcript)   # 條目的星期照待辦表更正 (P72，預設開；PI5_SUMMARY_FIX_BULLET_WEEKDAY=0 關)
             raw_markdown = _safe_post(drop_unspoken_years, raw_markdown, transcript)  # 模型自己補的年份 (逐字稿沒說) 拿掉
@@ -2191,6 +2193,7 @@ class MeetingJobManager:
             try:
                 transcript, _ = await asyncio.to_thread(apply_meeting_glossary, self.result.transcript)   # 會後才填／改的詞彙，重新整理時也用上
                 raw_markdown = _safe_post(expand_en_month_abbr, await self._generate_summary_llm(transcript, job_id=job_id), transcript)
+                raw_markdown = _safe_post(prefer_transcript_terms, raw_markdown, transcript)
                 raw_markdown = _safe_post(ground_todo_table, raw_markdown, transcript)
                 raw_markdown = _safe_post(fix_summary_weekdays, raw_markdown, transcript)
                 raw_markdown = _safe_post(drop_unspoken_years, raw_markdown, transcript)

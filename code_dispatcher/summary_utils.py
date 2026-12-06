@@ -732,6 +732,22 @@ def _name_en_todo_party(md: str, transcript: str) -> str:
 
 # 英文紀要的月份縮寫 (「Mar 15」「Aug 15」) 換成全名：逐字稿講「March 15」，待辦表對照逐字稿時找不到縮寫會把期限改成「-」
 # (12-02 選項 B en_short Qwen3-4B：期限 Aug 15／Mar 15 → -，結尾重點「March 15」也比對不到)。逐字稿有全名才換。
+# 4B (qwen3) 寫中文紀要偶爾用大陸用語，逐字稿講的是台灣用語 (12-07 .228 存的 815 份紀要：「營銷」4 份、「質量」2 份，逐字稿都是行銷／品質；
+# 60 分 wh60 B／C 都把「品質異常」寫成「質量異常」，議題「品質」沒算到 → topic 0.8 (ALT_MODE_REPORT 已知限制「60 分常漏 1 個議題」的兩場))。
+# 只在紀要有、逐字稿沒有大陸寫法，而且逐字稿有台灣寫法時換：台灣「質量」也指物理的質量，逐字稿真的講了就不動。只放實際看到的詞。
+_TW_TERM_PAIRS = (("營銷", "行銷"), ("質量", "品質"))
+
+
+def prefer_transcript_terms(md: str, transcript: str) -> str:
+    """紀要裡逐字稿沒講過的大陸用語換回逐字稿的台灣用語 (_TW_TERM_PAIRS)。"""
+    if not md or not transcript:
+        return md or ""
+    for cn, tw in _TW_TERM_PAIRS:
+        if cn in md and cn not in transcript and tw in transcript:
+            md = md.replace(cn, tw)
+    return md
+
+
 _EN_MONTH_ABBR = {"jan": "January", "feb": "February", "mar": "March", "apr": "April", "jun": "June", "jul": "July",
                   "aug": "August", "sep": "September", "sept": "September", "oct": "October", "nov": "November", "dec": "December"}
 _EN_MONTH_ABBR_RE = re.compile(r"\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.?(?=\s+\d{1,2}(?:st|nd|rd|th)?\b)")
