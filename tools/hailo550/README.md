@@ -80,6 +80,8 @@ Andrew 12-01：「全力做 Qwen3-4B」「早晚都是要上到最新的」。Qw
   12-07 藍牙 30 分錄音中 CPU 一直在算：到達 100%／補靜音 0.47 s、Whisper 每片耗時不變；數位 30 分 2 場錄完到紀要 135 s (沒開 282–341 s)、
   紀要事實 92／91 (98–121) → 快 2.1–2.5 倍、事實少約 17%，待 Andrew 決定。開法：drop-in 加 Environment 後 daemon-reload＋重啟；回復＝拿掉那行。
   7f50839：分段兩路 CPU 那一路寫壞 3 段才收工 (原本 2 段；藍牙 30 分 CPU 先拿的 2 段剛好都照抄範例標籤 → 4B 一個人做 6 段、紀要 625.7 s)。
+  2d96eda：紀要裡逐字稿沒講的大陸用語換回逐字稿的台灣用語 (質量→品質、營銷→行銷)；60 分漏議題的 WH60 B／C 都是 4B 寫「質量異常」，重放 topic 0.8 → 1.0
+  (存的 815 份紀要改 6 份、facts 不變)。Whisper 即時稿小聲 (整場 −62 dB) 仍整份空白：Silero VAD 原音量判不到語音、小聲放大不觸發 (VAD 先正規化救回很少又幻覺，不改)。
 - 夜間數位 e2e（不出聲）：`night_run.sh <deploy dir> <分鐘> <結果名>`（語系暫設 auto、跑完還原）；`night_fix.sh`／`night_b.sh`
   ＝部署＋重跑／選項 B 實測（trap 一定回復設定）。都用 `setsid nohup` 啟動、完成訊號 grep 錨定行首。
 - `whisper_ab.py`／`whisper_ab.sh`：Whisper HEF 離線比較（Small vs Medium，en_short／en_long／中文 5 分，WER／cer_num／每片耗時）。
