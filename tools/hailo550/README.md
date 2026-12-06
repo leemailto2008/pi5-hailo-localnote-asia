@@ -73,7 +73,9 @@ Andrew 12-01：「全力做 Qwen3-4B」「早晚都是要上到最新的」。Qw
   英文段落「. 」當句尾試過不採用 (少一段、快 35 s，但 4B 5 輪事實平均 140.4 → 136.0；`.cc_scratch/hailo550/RESULTS.md`)。
   e4b2e1a：錄音中續命前問 hailo-ollama `/api/ps` 確認 4B 真的在 (服務自己記的閒置時間不知道別的行程送過 keep_alive=0：12-06 實際錄音中載入 67.6 s)，
   不在／問不到就不送；閒置保溫其實是載入 4B (> 15 s) 時接著把 Whisper HEF 讀回頁快取 (.228 實測 15.2 s、之後 97% 在快取；沒讀回時錄音開始 Whisper 載入 14.0 s)。
-  藍牙 (GS3→耳麥) 30 分輪流模式 12-06 晚：SV＋en 到達 100%／補靜音 0.6 s、cer_num 1.62%、紀要 362 s；Whisper-Medium＋auto 中文 100%／0.56 s、4.17%、313 s。
+  藍牙 (GS3→耳麥) 30 分輪流模式 12-06 晚：SV＋en 到達 100%／補靜音 0.6 s、cer_num 1.62%、紀要 362 s；Whisper-Medium＋auto 中文 100%／0.56 s、4.17%、313 s；
+  Whisper-Medium＋en 100%／0.51 s、1.23%、493 s (英文紀要全 4B)。
+  英文紀要 CPU 分擔 (43cbf5d，`PI5_SUMMARY_DUAL_LANGS=zh,en`，預設只 zh)：英文 30 分 4 輪 413.5 → 200.3 s、紀要事實 −6.3% → 預設不開，待 Andrew 決定。
 - 夜間數位 e2e（不出聲）：`night_run.sh <deploy dir> <分鐘> <結果名>`（語系暫設 auto、跑完還原）；`night_fix.sh`／`night_b.sh`
   ＝部署＋重跑／選項 B 實測（trap 一定回復設定）。都用 `setsid nohup` 啟動、完成訊號 grep 錨定行首。
 - `whisper_ab.py`／`whisper_ab.sh`：Whisper HEF 離線比較（Small vs Medium，en_short／en_long／中文 5 分，WER／cer_num／每片耗時）。
