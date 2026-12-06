@@ -106,8 +106,16 @@ SUMMARY_PREMAP_POLL_S = 10.0
 # 輪流 NPU 模式也預先整理 (只在這場用不到 Whisper、LLM 還常駐、中文時)；PI5_SUMMARY_PREMAP_ALT=0／false／off／no 關。
 # 12-05 .228 30 分 SenseVoice 同一份逐字稿離線 A/B 各 3 輪 (premap_offline_ab，f010d74：寫壞重寫＋CPU 太少交回之後)：
 # 不預先整理 facts 109／104／109、錄完 221–246 s；預先整理 126–129、91.5 s (實錄只來得及 4 段，約 150–190 s)；recap／topic 都 1.0。
-# 只開中文：英文 4B 預先整理 (每段 3200 字) 沒量過。
 SUMMARY_PREMAP_ALT = os.environ.get("PI5_SUMMARY_PREMAP_ALT", "1").strip().lower() not in ("0", "false", "off", "no")
+# 輪流模式錄音中預先整理做哪些語言 (detect_language 的結果，逗號分隔)；PI5_SUMMARY_PREMAP_ALT_LANGS=zh 回到只做中文。
+# 原本只開中文 (英文 4B 每段 3200 字沒量過)；12-06 .228 英文 30 分 (meeting_gen_en，SenseVoice＋en) 量過再開英文。
+SUMMARY_PREMAP_ALT_LANGS = frozenset(x.strip() for x in os.environ.get("PI5_SUMMARY_PREMAP_ALT_LANGS", "zh,en").split(",")
+                                     if x.strip())
+
+
+def premap_alt_lang_ok(lang: str) -> bool:
+    """輪流模式錄音中預先整理做不做這個語言 (SUMMARY_PREMAP_ALT_LANGS)。"""
+    return lang in SUMMARY_PREMAP_ALT_LANGS
 # 輪流模式預先整理尾端只保留這麼多字 (共用模式照 SUMMARY_PREMAP_LAG)：這種場次即時稿是 SenseVoice (CPU)，NPU 不必讓給 STT，
 # 可以整理到更接近錄音結尾。12-05 .228 30 分 SV 實錄 LAG 1000：錄完剩 2 段＋總結，CPU 那一路寫壞交回 4B → 錄完 230／270 s。
 # 離線模擬 (premap_lag_sim.py：逐字稿逐步長出來、一段 4B 約 90 s，錄音結束沒做完的段不算)：PC 存的 17 場中文實錄逐字稿
@@ -1477,8 +1485,9 @@ class MeetingJobManager:
                     if premap_alt[0]:
                         # 輪流模式：引擎定了 (知道收音來源) 才送；要用 Whisper (藍牙不能用 SenseVoice 等) 就停，
                         # 不然請求失敗後重試會把 LLM 又載回 NPU，Whisper 開不了
-                        if lang_now != "zh":
-                            print(f"[MeetingMinutes] 輪流模式錄音中預先整理只做中文 (這場 {lang_now})，停止")
+                        if not premap_alt_lang_ok(lang_now):
+                            print(f"[MeetingMinutes] 輪流模式錄音中預先整理不做 {lang_now} "
+                                  f"(PI5_SUMMARY_PREMAP_ALT_LANGS={','.join(sorted(SUMMARY_PREMAP_ALT_LANGS))})，停止")
                             return
                         if live_engine is None:
                             continue

@@ -63,3 +63,25 @@ def test_has_recap_phrase():
     assert not su.has_recap_phrase("第三個議題是採購進度。")
     assert not su.has_recap_phrase("最後總結一下。第三個議題。", 8)
     assert not su.has_recap_phrase("", 0) and not su.has_recap_phrase(None)
+
+
+def test_premap_alt_langs(monkeypatch):
+    """輪流模式錄音中預先整理的語言：預設中文、英文都做；PI5_SUMMARY_PREMAP_ALT_LANGS=zh 回到只做中文 (12-06 前的行為)。"""
+    assert mm.premap_alt_lang_ok("zh") and mm.premap_alt_lang_ok("en")
+    monkeypatch.setattr(mm, "SUMMARY_PREMAP_ALT_LANGS", frozenset({"zh"}))
+    assert mm.premap_alt_lang_ok("zh") and not mm.premap_alt_lang_ok("en")
+
+
+def test_premap_english_meeting_chunks_and_recap(monkeypatch):
+    """英文 30 分測試會議 (meeting_gen_en)：判成 en、每段切在標點且不超過 3200 字；結尾總結還沒預先整理時尾端保留照共用模式。"""
+    monkeypatch.setattr(mm, "SUMMARY_PREMAP_LAG", 1000)
+    monkeypatch.setattr(mm, "SUMMARY_PREMAP_LAG_ALT", 300)
+    with open(os.path.join(FX, "meeting_en_30min.json"), encoding="utf-8") as f:
+        text = " ".join(t for _spk, t in json.load(f)["lines"])
+    assert mm.detect_language(text) == "en"
+    lim = mm.LANG_LIMITS["en"]
+    body = text[:text.index("to wrap up")]
+    end = su.take_stable_chunk(body, 0, lim["chunk"], mm.premap_lag(True, body, 0))
+    assert end is not None and end <= lim["chunk"] and body[end - 1] in su._STABLE_CUT_CHARS
+    assert mm.premap_lag(True, body, 0) == 300
+    assert mm.premap_lag(True, text, end) == 1000                      # 總結用語還在後面：總結留給錄完
