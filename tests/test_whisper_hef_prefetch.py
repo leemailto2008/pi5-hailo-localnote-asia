@@ -75,3 +75,34 @@ def test_alternate_llm_resident(monkeypatch):
     assert npu_share.alternate_llm_resident()
     monkeypatch.setattr(llm_backend, "HAILO_KEEP_ALIVE", 0)        # 用完即卸
     assert not npu_share.alternate_llm_resident()
+
+
+def test_alt_llm_warm_needed(monkeypatch):
+    """輪流模式閒置保溫 (12-06)：下一場只用 SenseVoice、NPU 閒著、LLM 不在或 5 分內會被卸掉才送請求。"""
+    import llm_backend
+    monkeypatch.setattr(llm_backend, "HAILO_KEEP_ALIVE", 1800)
+    monkeypatch.setattr(npu_share, "_llm_released_at", [0.0])
+    monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: None)   # 輪流模式
+    monkeypatch.setattr(npu_share, "ALT_KEEP_LLM_WARM", True)
+    idle = {"v": None}
+    monkeypatch.setattr(llm_backend, "hailo_idle_seconds", lambda: idle["v"])
+    assert npu_share.alt_llm_warm_needed(True, False)              # 服務剛啟動、沒用過 → 載入
+    assert not npu_share.alt_llm_warm_needed(False, False)         # 下一場會用到 Whisper：不載
+    assert not npu_share.alt_llm_warm_needed(True, True)           # 錄音中／整理中：不送
+    idle["v"] = 600.0
+    assert not npu_share.alt_llm_warm_needed(True, False)          # 10 分前剛用過：還在
+    idle["v"] = 1800 - 250.0
+    assert npu_share.alt_llm_warm_needed(True, False)              # 5 分內會被 hailo-ollama 卸掉 → 續命
+    idle["v"] = 0.0
+    assert not npu_share.alt_llm_warm_needed(True, False)          # 請求進行中
+    idle["v"] = 60.0
+    npu_share._llm_released_at[0] = npu_share.time.monotonic() - 5  # 錄音開始卸掉了 (那場沒寫紀要)
+    assert npu_share.alt_llm_warm_needed(True, False)
+    monkeypatch.setattr(npu_share, "ALT_KEEP_LLM_WARM", False)     # PI5_ALT_KEEP_LLM_WARM=0
+    assert not npu_share.alt_llm_warm_needed(True, False)
+    monkeypatch.setattr(npu_share, "ALT_KEEP_LLM_WARM", True)
+    monkeypatch.setattr(llm_backend, "HAILO_KEEP_ALIVE", 0)         # 用完即卸 (舊的獨占模式)
+    assert not npu_share.alt_llm_warm_needed(True, False)
+    monkeypatch.setattr(llm_backend, "HAILO_KEEP_ALIVE", 1800)
+    monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: "group")   # 共用模式
+    assert not npu_share.alt_llm_warm_needed(True, False)

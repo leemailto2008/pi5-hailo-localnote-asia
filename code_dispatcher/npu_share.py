@@ -173,6 +173,27 @@ def alternate_llm_resident(margin_s: float = 120.0) -> bool:
     return last > _llm_released_at[0] and idle < llm_backend.HAILO_KEEP_ALIVE - margin_s
 
 
+# 輪流模式閒置保溫 (12-06)：下一場只用 SenseVoice (語系固定) 時，閒置也讓 LLM 留在 NPU 上——LLM 不在 (服務剛啟動、
+# 用完超過 keep_alive 被 hailo-ollama 卸掉) 就先載入，快到 keep_alive 就送 1 token 續命。原本這種時候第一場會議錄音中不預先整理、
+# 錄完還要載入 4B (約 70 s)，網頁卻標「常駐 NPU，錄完不必重新載入」。下一場會用到 Whisper 時不做 (錄音開始反正要卸，
+# 剛載到一半就錄音要多等約 1 分鐘，4ad591d)。PI5_ALT_KEEP_LLM_WARM=0／false／off／no 關。
+ALT_KEEP_LLM_WARM = os.environ.get("PI5_ALT_KEEP_LLM_WARM", "1").strip().lower() not in ("0", "false", "off", "no")
+ALT_WARM_CHECK_S = 60.0      # 多久看一次
+ALT_WARM_MARGIN_S = 300.0    # 離 keep_alive 到期剩這麼多秒就續命 (至少比 ALT_WARM_CHECK_S 大)
+ALT_WARM_FAIL_BACKOFF_S = 600.0
+
+
+def alt_llm_warm_needed(next_sensevoice_only: bool, npu_busy: bool) -> bool:
+    """輪流模式閒置保溫：現在要不要送請求讓 LLM 載入／續命。下一場只用 SenseVoice、NPU 閒著 (沒錄音、沒在整理)、
+    LLM 不在 NPU 上或 ALT_WARM_MARGIN_S 內會被卸掉時 True。共用模式、keep_alive 0 (用完即卸) 時一律 False。"""
+    import llm_backend
+    if not ALT_KEEP_LLM_WARM or not next_sensevoice_only or npu_busy or llm_backend.HAILO_KEEP_ALIVE <= 0:
+        return False
+    if shared_group():
+        return False
+    return not alternate_llm_resident(margin_s=ALT_WARM_MARGIN_S)
+
+
 def release_llm_for_recording() -> bool:
     """輪流模式 (hailo-ollama 不在群組，switch.sh npu alt)：錄音開始時卸掉可能還常駐的 LLM，Whisper 才開得了 NPU (12-02)。
     輪流模式下 LLM 用完會留著 (PI5_HAILO_KEEP_ALIVE，switch.sh npu alt 設 1800 s)：會後翻譯／潤稿這類連續請求才不會

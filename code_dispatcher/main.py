@@ -125,10 +125,12 @@ async def startup_event():
             if npu_models().get("mode") == "alternate":
                 # 輪流使用 NPU (switch.sh npu alt)：錄音開始會卸掉 LLM 讓 Whisper 用，預熱沒用；剛重啟就錄音時還得等
                 # hailo-ollama 把載到一半的 4B 停下來 (12-02 .228 約 50–57 s，Whisper 這段時間不能用)。第一次用到才載入。
-                print("[Startup] 輪流使用 NPU：不預熱 LLM，第一次用到時才載入")
+                # 12-06 起：下一場只用 SenseVoice (語系固定) 時由閒置保溫 (_alt_llm_keep_warm_loop) 約 1 分鐘後載入
+                print("[Startup] 輪流使用 NPU：不預熱 LLM，第一次用到時才載入 (下一場只用 SenseVoice 時由閒置保溫載入)")
                 from npu_share import prefetch_whisper_hef
                 from voice_streaming import is_any_recording_active
                 prefetch_whisper_hef("服務啟動", is_any_recording_active)   # 第一場錄音載入 Whisper 不必從 SD 讀
+                threading.Thread(target=_alt_llm_keep_warm_loop, daemon=True, name="alt-llm-keep-warm").start()
                 return
             try:   # 選項 B 閒置常駐錄音中模型 (12-04)：啟動就先載 1.7B，第一場錄音不必等換模型
                 import llm_backend
@@ -1767,6 +1769,43 @@ def _npu_pause_reason() -> Optional[str]:
     except Exception as _exc:
         _log.debug("main.py:1716 略過：%s", _exc)
     return None
+
+
+def _next_meeting_sensevoice_only() -> bool:
+    """下一場錄音只用 SenseVoice：語系固定 (不是自動)、照網頁設定與語系是 SenseVoice、這台裝了 SenseVoice、即時翻譯不是用 Whisper。
+    與網頁「🧠 NPU 模型」標「常駐 NPU」的條件相同 (ui.html renderNpuInfo：!npuTrWhisper && live.sv && live.auto === false)。"""
+    from asr_language import live_engine_for, load_asr_language
+    from npu_share import npu_models
+    from voice_pipeline import load_live_asr_preference
+    import refine_transcript
+    if npu_models().get("live_translate_engine") == "whisper":   # demo：錄音中 Whisper 兼做即時翻譯 (switch.sh tr whisper)
+        return False
+    lang = load_asr_language()
+    return (lang != "auto" and live_engine_for(load_live_asr_preference(), lang) == "sensevoice"
+            and refine_transcript.check_available() is None)
+
+
+def _alt_llm_keep_warm_loop() -> None:
+    """輪流模式閒置保溫 (npu_share.alt_llm_warm_needed)：每 ALT_WARM_CHECK_S 秒看一次，要就送 1 token 請求 (LLM 不在就載入約 70 s)。
+    失敗 (hailo-ollama 沒就緒、被錄音開始重啟) 後 ALT_WARM_FAIL_BACKOFF_S 內不再試。"""
+    import llm_backend
+    import npu_share
+    retry_at = 0.0
+    while True:
+        time.sleep(npu_share.ALT_WARM_CHECK_S)
+        if time.monotonic() < retry_at:
+            continue
+        try:
+            if not npu_share.alt_llm_warm_needed(_next_meeting_sensevoice_only(), _npu_pause_reason() is not None):
+                continue
+            t0 = time.time()
+            ok = llm_backend.prewarm_hailo(wait_ready_sec=30.0, timeout=240.0)
+            print(f"[NpuShare] 輪流模式閒置保溫 {llm_backend.hailo_model()}：{'OK' if ok else '失敗'} ({time.time() - t0:.1f} s)", flush=True)
+            if not ok:
+                retry_at = time.monotonic() + npu_share.ALT_WARM_FAIL_BACKOFF_S
+        except Exception as e:
+            print(f"[NpuShare] 輪流模式閒置保溫失敗: {type(e).__name__}: {e}", flush=True)
+            retry_at = time.monotonic() + npu_share.ALT_WARM_FAIL_BACKOFF_S
 
 
 def _hailo_telemetry_loop():
