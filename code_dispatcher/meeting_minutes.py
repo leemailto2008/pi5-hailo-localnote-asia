@@ -264,6 +264,7 @@ def inflight_eta(now: float, hailo_t0: Optional[float], hailo_loading: bool, hai
     return max(rem)
 
 
+EN_4B_SEC_PER_CHAR = 0.0173   # 英文 4B 逐段 (只有 Hailo) 每字秒數，見 estimate_summary_seconds
 LLM_LOAD_EST_S = 70.0   # 輪流 NPU 模式錄完重新載入 qwen3:4b (.228 實測 67–74 s；.229 16 GB 主機較快)
 # 短會議 (不超過單次上限) 也切兩半、4B＋CPU 兩路同時抽重點 (2026-12-05 .228 short_dual_ab／ab2，中文 3／5 分逐字稿 665–1057 字)：
 # 4B 單次整理 107–162 s (約 2 token/s 寫 250–340 token)，比 10 分會議分段兩路還慢；切兩半 (本程式路徑，5 份×2 輪) 40–75 s，
@@ -307,6 +308,11 @@ def estimate_summary_seconds(chars: int, hierarchical: bool, dual: bool = False,
         # 4B＋CPU 兩路 (12-05 .228 實測擬合)：不載入 10 分 (2,140 字) 88–108 s、30 分 (6,047 字) 221–246 s
         # (舊式 ×1.25 估 96／202 s：30 分網頁在 94%「剩 1 秒」停約 70 s)；60 分預先整理後剩 1,565 字 72 s。
         est = 23.5 + chars * 0.0348
+    elif big_model and hierarchical and lang != "zh":
+        # 英文 4B 逐段只有 Hailo 一路 (CPU 那一路只開中文)，每段 3200 字、4B 每段 35–76 s (看輸出長度)。
+        # 12-06 .228 英文 30 分 (meeting_gen_en，21,388 字、7 段送 LLM)：扣掉載入共 370 s ≈ 0.0173 s／字；同測資錄音中預先整理
+        # 4 段 (2,993–3,165 字) 37.9–64.2 s ≈ 0.0170 s／字。原本照中文 1.7B 的 0.034 s／字 ×1.25 估 909 s (網頁剩餘時間一路多一倍)。
+        est = max(25.0, chars * EN_4B_SEC_PER_CHAR)
     elif big_model:
         est = est * 1.25 if hierarchical else (145.0 if lang == "zh" else 95.0)
     if big_model and hierarchical and load_s > 0:

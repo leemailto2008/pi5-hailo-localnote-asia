@@ -244,6 +244,11 @@ def test_summary_estimate_for_4b_and_model_load():
     assert 125 <= est(1264, True, dual=True, big_model=True, load_s=load) <= 165
     # 1.7B 不變
     assert est(1055, False) == est(1055, False, big_model=False, lang="en")
+    assert est(21388, True, lang="en") == est(21388, True)
+    # 英文 4B 逐段 (只有 Hailo)：12-06 英文 30 分 21,388 字、7 段送 LLM，扣掉載入 370 s、含載入 440 s (原本估 979 s)
+    assert 330 <= est(21388, True, big_model=True, lang="en") <= 420
+    assert 400 <= est(21388, True, big_model=True, lang="en", load_s=load) <= 490
+    assert est(500, True, big_model=True, lang="en") == 25.0
 
 
 def test_dual_map_and_premap_are_on_by_default():
