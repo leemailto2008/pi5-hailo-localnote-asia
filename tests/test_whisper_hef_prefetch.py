@@ -106,3 +106,31 @@ def test_alt_llm_warm_needed(monkeypatch):
     monkeypatch.setattr(llm_backend, "HAILO_KEEP_ALIVE", 1800)
     monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: "group")   # 共用模式
     assert not npu_share.alt_llm_warm_needed(True, False)
+
+
+def test_alt_llm_refresh_while_recording(monkeypatch):
+    """輪流模式錄音中續命 (12-06)：只用 SenseVoice、LLM 還在 NPU 上、5 分內會到期才送；不在 (沒用過、被卸、已到期) 不送 (錄音中不載入)。"""
+    import llm_backend
+    monkeypatch.setattr(llm_backend, "HAILO_KEEP_ALIVE", 1800)
+    monkeypatch.setattr(npu_share, "_llm_released_at", [0.0])
+    monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: None)   # 輪流模式
+    monkeypatch.setattr(npu_share, "ALT_KEEP_LLM_WARM", True)
+    idle = {"v": None}
+    monkeypatch.setattr(llm_backend, "hailo_idle_seconds", lambda: idle["v"])
+    assert not npu_share.alt_llm_refresh_while_recording(True)       # 從沒用過：錄音中不載入
+    idle["v"] = 600.0
+    assert not npu_share.alt_llm_refresh_while_recording(True)       # 10 分前剛用過：還不必
+    idle["v"] = 1800 - 250.0
+    assert npu_share.alt_llm_refresh_while_recording(True)           # 5 分內到期 → 續命
+    assert not npu_share.alt_llm_refresh_while_recording(False)      # 這場用 Whisper：不送
+    idle["v"] = 1800 - 30.0
+    assert not npu_share.alt_llm_refresh_while_recording(True)       # 1 分內就到期 (可能已被卸)：不送，免得錄音中載入
+    idle["v"] = 1800 - 250.0
+    npu_share._llm_released_at[0] = npu_share.time.monotonic() - 5  # 錄音開始卸掉了
+    assert not npu_share.alt_llm_refresh_while_recording(True)
+    npu_share._llm_released_at[0] = 0.0
+    monkeypatch.setattr(npu_share, "ALT_KEEP_LLM_WARM", False)     # PI5_ALT_KEEP_LLM_WARM=0
+    assert not npu_share.alt_llm_refresh_while_recording(True)
+    monkeypatch.setattr(npu_share, "ALT_KEEP_LLM_WARM", True)
+    monkeypatch.setattr(npu_share, "shared_group", lambda force_refresh=False: "group")   # 共用模式
+    assert not npu_share.alt_llm_refresh_while_recording(True)

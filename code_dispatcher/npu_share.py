@@ -194,6 +194,18 @@ def alt_llm_warm_needed(next_sensevoice_only: bool, npu_busy: bool) -> bool:
     return not alternate_llm_resident(margin_s=ALT_WARM_MARGIN_S)
 
 
+def alt_llm_refresh_while_recording(sensevoice_only: bool) -> bool:
+    """輪流模式錄音中續命 (12-06)：只用 SenseVoice 的錄音 LLM 不會被卸，但錄音中沒有 LLM 請求時 (英文預設不預先整理)，
+    閒置超過 keep_alive 會被 hailo-ollama 卸掉，錄完要重新載入 (.228 英文 30 分：錄完第一段多約 70 s)。
+    LLM 還在 NPU 上、ALT_WARM_MARGIN_S 內會到期時 True。錄音中只續命不載入：已經不在 (被錄音開始卸掉、早就到期) 一律 False。"""
+    import llm_backend
+    if not ALT_KEEP_LLM_WARM or not sensevoice_only or llm_backend.HAILO_KEEP_ALIVE <= 0:
+        return False
+    if shared_group():
+        return False
+    return alternate_llm_resident(margin_s=ALT_WARM_CHECK_S) and not alternate_llm_resident(margin_s=ALT_WARM_MARGIN_S)
+
+
 def release_llm_for_recording() -> bool:
     """輪流模式 (hailo-ollama 不在群組，switch.sh npu alt)：錄音開始時卸掉可能還常駐的 LLM，Whisper 才開得了 NPU (12-02)。
     輪流模式下 LLM 用完會留著 (PI5_HAILO_KEEP_ALIVE，switch.sh npu alt 設 1800 s)：會後翻譯／潤稿這類連續請求才不會

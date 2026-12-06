@@ -1787,6 +1787,7 @@ def _next_meeting_sensevoice_only() -> bool:
 
 def _alt_llm_keep_warm_loop() -> None:
     """輪流模式閒置保溫 (npu_share.alt_llm_warm_needed)：每 ALT_WARM_CHECK_S 秒看一次，要就送 1 token 請求 (LLM 不在就載入約 70 s)。
+    錄音中只續命 (npu_share.alt_llm_refresh_while_recording：只用 SenseVoice、LLM 還在、快到期才送；不在就不送，錄音中不載入)。
     失敗 (hailo-ollama 沒就緒、被錄音開始重啟) 後 ALT_WARM_FAIL_BACKOFF_S 內不再試。"""
     import llm_backend
     import npu_share
@@ -1796,11 +1797,18 @@ def _alt_llm_keep_warm_loop() -> None:
         if time.monotonic() < retry_at:
             continue
         try:
-            if not npu_share.alt_llm_warm_needed(_next_meeting_sensevoice_only(), _npu_pause_reason() is not None):
+            pause = _npu_pause_reason()
+            if pause == "recording":   # 錄音中只續命 (LLM 還在才送)，不載入
+                if not npu_share.alt_llm_refresh_while_recording(_next_meeting_sensevoice_only()):
+                    continue
+                what, wait_s = "錄音中續命", 5.0
+            elif npu_share.alt_llm_warm_needed(_next_meeting_sensevoice_only(), pause is not None):
+                what, wait_s = "閒置保溫", 30.0
+            else:
                 continue
             t0 = time.time()
-            ok = llm_backend.prewarm_hailo(wait_ready_sec=30.0, timeout=240.0)
-            print(f"[NpuShare] 輪流模式閒置保溫 {llm_backend.hailo_model()}：{'OK' if ok else '失敗'} ({time.time() - t0:.1f} s)", flush=True)
+            ok = llm_backend.prewarm_hailo(wait_ready_sec=wait_s, timeout=240.0)
+            print(f"[NpuShare] 輪流模式{what} {llm_backend.hailo_model()}：{'OK' if ok else '失敗'} ({time.time() - t0:.1f} s)", flush=True)
             if not ok:
                 retry_at = time.monotonic() + npu_share.ALT_WARM_FAIL_BACKOFF_S
         except Exception as e:
