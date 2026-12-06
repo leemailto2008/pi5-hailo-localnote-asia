@@ -124,7 +124,7 @@ def test_cpu_notes_with_too_little_left_go_back_to_hailo(monkeypatch):
     """CPU 寫出一點點 (整理完 < 50 字、段 >= 500 字) 也交回 Hailo，不採用 (12-05 B3：972 字 → 8 字被採用)。"""
     job, calls, out = _setup(monkeypatch, cpu_tiny=True)
     total = job.status.metrics["summary_chunks"]
-    assert calls["cpu"][0] == total and len(calls["cpu"]) <= mm.CPU_MAP_REJECT_MAX   # 寫壞 2 段就收工
+    assert calls["cpu"][0] == total and len(calls["cpu"]) <= mm.CPU_MAP_REJECT_MAX   # 寫壞 CPU_MAP_REJECT_MAX 段就收工
     assert sorted(calls["hailo"]) == list(range(1, total + 1))
     assert job.status.metrics["summary_cpu_chunks"] == 0
     assert f"第{total}段重點" in out and "品質異常" not in out
@@ -134,7 +134,7 @@ def test_cpu_notes_with_too_little_left_go_back_to_hailo(monkeypatch):
 def test_cpu_notes_with_only_template_labels_go_back_to_hailo(monkeypatch):
     job, calls, out = _setup(monkeypatch, cpu_template_only=True)
     total = job.status.metrics["summary_chunks"]
-    assert calls["cpu"][0] == total and len(calls["cpu"]) <= mm.CPU_MAP_REJECT_MAX   # 只寫範例標籤：寫壞 2 段就收工
+    assert calls["cpu"][0] == total and len(calls["cpu"]) <= mm.CPU_MAP_REJECT_MAX   # 只寫範例標籤：寫壞 CPU_MAP_REJECT_MAX 段就收工
     assert sorted(calls["hailo"]) == list(range(1, total + 1))      # 那段由 Hailo 重做
     assert job.status.metrics["summary_cpu_chunks"] == 0
     assert f"第{total}段重點" in out and "教育訓練" not in out
@@ -367,7 +367,8 @@ def test_cpu_lane_keeps_model_between_chunks(monkeypatch):
 def test_cpu_lane_quits_only_when_bad_chunks_dominate():
     q = mm.cpu_lane_should_quit
     assert not q(1, 0)                          # 寫壞 1 段：繼續
-    assert q(2, 0) and q(2, 1) and q(2, 2)      # 寫壞 2 段、不比寫好的少：收工 (podcast 每段照抄範例標籤)
+    assert not q(2, 0) and not q(2, 1)          # 12-07 .228 藍牙 30 分：先拿的 2 段剛好都照抄標籤 → 原本收工、4B 一個人做 6 段
+    assert q(3, 0) and q(3, 1) and q(3, 3)      # 寫壞 3 段、不比寫好的少：收工 (podcast 每段照抄範例標籤)
     assert not q(2, 4) and not q(3, 4)          # 12-06 regenerate：寫好 4 段、寫壞 2 段原本就收工
     assert q(4, 4)
 

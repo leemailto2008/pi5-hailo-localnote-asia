@@ -149,7 +149,11 @@ def label_only_notes(text: str) -> bool:
 
 
 MAP_RETRY_SOURCE_MIN, MAP_RETRY_KEPT_MIN = 500, 50   # 這麼長的一段 (字) 整理完 (compact_notes 後) 不到這麼多字就重寫
-CPU_MAP_REJECT_MAX = 2   # 分段兩路：CPU 寫壞 (交回 Hailo) 這麼多段、而且不比寫好的段少，就收工
+# 分段兩路：CPU 寫壞 (交回 Hailo) 這麼多段、而且不比寫好的段少，就收工。2 → 3 (12-07)：qwen2.5:3b 寫壞多半是隨機照抄範例標籤
+# (.228 同一段 3 次 2 次壞)，.228 藍牙 30 分 CPU 先拿的第 6、5 段剛好都壞就收工 → 4B 一個人做 6 段、紀要 625.7 s (同測資 312.6 s)。
+# 寫壞的段本來就交回 4B (那段 4B 本來就要做)，CPU 多試一段不拖 4B：sim_cpu_quit (tests/test_summary_dual_map 的假 4B／CPU，
+# 7 段) 先壞 2 段 4B 做 7 → 4 段、壞第 1、3 段 6 → 3 段；全部照抄標籤 (podcast)、連壞 3 段、都寫好的耗時不變。
+CPU_MAP_REJECT_MAX = 3
 
 
 def cpu_lane_should_quit(rejected: int, accepted: int) -> bool:
