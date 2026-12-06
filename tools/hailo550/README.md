@@ -76,6 +76,10 @@ Andrew 12-01：「全力做 Qwen3-4B」「早晚都是要上到最新的」。Qw
   藍牙 (GS3→耳麥) 30 分輪流模式 12-06 晚：SV＋en 到達 100%／補靜音 0.6 s、cer_num 1.62%、紀要 362 s；Whisper-Medium＋auto 中文 100%／0.56 s、4.17%、313 s；
   Whisper-Medium＋en 100%／0.51 s、1.23%、493 s (英文紀要全 4B)。
   英文紀要 CPU 分擔 (43cbf5d，`PI5_SUMMARY_DUAL_LANGS=zh,en`，預設只 zh)：英文 30 分 4 輪 413.5 → 200.3 s、紀要事實 −6.3% → 預設不開，待 Andrew 決定。
+  Whisper 錄音中 CPU 預先整理 (e75a3cc／d81f622，`PI5_SUMMARY_PREMAP_WHISPER_CPU=1`，預設關)：qwen2.5:3b 2 執行緒、runner 綁 CPU 2、3＋nice 10、只做中文、寫壞重寫一次。
+  12-07 藍牙 30 分錄音中 CPU 一直在算：到達 100%／補靜音 0.47 s、Whisper 每片耗時不變；數位 30 分 2 場錄完到紀要 135 s (沒開 282–341 s)、
+  紀要事實 92／91 (98–121) → 快 2.1–2.5 倍、事實少約 17%，待 Andrew 決定。開法：drop-in 加 Environment 後 daemon-reload＋重啟；回復＝拿掉那行。
+  7f50839：分段兩路 CPU 那一路寫壞 3 段才收工 (原本 2 段；藍牙 30 分 CPU 先拿的 2 段剛好都照抄範例標籤 → 4B 一個人做 6 段、紀要 625.7 s)。
 - 夜間數位 e2e（不出聲）：`night_run.sh <deploy dir> <分鐘> <結果名>`（語系暫設 auto、跑完還原）；`night_fix.sh`／`night_b.sh`
   ＝部署＋重跑／選項 B 實測（trap 一定回復設定）。都用 `setsid nohup` 啟動、完成訊號 grep 錨定行首。
 - `whisper_ab.py`／`whisper_ab.sh`：Whisper HEF 離線比較（Small vs Medium，en_short／en_long／中文 5 分，WER／cer_num／每片耗時）。
