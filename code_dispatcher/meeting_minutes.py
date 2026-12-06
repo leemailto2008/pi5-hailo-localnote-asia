@@ -107,9 +107,11 @@ SUMMARY_PREMAP_POLL_S = 10.0
 # 12-05 .228 30 分 SenseVoice 同一份逐字稿離線 A/B 各 3 輪 (premap_offline_ab，f010d74：寫壞重寫＋CPU 太少交回之後)：
 # 不預先整理 facts 109／104／109、錄完 221–246 s；預先整理 126–129、91.5 s (實錄只來得及 4 段，約 150–190 s)；recap／topic 都 1.0。
 SUMMARY_PREMAP_ALT = os.environ.get("PI5_SUMMARY_PREMAP_ALT", "1").strip().lower() not in ("0", "false", "off", "no")
-# 輪流模式錄音中預先整理做哪些語言 (detect_language 的結果，逗號分隔)；PI5_SUMMARY_PREMAP_ALT_LANGS=zh 回到只做中文。
-# 原本只開中文 (英文 4B 每段 3200 字沒量過)；12-06 .228 英文 30 分 (meeting_gen_en，SenseVoice＋en) 量過再開英文。
-SUMMARY_PREMAP_ALT_LANGS = frozenset(x.strip() for x in os.environ.get("PI5_SUMMARY_PREMAP_ALT_LANGS", "zh,en").split(",")
+# 輪流模式錄音中預先整理做哪些語言 (detect_language 的結果，逗號分隔)；預設只做中文，PI5_SUMMARY_PREMAP_ALT_LANGS=zh,en 英文也做。
+# 12-06 .228 英文 30 分 (meeting_gen_en，SenseVoice＋en) 同一份逐字稿離線各 3 輪 (premap_offline_ab PREMAP_LANG=en)：
+# 英文也預先整理 → 錄完 359–413 → 39.5–40.5 s，但紀要事實 131／137／134 → 114／117／114、topic 1.0 → 0.8 (3 輪都是)
+# → 變差，預設不開 (110cf5e 原本預設 zh,en；實錄 B 41.1 s、facts 134 → 119、topic 0.8 同方向)。
+SUMMARY_PREMAP_ALT_LANGS = frozenset(x.strip() for x in os.environ.get("PI5_SUMMARY_PREMAP_ALT_LANGS", "zh").split(",")
                                      if x.strip())
 
 

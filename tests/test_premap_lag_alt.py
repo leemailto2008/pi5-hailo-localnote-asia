@@ -66,10 +66,13 @@ def test_has_recap_phrase():
 
 
 def test_premap_alt_langs(monkeypatch):
-    """輪流模式錄音中預先整理的語言：預設中文、英文都做；PI5_SUMMARY_PREMAP_ALT_LANGS=zh 回到只做中文 (12-06 前的行為)。"""
+    """輪流模式錄音中預先整理的語言：預設只做中文 (12-06 英文離線 3 輪紀要事實 −14%、topic 1.0 → 0.8)；
+    PI5_SUMMARY_PREMAP_ALT_LANGS=zh,en 英文也做。"""
+    import os
+    if "PI5_SUMMARY_PREMAP_ALT_LANGS" not in os.environ:
+        assert mm.premap_alt_lang_ok("zh") and not mm.premap_alt_lang_ok("en")
+    monkeypatch.setattr(mm, "SUMMARY_PREMAP_ALT_LANGS", frozenset({"zh", "en"}))
     assert mm.premap_alt_lang_ok("zh") and mm.premap_alt_lang_ok("en")
-    monkeypatch.setattr(mm, "SUMMARY_PREMAP_ALT_LANGS", frozenset({"zh"}))
-    assert mm.premap_alt_lang_ok("zh") and not mm.premap_alt_lang_ok("en")
 
 
 def test_premap_english_meeting_chunks_and_recap(monkeypatch):
