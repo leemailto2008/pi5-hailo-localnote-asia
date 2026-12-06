@@ -196,6 +196,7 @@ class LLMBackend:
         top_p: Optional[float] = None,
         hailo_keep_alive: Optional[int] = None,
         cpu_keep_alive: int = 0,
+        cpu_threads: Optional[int] = None,
     ) -> Dict[str, Any]:
         options: Dict[str, Any] = {"temperature": temperature, "num_predict": num_predict}
         if top_p is not None:
@@ -230,7 +231,8 @@ class LLMBackend:
             # 到隔天 (e2e RAM 峰值 4.1 GB、swap +247 MB)；改為用完即卸載。cpu_keep_alive：連續送好幾段的呼叫端 (紀要分段兩路
             # 的 CPU 那一路) 留幾秒，下一段不必重新載入 (12-06 .228：每段重開 llama-server 約 5.3 s)；最後一段後幾秒內就卸。
             payload["keep_alive"] = max(0, int(cpu_keep_alive))
-            options["num_thread"] = 4
+            # cpu_threads：錄音中 CPU 推論 (輪流模式 Whisper 錄音中預先整理) 只用 2 執行緒，runner 綁 CPU 2、3 (pin_cpu_runners)
+            options["num_thread"] = int(cpu_threads) if cpu_threads else 4
         return payload
 
 
@@ -286,6 +288,35 @@ def backends_in_order(force_refresh: bool = False) -> List[LLMBackend]:
     order.append(CPU_BACKEND)
     order.append(CPU_FALLBACK_BACKEND)
     return order
+
+
+CPU_RUNNER_PATTERN = "ollama runner|llama-server"
+
+
+def pin_cpu_runners(cpus: str = "2,3", nice: int = 10, done: Optional[set] = None) -> List[int]:
+    """把 CPU Ollama 的 runner (每次載入模型新開的 llama-server／ollama runner，屬 ollama 使用者，要 sudo) 綁到 cpus、調 nice。
+    錄音中的 CPU 推論用：同 sv_worker 綁 CPU 2、3、nice 10 (pipewire／bluetoothd 由 voice_pipeline 綁 CPU 0、1)。
+    錄完送 4 執行緒的請求 Ollama 會換一個 runner (執行緒數不同要重新載入)，不必解除。
+    done：已綁過的 pid (呼叫端每幾秒呼叫一次，只處理新開的 runner)。回傳這次綁的 pid。"""
+    import subprocess
+    try:
+        out = subprocess.run(["pgrep", "-u", "ollama", "-f", CPU_RUNNER_PATTERN],
+                             capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError) as e:
+        logger.warning(f"[LLM] 找不到 CPU Ollama runner: {e}")
+        return []
+    new = [int(p) for p in out.split() if p.isdigit() and (done is None or int(p) not in done)]
+    for pid in new:
+        for cmd in (["sudo", "-n", "taskset", "-apc", cpus, str(pid)], ["sudo", "-n", "renice", "-n", str(nice), "-p", str(pid)]):
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=3)
+                if res.returncode != 0:
+                    logger.warning(f"[LLM] {' '.join(cmd[2:])} 失敗: {res.stderr.strip()[:120]}")
+            except (OSError, subprocess.SubprocessError) as e:
+                logger.warning(f"[LLM] {' '.join(cmd[2:])} 失敗: {e}")
+        if done is not None:
+            done.add(pid)
+    return new
 
 
 def cpu_first_backends(force_refresh: bool = False) -> List[LLMBackend]:
@@ -491,23 +522,30 @@ async def aiter_chat_stream(
     hailo_only: bool = False,
     cpu_first: bool = False,
     cpu_keep_alive: int = 0,
+    cpu_only: bool = False,
+    cpu_threads: Optional[int] = None,
 ) -> AsyncIterator[Tuple[str, bool, LLMBackend]]:
     """hailo_retries：Hailo 在第一個 token 前就失敗時，先等 hailo_retry_wait 秒重試幾次，再換下一個後端。
     2026-11-02 228 容錯測試：長會議整理途中重啟 hailo-ollama，原本立刻改用 CPU Ollama (qwen2.5:3b)，
     那一段要 81 s (Hailo 約 35 s)，RAM 峰值 3.9 GB；hailo-ollama 重啟到能回應約需 10 s。
     hailo_only：只用 Hailo、不退回 CPU (錄音中禁止 CPU 推論，見 CLAUDE.md；錄音中預先整理用)。
-    cpu_first：CPU Ollama 優先 (cpu_first_backends)；呼叫端要在錄音開始時中止串流 (關閉串流 Ollama 就停止生成)。"""
+    cpu_first：CPU Ollama 優先 (cpu_first_backends)；呼叫端要在錄音開始時中止串流 (關閉串流 Ollama 就停止生成)。
+    cpu_only：只用 CPU Ollama、不退回 Hailo (輪流模式 Whisper 錄音中 NPU 是 Whisper 的，送 Hailo 會把 LLM 載回 NPU)。"""
     last_err: Optional[Exception] = None
     messages = build_messages(prompt, system)
     # 健康檢查是同步的 requests.get (最長 1.5 s，快取 20 s 過期就重探)：放到執行緒，不卡住 event loop (S17)
-    order = [HAILO_BACKEND] if hailo_only else await asyncio.to_thread(cpu_first_backends if cpu_first else backends_in_order)
+    if cpu_only:
+        order = [CPU_BACKEND, CPU_FALLBACK_BACKEND]
+    else:
+        order = [HAILO_BACKEND] if hailo_only else await asyncio.to_thread(cpu_first_backends if cpu_first else backends_in_order)
     for backend in order:
         attempts = 1 + (hailo_retries if backend.is_hailo else 0)
         for attempt in range(attempts):
             if backend.is_hailo:
                 await asyncio.to_thread(_free_npu_for_llm)
             payload = backend.build_chat_payload(messages, stream=True, temperature=temperature, num_predict=num_predict,
-                                                 hailo_keep_alive=hailo_keep_alive, cpu_keep_alive=cpu_keep_alive)
+                                                 hailo_keep_alive=hailo_keep_alive, cpu_keep_alive=cpu_keep_alive,
+                                                 cpu_threads=cpu_threads)
             emitted = False
             try:
                 async with _hailo_activity(backend.is_hailo, backend.name), httpx.AsyncClient(timeout=timeout) as client:

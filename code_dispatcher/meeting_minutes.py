@@ -233,6 +233,15 @@ DUAL_MAP_HAILO_PRIOR_S, DUAL_MAP_CPU_PRIOR_S = 36.0, 60.0
 # CPU 那一路每段請求留 qwen2.5:3b 幾秒 (llm_backend 預設 0＝用完即卸)：下一段接著送，不必每段重開 llama-server
 # (12-06 .228 regenerate WH60 C：每段載入約 5.3 s)。那一路最後一段之後幾秒就卸，不跟會後高精度逐字稿搶記憶體。0＝照舊。
 DUAL_MAP_CPU_KEEP_ALIVE = int(os.environ.get("PI5_DUAL_MAP_CPU_KEEP_ALIVE", "20"))
+# 輪流 NPU 模式這場用 Whisper (NPU 錄音中是 Whisper 的，4B 不能預先整理)：錄音中改用 CPU qwen2.5:3b 預先整理 (只做 SUMMARY_DUAL_LANGS)。
+# 2 執行緒、runner 綁 CPU 2、3＋nice 10 (同 sv_worker；pipewire／bluetoothd 在 CPU 0、1)，錄音中留著 (每段約 5 分鐘才來，
+# 不每段重開又重綁)；錄完 4 執行緒的請求 Ollama 會換新 runner。CLAUDE.md「錄音中禁止 CPU 推論」的例外，要先量藍牙：
+# 12-07 .228 藍牙 30 分 (GS3→耳麥，Whisper-Medium＋auto) 錄音中連續 CPU 推論 → 見 RESULTS。預設關 (待 Andrew 決定)，
+# PI5_SUMMARY_PREMAP_WHISPER_CPU=1／true／on／yes 開。
+SUMMARY_PREMAP_WHISPER_CPU = os.environ.get("PI5_SUMMARY_PREMAP_WHISPER_CPU", "0").strip().lower() in ("1", "true", "on", "yes")
+PREMAP_CPU_THREADS = 2
+PREMAP_CPU_KEEP_ALIVE = 600
+PREMAP_CPU_PIN_S = 2.0
 
 
 def cpu_should_take_last(hailo_secs: List[float], cpu_secs: List[float], hailo_elapsed: Optional[float]) -> bool:
@@ -450,6 +459,13 @@ def _switch_hailo_phase(live: bool) -> Optional[str]:
     return llm_backend.hailo_model()
 
 
+def _alt_npu_mode() -> bool:
+    """輪流 NPU 模式 (switch.sh npu alt：hailo-ollama 不在群組、LLM keep_alive > 0)；共用模式與舊的用完即卸都不是。"""
+    import llm_backend
+    from npu_share import shared_group
+    return not shared_group() and llm_backend.HAILO_KEEP_ALIVE > 0
+
+
 def _release_llm_for_recording(metrics: Dict[str, Any]) -> None:
     """輪流模式 (switch.sh npu alt)：錄音開始時在背景卸掉常駐的 LLM，讓 Whisper 開得了 NPU (npu_share.release_llm_for_recording)。"""
     def run() -> None:
@@ -497,6 +513,59 @@ def summary_may_use_cpu(lang: str, hierarchical: bool = True) -> bool:
     return not (llm_backend.PREFERRED_BACKEND == "hailo" and llm_backend.is_backend_healthy(llm_backend.HAILO_BACKEND))
 
 
+async def premap_cpu_notes(piece: str, idx: int, lang: str, should_stop: Callable[[], bool]) -> Optional[str]:
+    """輪流模式 Whisper 錄音中用 CPU 預先整理一段 (SUMMARY_PREMAP_WHISPER_CPU)：只用 CPU Ollama (不退回 Hailo)、2 執行緒，
+    runner 綁 CPU 2、3＋nice 10 (請求進行中每 PREMAP_CPU_PIN_S 秒看一次有沒有新開的 runner)。
+    寫壞 (沒有重點，或中文長段只剩一點點，同 CPU 那一路的判斷)、失敗、錄音結束中止 → 回傳 None＝停止預先整理
+    (錄完從這段起由 4B＋CPU 兩路照常整理)。"""
+    import llm_backend
+    lim = LANG_LIMITS[lang]
+    pinned: set = set()
+    done = asyncio.Event()
+
+    async def pin_loop() -> None:
+        while not done.is_set():
+            new = await asyncio.to_thread(llm_backend.pin_cpu_runners, "2,3", 10, pinned)
+            if new:
+                print(f"[MeetingMinutes] 錄音中 CPU 預先整理：runner {new} 綁 CPU 2,3、nice 10")
+            try:
+                await asyncio.wait_for(done.wait(), timeout=PREMAP_CPU_PIN_S)
+            except asyncio.TimeoutError as _exc:
+                _log.debug("premap pin loop：%s", _exc)
+
+    pin_task = asyncio.create_task(pin_loop())
+    try:
+        text, _backend, stopped = await stream_map_notes_cpu(
+            map_user_prompt(piece, idx, 0, lang), lang=lang, should_stop=should_stop,
+            cpu_only=True, cpu_threads=PREMAP_CPU_THREADS, keep_alive=PREMAP_CPU_KEEP_ALIVE)
+    except LLMError as e:
+        print(f"[MeetingMinutes] 錄音中 CPU 預先整理第 {idx} 段失敗，停止預先整理: {e}")
+        return None
+    finally:
+        done.set()
+        await pin_task
+    if stopped:
+        return None
+    kept = compact_notes(text or "", max_len=lim["note_len"], source=piece)
+    if not kept or (lang == "zh" and len(piece) >= MAP_RETRY_SOURCE_MIN and len(kept) < MAP_RETRY_KEPT_MIN):
+        print(f"[MeetingMinutes] 錄音中 CPU 預先整理第 {idx} 段沒有寫出重點 (整理完 {len(kept)} 字)，停止預先整理")
+        return None
+    return text
+
+
+def premap_alt_route(live_engine: Optional[str], llm_released: bool, lang: str, cpu_now: bool) -> str:
+    """輪流模式錄音中預先整理這一段怎麼做：'wait' 引擎還沒定 (不知道收音來源)；'hailo' 只用 SenseVoice、NPU 上是常駐的 LLM；
+    'cpu' 這場用 Whisper、改用 CPU (SUMMARY_PREMAP_WHISPER_CPU，只做 SUMMARY_DUAL_LANGS)；
+    'stop_whisper'／'stop_lang'／'stop_lang_cpu' 停止 (用 Whisper 時送 Hailo 會把 LLM 載回 NPU，Whisper 開不了)。"""
+    if live_engine is None:
+        return "wait"
+    if cpu_now or live_engine != "sensevoice" or llm_released:
+        if not SUMMARY_PREMAP_WHISPER_CPU:
+            return "stop_whisper"
+        return "cpu" if lang in SUMMARY_DUAL_LANGS else "stop_lang_cpu"
+    return "hailo" if premap_alt_lang_ok(lang) else "stop_lang"
+
+
 def _dual_map_available() -> bool:
     """Hailo 是首選且可用、CPU Ollama 也可用時才兩路同時整理 (Hailo 掛掉時 stream_map_notes 本來就退回 CPU)。"""
     import llm_backend
@@ -504,9 +573,12 @@ def _dual_map_available() -> bool:
             and llm_backend.is_backend_healthy(llm_backend.CPU_BACKEND))
 
 
-async def stream_map_notes_cpu(prompt: str, lang: str = "zh", should_stop: Optional[Callable[[], bool]] = None):
+async def stream_map_notes_cpu(prompt: str, lang: str = "zh", should_stop: Optional[Callable[[], bool]] = None,
+                               cpu_only: bool = False, cpu_threads: Optional[int] = None,
+                               keep_alive: int = DUAL_MAP_CPU_KEEP_ALIVE):
     """CPU Ollama 那一路的逐段抽重點。should_stop() 變真 (開始錄音) 時取消請求 (關閉連線 Ollama 就停止生成，
-    CPU 預填一段約 40 s 沒有 token，所以另外每 DUAL_MAP_POLL_S 秒檢查一次)。回傳 (文字, backend, 是否被中止)。"""
+    CPU 預填一段約 40 s 沒有 token，所以另外每 DUAL_MAP_POLL_S 秒檢查一次)。回傳 (文字, backend, 是否被中止)。
+    cpu_only／cpu_threads／keep_alive：輪流模式 Whisper 錄音中預先整理用 (不退回 Hailo、2 執行緒、runner 留著)。"""
     from contextlib import aclosing
     lim = LANG_LIMITS.get(lang, LANG_LIMITS["zh"])
 
@@ -514,7 +586,8 @@ async def stream_map_notes_cpu(prompt: str, lang: str = "zh", should_stop: Optio
         acc, backend = "", None
         async with aclosing(aiter_chat_stream(prompt, system=lim["map_sys"], temperature=0.2,
                                               num_predict=160 if lang == "zh" else 220, timeout=180.0,
-                                              cpu_first=True, cpu_keep_alive=DUAL_MAP_CPU_KEEP_ALIVE)) as stream:
+                                              cpu_first=True, cpu_keep_alive=keep_alive,
+                                              cpu_only=cpu_only, cpu_threads=cpu_threads)) as stream:
             async for tok, _done, b in stream:
                 backend = b
                 if tok:
@@ -1480,6 +1553,7 @@ class MeetingJobManager:
             self._premap_secs = []
             premap_stop = asyncio.Event()
             premap_alt = [False]   # 輪流 NPU 模式的預先整理 (只在這場用不到 Whisper、LLM 還常駐時；見下面啟動處)
+            premap_cpu = [False]   # 輪流 NPU 模式這場用 Whisper：錄音中用 CPU 預先整理 (SUMMARY_PREMAP_WHISPER_CPU)
 
             async def _premap_loop():
                 """錄音中預先整理：逐字稿前段穩定後 (後面還有 SUMMARY_PREMAP_LAG 字) 就逐段抽重點，結果留給錄音後的長會議整理沿用。"""
@@ -1499,50 +1573,68 @@ class MeetingJobManager:
                         print(f"[MeetingMinutes] 逐字稿語言由 {self._premap_lang} 變成 {lang_now}，停止錄音中預先整理")
                         return
                     lim = LANG_LIMITS[lang_now]
-                    end = take_stable_chunk(live, done_upto, lim["chunk"], premap_lag(premap_alt[0], live, done_upto))
+                    end = take_stable_chunk(live, done_upto, lim["chunk"], premap_lag(premap_alt[0] or premap_cpu[0], live, done_upto))
                     if end is None or premap_stop.is_set() or self._cancellation_token.is_set():
                         continue
-                    if premap_alt[0]:
+                    if premap_alt[0] or premap_cpu[0]:
                         # 輪流模式：引擎定了 (知道收音來源) 才送；要用 Whisper (藍牙不能用 SenseVoice 等) 就停，
-                        # 不然請求失敗後重試會把 LLM 又載回 NPU，Whisper 開不了
-                        if not premap_alt_lang_ok(lang_now):
+                        # 不然請求失敗後重試會把 LLM 又載回 NPU，Whisper 開不了 (SUMMARY_PREMAP_WHISPER_CPU 開著就改用 CPU)
+                        route = premap_alt_route(live_engine, llm_released[0], lang_now, premap_cpu[0])
+                        if route == "wait":
+                            continue
+                        if route == "stop_whisper":
+                            print("[MeetingMinutes] 輪流模式這場要用 Whisper，停止錄音中預先整理")
+                            return
+                        if route == "stop_lang":
                             print(f"[MeetingMinutes] 輪流模式錄音中預先整理不做 {lang_now} "
                                   f"(PI5_SUMMARY_PREMAP_ALT_LANGS={','.join(sorted(SUMMARY_PREMAP_ALT_LANGS))})，停止")
                             return
-                        if live_engine is None:
-                            continue
-                        if live_engine != "sensevoice" or llm_released[0]:
-                            print("[MeetingMinutes] 輪流模式這場要用 Whisper，停止錄音中預先整理")
+                        if route == "stop_lang_cpu":
+                            print(f"[MeetingMinutes] 錄音中 CPU 預先整理不做 {lang_now} "
+                                  f"(PI5_SUMMARY_DUAL_LANGS={','.join(sorted(SUMMARY_DUAL_LANGS))})，停止")
                             return
-                        import npu_share
-                        if not npu_share.alternate_llm_resident():   # 開始錄音時快到 keep_alive，第一段前 hailo-ollama 已經卸了
-                            print("[MeetingMinutes] 輪流模式 LLM 已不在 NPU 上，停止錄音中預先整理 (不在錄音中載入)")
-                            return
+                        if route == "cpu" and not premap_cpu[0]:
+                            premap_cpu[0] = True
+                            self.status.metrics["summary_premap_cpu"] = True
+                            print("[MeetingMinutes] 輪流模式這場用 Whisper：錄音中改用 CPU 預先整理")
+                        if route == "hailo":
+                            import npu_share
+                            if not npu_share.alternate_llm_resident():   # 開始錄音時快到 keep_alive，第一段前 hailo-ollama 已經卸了
+                                print("[MeetingMinutes] 輪流模式 LLM 已不在 NPU 上，停止錄音中預先整理 (不在錄音中載入)")
+                                return
                     # 會議詞彙 (與錄音後同一套整理)：只套這一段——整份 60 分鐘逐字稿要 0.3 s (11-13 Pi 實測)，不在錄音中每 10 秒重算；
                     # 詞彙不改字數 (位置照舊)，切點在標點、詞彙全是中文字，不會跨段，接起來與錄音後整份套用相同
                     seg, _ = await asyncio.to_thread(apply_meeting_glossary, live[done_upto:end])
                     piece = seg.strip()
                     idx = len(self._premap_notes) + 1
                     t_req = time.time()
-                    try:
-                        # 用串流：錄音結束時取消串流，hailo-ollama 會立刻停止生成 (非串流請求取消後伺服器仍會跑完，
-                        # 228 實測下一個請求要多等 32 s)，NPU 才能馬上回去處理最後幾段逐字稿
-                        text, _backend = await stream_map_notes(map_user_prompt(piece, idx, 0, lang_now), hailo_only=True,
-                                                                lang=lang_now, source=piece)   # 錄音中不可退回 CPU
-                    except LLMError as e:
-                        print(f"[MeetingMinutes] 錄音中預先整理第 {idx} 段失敗，停止預先整理: {e}")
-                        return
+                    if premap_cpu[0]:
+                        text = await premap_cpu_notes(piece, idx, lang_now,
+                                                      lambda: premap_stop.is_set() or self._cancellation_token.is_set())
+                        if text is None:
+                            return
+                    else:
+                        try:
+                            # 用串流：錄音結束時取消串流，hailo-ollama 會立刻停止生成 (非串流請求取消後伺服器仍會跑完，
+                            # 228 實測下一個請求要多等 32 s)，NPU 才能馬上回去處理最後幾段逐字稿
+                            text, _backend = await stream_map_notes(map_user_prompt(piece, idx, 0, lang_now), hailo_only=True,
+                                                                    lang=lang_now, source=piece)   # 錄音中不可退回 CPU
+                        except LLMError as e:
+                            print(f"[MeetingMinutes] 錄音中預先整理第 {idx} 段失敗，停止預先整理: {e}")
+                            return
                     if self._cancellation_token.is_set():
                         return
                     text = compact_notes(text or "", max_len=lim["note_len"], source=piece) or                         compact_notes("- " + piece[:120], max_lines=1, max_len=60, keep_transcript=True)
                     self._premap_lang = lang_now
                     self._premap_notes.append(text)
-                    self._premap_secs.append(time.time() - t_req)
+                    if not premap_cpu[0]:   # 錄完沿用時當 Hailo 每段秒數 (網頁剩餘時間)；CPU 2 執行緒的秒數不是 Hailo 的，不放
+                        self._premap_secs.append(time.time() - t_req)
                     glossed_prefix += seg
                     self._premap_prefix = glossed_prefix
                     done_upto = end
                     self.status.metrics["summary_premap_chunks"] = idx
-                    print(f"[MeetingMinutes] 錄音中預先整理第 {idx} 段：{len(piece)} → {len(text)} 字 ({time.time() - t_req:.1f}s)")
+                    print(f"[MeetingMinutes] 錄音中預先整理第 {idx} 段{'(CPU)' if premap_cpu[0] else ''}："
+                          f"{len(piece)} → {len(text)} 字 ({time.time() - t_req:.1f}s)")
 
             self._premap_task = None
             # 即時翻譯開著且網頁取消「翻譯時錄音中先整理紀要」：不預先整理，NPU 全給翻譯 (錄音後紀要較慢，見 live_translate)
@@ -1560,6 +1652,11 @@ class MeetingJobManager:
                         # (原本只在共用模式做 → 30 分會議錄完才整理 7 段)。LLM 不在 NPU 上就不做 (不在錄音中載入 4B)。
                         premap_alt[0] = True
                         self.status.metrics["summary_premap_alt"] = True
+                        self._premap_task = asyncio.create_task(_premap_loop())
+                    elif SUMMARY_PREMAP_ALT and SUMMARY_PREMAP_WHISPER_CPU and llm_released[0] and _alt_npu_mode():
+                        # 輪流 NPU 模式、這場用 Whisper：錄音中用 CPU 預先整理 (SUMMARY_PREMAP_WHISPER_CPU，預設關)
+                        premap_cpu[0] = True
+                        self.status.metrics["summary_premap_cpu"] = True
                         self._premap_task = asyncio.create_task(_premap_loop())
                 except Exception as e:
                     print(f"[MeetingMinutes] 錄音中預先整理未啟用: {e}")
