@@ -123,6 +123,13 @@ def test_release_llm_for_next_whisper(monkeypatch):
     assert released == []
     assert f(next_sensevoice_only=False, npu_busy=False) is True and released == ["網頁改成下一場用 Whisper"] and prefetched
     monkeypatch.setattr(lb, "hailo_idle_seconds", lambda: 10.0)          # 會後翻譯剛用過：不卸
+    monkeypatch.setattr(npu_share, "_warm_last_done", [0.0])
+    assert f(False, False) is False and len(released) == 1
+    import time as _t
+    monkeypatch.setattr(npu_share, "_warm_last_done", [_t.monotonic() - 10.0])   # 10 s 前那次是閒置保溫自己的 1 token：照卸
+    assert f(False, False) is True and len(released) == 2
+    released.pop()
+    monkeypatch.setattr(npu_share, "_warm_last_done", [_t.monotonic() - 40.0])   # 保溫在 40 s 前、10 s 前另有請求：不卸
     assert f(False, False) is False and len(released) == 1
     npu_share._warm_inflight.set()                                       # 但閒置保溫正在載入：直接卸
     try:

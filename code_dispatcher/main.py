@@ -1828,6 +1828,8 @@ def _alt_llm_keep_warm_loop() -> None:
             try:
                 ok = llm_backend.prewarm_hailo(wait_ready_sec=wait_s, timeout=240.0)
             finally:
+                if pause != "recording":
+                    npu_share._warm_last_done[0] = time.monotonic()
                 npu_share._warm_inflight.clear()
             took = time.time() - t0
             print(f"[NpuShare] 輪流模式{what} {llm_backend.hailo_model()}：{'OK' if ok else '失敗'} ({took:.1f} s)", flush=True)

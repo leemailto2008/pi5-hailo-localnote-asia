@@ -263,6 +263,7 @@ def release_llm_for_recording(reason: str = "錄音開始") -> bool:
 ALT_RELEASE_ON_SETTING = os.environ.get("PI5_ALT_RELEASE_ON_WHISPER_SETTING", "1").strip().lower() not in ("0", "false", "off", "no")
 ALT_RELEASE_MIN_IDLE_S = 60.0
 _warm_inflight = threading.Event()
+_warm_last_done = [0.0]   # 上一次閒置保溫請求結束的 time.monotonic()：保溫自己的 1 token 不算「剛用過 LLM」
 
 
 def release_llm_for_next_whisper(next_sensevoice_only: bool, npu_busy: bool) -> bool:
@@ -275,7 +276,9 @@ def release_llm_for_next_whisper(next_sensevoice_only: bool, npu_busy: bool) -> 
         return False
     if not _warm_inflight.is_set():
         idle = llm_backend.hailo_idle_seconds()
-        if idle is not None and idle < ALT_RELEASE_MIN_IDLE_S:   # 會後翻譯／潤稿剛用過或正在用
+        since_warm = time.monotonic() - _warm_last_done[0] if _warm_last_done[0] else None
+        last_was_warm = idle is not None and since_warm is not None and abs(since_warm - idle) < 2.0
+        if idle is not None and idle < ALT_RELEASE_MIN_IDLE_S and not last_was_warm:   # 會後翻譯／潤稿剛用過或正在用
             return False
         if llm_backend.hailo_model_loaded() is False:            # 本來就不在 NPU 上
             return False
