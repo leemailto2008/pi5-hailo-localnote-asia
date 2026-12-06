@@ -57,7 +57,11 @@ def test_summary_may_use_cpu(monkeypatch):
     monkeypatch.setattr(mm, "SUMMARY_DUAL_MAP", True)
     assert mm.summary_may_use_cpu("zh") is True       # 中文兩路同時：CPU 那一路會用
     assert mm.summary_may_use_cpu("zh", hierarchical=False) is False   # 短會議單次整理不開 CPU 那一路
-    assert mm.summary_may_use_cpu("en") is False      # 英文不走兩路同時
+    assert mm.summary_may_use_cpu("en") is False      # 英文預設不走兩路同時 (PI5_SUMMARY_DUAL_LANGS 預設 zh)
+    monkeypatch.setattr(mm, "SUMMARY_DUAL_LANGS", frozenset({"zh", "en"}))
+    assert mm.summary_may_use_cpu("en") is True       # PI5_SUMMARY_DUAL_LANGS=zh,en：英文也開兩路，高精度逐字稿等紀要做完
+    assert mm.summary_may_use_cpu("fr") is False
+    monkeypatch.setattr(mm, "SUMMARY_DUAL_LANGS", frozenset({"zh"}))
     monkeypatch.setattr(mm, "SUMMARY_DUAL_MAP", False)
     healthy["hailo"] = False
     assert mm.summary_may_use_cpu("zh") is True       # Hailo 不能用 → 紀要退回 CPU Ollama

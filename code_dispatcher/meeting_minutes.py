@@ -222,6 +222,10 @@ async def _stream_map_notes_once(prompt: str, keep_alive: Optional[int] = None, 
 # → 「變快但記憶體變差」，依「沒有變差才採用」先關（見 BIG_CHANGE_STATUS #43）。
 # 2026-11-16 08:42 使用者決定：開，e2e RAM 門檻跟著調（tools/e2e/thresholds.json ram_peak_mb_max）。PI5_SUMMARY_DUAL_MAP=0 關閉。
 SUMMARY_DUAL_MAP = os.environ.get("PI5_SUMMARY_DUAL_MAP", "1") == "1"
+# 長會議逐段整理開兩路的語言 (逗號分隔，預設只有中文)。其他外語 CPU qwen2.5:3b 會寫成原文語言 (12-03 西文)，不要開。
+# 英文 (12-06 .228 dual_en_ab2，en_30min 兩份逐字稿各 2 輪、4B 常駐)：紀要 413.5 → 200.3 s，但紀要事實 135.8 → 127.3 (−6%；
+# 摘要 −8%、待辦 −19%)，recap／topic 都 1.0 → 預設不開，要快可設 PI5_SUMMARY_DUAL_LANGS=zh,en。短會議切兩半仍只看中文。
+SUMMARY_DUAL_LANGS = frozenset(x.strip() for x in os.environ.get("PI5_SUMMARY_DUAL_LANGS", "zh").split(",") if x.strip())
 DUAL_MAP_POLL_S = 0.5
 # 最後剩一段時給「預計比較早做完」的那一路 (2026-11-15 服務內 GS3 30 分：Hailo 做完第 3 段的同一秒 CPU 搶到第 4 段，
 # CPU 做了 58 s、Hailo 閒著 → 整理 172 s；同一份實驗稿 Hailo 4 段、CPU 2 段時 142–146 s)。還沒量到時用 .228 實測的每段秒數。
@@ -270,6 +274,7 @@ def inflight_eta(now: float, hailo_t0: Optional[float], hailo_loading: bool, hai
 # 12-06 .228 英文 30 分同一份逐字稿 3 輪 4B 輸出離線重放 (replay_assemble.py)：紀要 facts 128／134／139 → 139／150／143、topic 1.0 不變。
 SUMMARY_EN_DENSE_FIRST = os.environ.get("PI5_SUMMARY_EN_DENSE_FIRST", "1").strip().lower() not in ("0", "false", "off", "no")
 EN_4B_SEC_PER_CHAR = 0.0173   # 英文 4B 逐段 (只有 Hailo) 每字秒數，見 estimate_summary_seconds
+EN_4B_DUAL_SEC_PER_CHAR = 0.0094   # 英文 4B＋CPU 兩路 (PI5_SUMMARY_DUAL_LANGS 有 en 時) 每字秒數
 LLM_LOAD_EST_S = 70.0   # 輪流 NPU 模式錄完重新載入 qwen3:4b (.228 實測 67–74 s；.229 16 GB 主機較快)
 # 短會議 (不超過單次上限) 也切兩半、4B＋CPU 兩路同時抽重點 (2026-12-05 .228 short_dual_ab／ab2，中文 3／5 分逐字稿 665–1057 字)：
 # 4B 單次整理 107–162 s (約 2 token/s 寫 250–340 token)，比 10 分會議分段兩路還慢；切兩半 (本程式路徑，5 份×2 輪) 40–75 s，
@@ -309,7 +314,11 @@ def estimate_summary_seconds(chars: int, hierarchical: bool, dual: bool = False,
         est = max(25.0, chars * 0.034)
     else:
         est = max(25.0, chars * 0.09)
-    if big_model and hierarchical and dual:
+    if big_model and hierarchical and dual and lang != "zh":
+        # 英文 4B＋CPU 兩路 (PI5_SUMMARY_DUAL_LANGS 加 en 才會開)：12-06 .228 dual_en_ab2 en_30min (約 21,400 字) 4 次 195–213 s
+        # ≈ 0.0094 s／字；照下面中文兩路的式子會估 768 s
+        est = max(25.0, chars * EN_4B_DUAL_SEC_PER_CHAR)
+    elif big_model and hierarchical and dual:
         # 4B＋CPU 兩路 (12-05 .228 實測擬合)：不載入 10 分 (2,140 字) 88–108 s、30 分 (6,047 字) 221–246 s
         # (舊式 ×1.25 估 96／202 s：30 分網頁在 94%「剩 1 秒」停約 70 s)；60 分預先整理後剩 1,565 字 72 s。
         est = 23.5 + chars * 0.0348
@@ -483,7 +492,7 @@ def summary_may_use_cpu(lang: str, hierarchical: bool = True) -> bool:
     不會用到時 main.py 在整理的同時就開始高精度逐字稿 (CPU)，不必等紀要做完。
     hierarchical=False (短會議單次整理) 不會開 CPU 那一路。"""
     import llm_backend
-    if SUMMARY_DUAL_MAP and lang == "zh" and hierarchical:
+    if SUMMARY_DUAL_MAP and lang in SUMMARY_DUAL_LANGS and hierarchical:
         return True
     return not (llm_backend.PREFERRED_BACKEND == "hailo" and llm_backend.is_backend_healthy(llm_backend.HAILO_BACKEND))
 
@@ -1914,7 +1923,7 @@ class MeetingJobManager:
             summary_model = _hailo_summary_model()
             est_total_llm_sec = estimate_summary_seconds(self._summary_est_chars(transcript, is_long_hierarchical, summary_lang),
                                                          is_long_hierarchical,
-                                                         dual=SUMMARY_DUAL_MAP and summary_lang == "zh",
+                                                         dual=SUMMARY_DUAL_MAP and summary_lang in SUMMARY_DUAL_LANGS,
                                                          big_model="4b" in summary_model.lower(), lang=summary_lang,
                                                          load_s=LLM_LOAD_EST_S if llm_load_first else 0.0)
             self.status.metrics["summary_est_s"] = round(est_total_llm_sec, 1)   # 進度條預估，e2e 記下來和 llm_duration 比
@@ -2488,9 +2497,9 @@ class MeetingJobManager:
                 cpu_alive[0] = False
 
         workers = [hailo_worker()]
-        # 只用在中文：英文長會議 CPU qwen2.5:3b 的重點會寫成「- Budget:」再接幾行子項目，compact_notes 拆成好幾條沒頭沒尾的重點
-        # (2026-11-15 en_long 實錄切兩段試跑，見 BIG_CHANGE_STATUS #36)；英文照舊只用 Hailo。
-        if SUMMARY_DUAL_MAP and lang == "zh" and len(todo) >= 2 and not _recording_active() \
+        # 預設只用在中文 (SUMMARY_DUAL_LANGS)：英文長會議 1.7B 時期 CPU qwen2.5:3b 的重點寫成「- Budget:」再接幾行子項目
+        # (2026-11-15，BIG_CHANGE_STATUS #36)；12-06 4B 時期格式正常、快一倍但紀要事實 −6%，預設照舊只用 Hailo。
+        if SUMMARY_DUAL_MAP and lang in SUMMARY_DUAL_LANGS and len(todo) >= 2 and not _recording_active() \
                 and await asyncio.to_thread(_dual_map_available):
             workers.append(cpu_lane())
         await asyncio.gather(*workers)
