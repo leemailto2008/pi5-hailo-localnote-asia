@@ -206,6 +206,11 @@ class LanguageMemory:
         n = langs.count(best)
         return best if n >= 3 and n >= 0.6 * len(langs) else None
 
+    def seen(self, lang: str) -> bool:
+        """這場最近有沒有出現過這個語言的片。"""
+        now = self.clock()
+        return any(lg == lang for t, lg in self._items if now - t <= self.forget_sec)
+
 
 # 語音偵測 (VAD)：用 faster-whisper 內建的 Silero VAD (CPU 備援路徑本來就以 vad_filter 使用)，找不到語音的切片不送 NPU。
 #   PI5_WHISPER_VAD=0 關閉；faster-whisper 未安裝時只用上面的 RMS 門檻。
@@ -1165,8 +1170,14 @@ class HailoWhisperEngine(WhisperEngineInterface):
         if memory is None:
             memory = self._lang_memory = LanguageMemory()
         detected, main = text_language(raw_text), memory.dominant()
+        zh_seen = memory.seen("zh")
         memory.add(detected)
         if not (needs_zh_retry(raw_text) and main in ("zh", None)):
+            return raw_text, None
+        if main is None and detected in ("ja", "ko") and not zh_seen and not env_off("PI5_WHISPER_KEEP_JA_KO_AT_START"):
+            # 這場還看不出主要語言、也還沒有中文片，輸出明確是日／韓文 (text_language) 就照原樣 (12-07)：原本開頭一律改用 zh 重解，
+            # 日文會議前 3 片 (LanguageMemory 要 3 片) 被翻成中文 (.228 ja_short 自動＋Whisper-Medium：cer_num 0.226、紀要 recap 0.5／topic 0.25)。
+            # Medium 自動偵測 57 場中文母帶開頭各 6 片 (數位／GS3／藍牙) 沒有一片輸出假名或諺文；主要語言是 zh 的會議照舊重解。
             return raw_text, None
         logger.info(f"[HailoWhisper] auto language produced kana/hangul in a {main or 'new'} meeting, retry with zh: {raw_text!r}")
         return self._s2t.generate_all_text(**dict(gen_kwargs, language="zh")) or "", "zh"

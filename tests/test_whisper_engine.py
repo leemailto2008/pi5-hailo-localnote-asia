@@ -77,7 +77,8 @@ def test_penalty_1_is_not_passed_for_old_hailort(fake_engine):
 
 
 def test_kana_output_is_retried_with_zh(fake_engine):
-    e = fake_engine(["これはテストです", "這是測試"])
+    # 中文會議裡 (主要語言 zh) 輸出假名才重解；會議開頭還沒有中文片時明確的日文照原樣 (12-07，test_memory_follows_the_auto_output)
+    e = _memory_engine(fake_engine, ["zh"] * 3, ["これはテストです", "這是測試"])
     r = e.transcribe(_speech(), language="auto", repetition_penalty=1.1)
     assert [c["language"] for c in e._s2t.calls] == [None, "zh"]
     assert r["text"] == "這是測試" and r["language"] == "zh"
@@ -779,12 +780,30 @@ def test_english_output_is_never_retried(fake_engine):
 
 
 def test_memory_follows_the_auto_output(fake_engine):
-    e = fake_engine(["日本の製品やサービスが", "中文重解"] * 3 + ["日本の製品やサービスです"])
-    for _ in range(3):                          # 一開始還看不出主要語言：照舊改用 zh 重解
-        e.transcribe(_speech(), language="auto")
-    assert [c["language"] for c in e._s2t.calls] == [None, "zh"] * 3
-    e.transcribe(_speech(), language="auto")    # 三片都是日文 → 這場是日文會議，不再重解
-    assert e._s2t.calls[-1]["language"] is None and len(e._s2t.calls) == 7
+    e = fake_engine(["日本の製品やサービスが"] * 4)
+    for _ in range(4):                          # 一開始還看不出主要語言、也沒有中文片：明確的日文照原樣 (12-07；原本前 3 片改用 zh 重解)
+        r = e.transcribe(_speech(), language="auto")
+        assert "製品" in r["text"]
+    assert [c["language"] for c in e._s2t.calls] == [None] * 4
+
+
+def test_japanese_at_start_after_chinese_slice_is_still_retried(fake_engine):
+    e = _memory_engine(fake_engine, ["zh"], ["日本の製品やサービスが", "中文重解"])   # 這場已經有中文片：照舊改用 zh 重解
+    r = e.transcribe(_speech(), language="auto")
+    assert [c["language"] for c in e._s2t.calls] == [None, "zh"] and r["text"] == "中文重解"
+
+
+def test_keep_ja_ko_at_start_can_be_turned_off(fake_engine, monkeypatch):
+    monkeypatch.setenv("PI5_WHISPER_KEEP_JA_KO_AT_START", "0")
+    e = fake_engine(["日本の製品やサービスが", "中文重解"])
+    e.transcribe(_speech(), language="auto")
+    assert [c["language"] for c in e._s2t.calls] == [None, "zh"]
+
+
+def test_weak_kana_at_start_is_still_retried(fake_engine):
+    e = fake_engine(["今天開會キ討論預算和人力的安排", "今天開會討論預算和人力的安排"])   # 中文裡一個假名 (text_language＝zh)：照舊重解
+    e.transcribe(_speech(), language="auto")
+    assert [c["language"] for c in e._s2t.calls] == [None, "zh"]
 
 
 def test_medium_long_slice_is_split_in_two(fake_engine, monkeypatch):
