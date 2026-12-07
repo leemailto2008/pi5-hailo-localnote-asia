@@ -18,7 +18,9 @@ refine_transcript.py — 錄音結束後的高精度逐字稿：SenseVoice 重�
 """
 
 import asyncio
+import bisect
 import collections
+import difflib
 import json
 import logging
 import os
@@ -244,7 +246,10 @@ LIVE_WHISPER_SUFFIX = ".live_whisper.json"
 #     (12-07 .229：0.6B 耗時約音檔長 0.9 倍、1.7B 約 1.9 倍)。
 #   whisper：Hailo Whisper 即時稿的文字 (NPU 錄完要讓給 LLM，不重跑)；這場即時稿不是 Whisper 時改用 SenseVoice。
 # 選的引擎不支援這場的語系 (SenseVoice＋法／西／馬來／阿拉伯文)、或這台不能用時改用即時稿文字或 SenseVoice，結果的 asr 欄位會寫實際用的。
-# 分句、分說話人一律照舊 (VAD＋CAM++)；Qwen3-ASR、Whisper 沒有逐字時間，字平均分在切片裡 (sv_lang_guard.pseudo_tokens)。
+# 分句、分說話人一律照舊 (VAD＋CAM++)。Qwen3-ASR、Whisper 沒有逐字時間：SenseVoice 認得的語系 (自動／中／粵／英／日／韓) 照常用
+# SenseVoice 辨識一次 (即時稿是 SenseVoice 就沿用，不必重跑)，只借它的逐字時間 (retime_tokens：兩份文字逐字比對後把時間轉過去)；
+# 其他語系字平均分在切片裡 (spread_tokens)。12-07 .228 中文 3 分：平均分時「第一個｜議題是供應商」「請理｜協理」被切到不同說話人、
+# 「十｜二月三日」拆成 102 月 3 日。
 REFINE_ASR_CHOICES = ("sensevoice", "qwen06", "qwen17", "whisper")
 REFINE_ASR_DEFAULT = "sensevoice"
 REFINE_ASR_ENV = "PI5_REFINE_ASR_ENGINE"     # run_in_subprocess 用它把設定帶進子行程
@@ -318,17 +323,117 @@ _NO_SPACE_SCRIPT_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")       # 中文
 _NO_SPACE_TOKEN_RE = re.compile(r"\s*(?:[0-9A-Za-z]+(?:[.,'%\-][0-9A-Za-z]+)*|\S)")
 
 
-def spread_tokens(text: str, start: float, end: float) -> Tuple[List[str], List[float]]:
-    """沒有逐字時間的文字 → (tokens, times)，平均分在 [start, end)；tokens 接起來 strip() 後等於 text.strip()。
+def alt_tokens(text: str) -> List[str]:
+    """沒有逐字時間的文字切成 token，接起來 strip() 後等於 text.strip()。
     中文、日文一個字一個 token (夾在裡面的英數整個詞一個)，其他文字照 sv_lang_guard.pseudo_tokens (空白分隔的詞)。
     pseudo_tokens 只要文字裡有空白就照空白分：「好，我們開始 ABC 會議」只有 3 個 token，分句時整段歸到同一句。"""
     from sv_lang_guard import pseudo_tokens
     t = (text or "").strip()
+    if not t:
+        return []
     if not _NO_SPACE_SCRIPT_RE.search(t):
-        return pseudo_tokens(t, start, end)
-    toks = _NO_SPACE_TOKEN_RE.findall(t)
+        return list(pseudo_tokens(t, 0.0, 0.0)[0])
+    return _NO_SPACE_TOKEN_RE.findall(t)
+
+
+def spread_tokens(text: str, start: float, end: float) -> Tuple[List[str], List[float]]:
+    """沒有逐字時間的文字 → (tokens, times)，平均分在 [start, end)。沒有參考時間可借時用 (SenseVoice 不支援的語系)。"""
+    toks = alt_tokens(text)
+    if not toks:
+        return [], []
     step = max(0.0, end - start) / len(toks)
     return toks, [start + i * step for i in range(len(toks))]
+
+
+RETIME_MIN_ANCHOR_RATIO = 0.3    # 對得上參考的 token 不到這個比例 (不同語言、參考是底噪) 就不借時間，照平均分
+RETIME_EDGE_STEP_S = 0.2         # 開頭／結尾沒對上的 token 貼著最近對上的字排，每個隔這麼久 (中文一個字約 0.2 s)
+RETIME_MARGIN_S = 0.5            # 參考的字取切片前後各這麼久 (兩邊切片位置不同、時間有誤差)
+RETIME_PAUSE_S = 0.6             # 前後兩個對上的字隔這麼久以上當作中間有停頓 (VAD 切句的最短靜音 0.25 s＋字本身的長度)
+_ALIGN_DROP_RE = re.compile(r"[\W_]+")
+
+
+def _align_key(s: str) -> str:
+    """逐字比對用：去掉標點、空白 (含 SenseVoice 的 ▁)，英文不分大小寫。"""
+    return _ALIGN_DROP_RE.sub("", s).lower()
+
+
+def retime_tokens(text: str, start: float, end: float,
+                  ref: Sequence[Tuple[float, str]]) -> Tuple[List[str], List[float]]:
+    """沒有逐字時間的文字 (Qwen3-ASR、Whisper 即時稿) 借參考辨識 (SenseVoice) 的逐字時間。
+    ref：[(時間, 字)]，時間跟 start／end 同一個基準、已排序。text 的字跟 ref 的字逐字比對 (difflib；去標點空白、不分大小寫)：
+    對得上的字拿參考的時間；中間對不上的 (同音字、數字寫法不同、參考漏字) 在前後對上的字之間平均分，
+    但前後隔著停頓 (≥ RETIME_PAUSE_S) 而且這串裡有標點時，停頓多半就在標點處：最後一個標點 (含) 之前的貼著前一個對上的字、
+    之後的貼著下一個對上的字 (「…百分之九十。請理協理…」參考聽成「情禮協力」：平均分時「請理」落在停頓前、分給前一個說話人)；
+    開頭／結尾對不上的貼著最近對上的字排 (不往切片邊緣的靜音裡散)。
+    對得上的 token 不到 RETIME_MIN_ANCHOR_RATIO 就照 spread_tokens 平均分。回 (tokens, times)，times 不遞減、落在 [start, end]。"""
+    toks = alt_tokens(text)
+    if not toks:
+        return [], []
+    hyp_chars: List[str] = []
+    owner: List[int] = []
+    for k, tok in enumerate(toks):
+        for ch in _align_key(tok):
+            hyp_chars.append(ch)
+            owner.append(k)
+    ref_chars: List[str] = []
+    ref_times: List[float] = []
+    for t, piece in ref:
+        for ch in _align_key(piece):
+            ref_chars.append(ch)
+            ref_times.append(float(t))
+    anchors: Dict[int, float] = {}
+    if hyp_chars and ref_chars:
+        matcher = difflib.SequenceMatcher(None, hyp_chars, ref_chars, autojunk=False)
+        for a, b, size in matcher.get_matching_blocks():
+            for d in range(size):
+                anchors.setdefault(owner[a + d], ref_times[b + d])   # token 第一個對上的字的時間
+    if len(anchors) < RETIME_MIN_ANCHOR_RATIO * len(toks):
+        return spread_tokens(text, start, end)
+    clamp = lambda t: min(max(t, start), end)   # noqa: E731
+    known = sorted(anchors)
+    times = [0.0] * len(toks)
+    first, last = known[0], known[-1]
+    for j in range(first):                       # 開頭沒對上的：貼在第一個對上的字前面
+        times[j] = clamp(anchors[first] - RETIME_EDGE_STEP_S * (first - j))
+    for j in range(last + 1, len(toks)):         # 結尾沒對上的：貼在最後一個對上的字後面
+        times[j] = clamp(anchors[last] + RETIME_EDGE_STEP_S * (j - last))
+    prev_k, prev_t = first, clamp(anchors[first])
+    times[first] = prev_t
+    for k in known[1:]:
+        t = max(clamp(anchors[k]), prev_t)       # 不遞減
+        gap = k - prev_k
+        cut = next((j for j in range(k - 1, prev_k, -1) if _is_punct_token(toks[j])), None)
+        if cut is not None and t - prev_t >= RETIME_PAUSE_S:
+            for j in range(prev_k + 1, cut + 1):         # 標點 (含) 之前：接在前一個對上的字後面
+                times[j] = min(prev_t + RETIME_EDGE_STEP_S * (j - prev_k), t)
+            for j in range(cut + 1, k):                  # 標點之後：排在下一個對上的字前面
+                times[j] = max(t - RETIME_EDGE_STEP_S * (k - j), prev_t)
+        else:
+            for j in range(prev_k + 1, k):
+                times[j] = prev_t + (t - prev_t) * (j - prev_k) / gap
+        times[k] = t
+        prev_k, prev_t = k, t
+    for j in range(1, len(times)):               # 保證不遞減 (貼兩邊排的字多、間隔短時會交錯)
+        times[j] = max(times[j], times[j - 1])
+    return toks, times
+
+
+def retime_decoded(alt: Sequence[Tuple[int, int, str, str, List[str], List[float]]],
+                   ref_decoded: Sequence[Tuple[int, int, str, str, List[str], List[float]]]
+                   ) -> List[Tuple[int, int, str, str, List[str], List[float]]]:
+    """alt (decode_alt_engine 的結果，字平均分) 每片換上參考辨識 ref_decoded (SenseVoice，有逐字時間) 的時間。
+    兩邊的切片位置可以不同：參考的字照絕對時間排成一條，每片取它前後 RETIME_MARGIN_S 內的字來比對 (retime_tokens)。"""
+    timeline = sorted((i0 / SAMPLE_RATE + float(t), tok) for i0, _i1, _text, _lang, toks, tms in ref_decoded
+                      if len(toks) == len(tms) for tok, t in zip(toks, tms))
+    stamps = [t for t, _tok in timeline]
+    out: List[Tuple[int, int, str, str, List[str], List[float]]] = []
+    for a, b, text, tag, _toks, _tms in alt:
+        s, e = a / SAMPLE_RATE, b / SAMPLE_RATE
+        lo = bisect.bisect_left(stamps, s - RETIME_MARGIN_S)
+        hi = bisect.bisect_right(stamps, e + RETIME_MARGIN_S)
+        toks, tms = retime_tokens(text, s, e, timeline[lo:hi])
+        out.append((a, b, text, tag, toks, [t - s for t in tms]))
+    return out
 
 
 def decode_alt_engine(samples, engine: str, live_text: Optional[Sequence[Dict[str, Any]]], language: str,
@@ -797,7 +902,8 @@ def transcribe(samples, should_stop: StopFn = None, on_progress: ProgressFn = No
     live_slices（load_live_asr）：pause 模式改用錄音時的切片，SenseVoice 已辨識過的片直接沿用（見 LIVE_ASR_REUSE）；
     whisper_live（即時稿選 Whisper 的場次，load_live_asr(..., LIVE_WHISPER_SUFFIX)）：沒有 live_slices 時，
     SenseVoice 不支援的語言改用 Whisper 即時稿的文字（apply_whisper_live）。
-    engine：sensevoice (預設，下面的流程)；qwen06／qwen17／whisper → 每片的文字改由 decode_alt_engine 提供 (分句、分說話人照舊)。
+    engine：sensevoice (預設，下面的流程)；qwen06／qwen17／whisper → 每片的文字改由 decode_alt_engine 提供 (分句、分說話人照舊)；
+    SenseVoice 認得的語系這時仍照下面的流程辨識一次 (有 live_slices 就沿用)，只借逐字時間 (retime_decoded)。
     stats 填入 reused_slices／decoded_slices。"""
     import sherpa_onnx
 
@@ -917,7 +1023,9 @@ def transcribe(samples, should_stop: StopFn = None, on_progress: ProgressFn = No
         all_times: List[float] = []
         spans: List[Tuple[float, float]] = []
         from audio_splice import live_slice_is_quiet
-        if alt_engine:
+        # 選定引擎沒有逐字時間：SenseVoice 認得這個語系就照常辨識一次當時間參考 (timing_ref)，不認得就不跑 SenseVoice
+        timing_ref = alt_engine and not force_whisper
+        if alt_engine and not timing_ref:
             slices = []
         elif live_slices:
             slices = [(int(s["s"]), int(s["s"]) + int(s["n"])) for s in live_slices]
@@ -926,11 +1034,14 @@ def transcribe(samples, should_stop: StopFn = None, on_progress: ProgressFn = No
         reused = 0
         # (i0, i1, text, lang, tokens, timestamps)；底噪片不列入
         decoded: List[Tuple[int, int, str, str, List[str], List[float]]] = []
+        alt: Optional[List[Tuple[int, int, str, str, List[str], List[float]]]] = None
         if alt_engine:
-            alt = decode_alt_engine(samples, engine, whisper_live, language, should_stop, on_progress, stats)
+            # 進度：選定引擎的辨識佔 10–77.5%，之後 SenseVoice 時間參考佔 77.5–100% (沒有時間參考時整段 10–100%)
+            alt_progress = ((lambda f: on_progress(0.1 + (f - 0.1) * 0.75)) if on_progress is not None and timing_ref
+                            else on_progress)
+            alt = decode_alt_engine(samples, engine, whisper_live, language, should_stop, alt_progress, stats)
             if alt is None:
                 return None
-            decoded = alt
         for n, (i0, i1) in enumerate(slices):
             if should_stop is not None and should_stop():
                 return None
@@ -957,7 +1068,8 @@ def transcribe(samples, should_stop: StopFn = None, on_progress: ProgressFn = No
             elif res.text.strip():
                 decoded.append((i0, i1, res.text, getattr(res, "lang", ""), list(res.tokens), list(res.timestamps)))
             if on_progress is not None:
-                on_progress(0.1 + 0.9 * (n + 1) / len(slices))
+                frac = (n + 1) / len(slices)
+                on_progress(0.775 + 0.225 * frac if alt_engine else 0.1 + 0.9 * frac)
         if stats is not None and not alt_engine:
             stats.update(reused_slices=reused, decoded_slices=len(slices) - reused)
         if live_slices and not alt_engine:
@@ -982,8 +1094,9 @@ def transcribe(samples, should_stop: StopFn = None, on_progress: ProgressFn = No
                                 i0 / SAMPLE_RATE, i1 / SAMPLE_RATE, old_lang, major, old_text, res.text)
                     decoded[k] = (i0, i1, res.text, major, list(res.tokens), list(res.timestamps))
                 del fixed
-        if alt_engine:
-            pass   # 每片已經是選定引擎的文字
+        if alt is not None:
+            # 字用選定引擎的；decoded 這時是 SenseVoice 的辨識結果 (有逐字時間)，只拿來借時間
+            decoded = retime_decoded(alt, decoded) if timing_ref else list(alt)
         elif live_slices:
             decoded = apply_whisper_choices(decoded, slices, live_slices)
         elif whisper_live:
@@ -1381,13 +1494,16 @@ def refine(path: str, should_stop: StopFn = None,
     live_name = {"qwen06": "Qwen3-ASR-0.6B", "qwen17": "Qwen3-ASR-1.7B", "whisper": "Hailo Whisper"}.get(live_eng, "Hailo Whisper")
     out["asr_engine"] = engine
     out["asr_engine_pref"] = pref
+    # 選定引擎沒有逐字時間：SenseVoice 認得的語系借它的逐字時間，其他語系字平均分在切片裡
+    alt_timing = ("逐字時間借 SenseVoice" if asr_lang in ("", "auto", "zh", "yue", "en", "ja", "ko")
+                  else "沒有逐字時間（SenseVoice 不支援這個語系），字平均分在切片裡")
     if engine in ("qwen06", "qwen17"):
         import qwen_worker
         reuse = "沿用即時稿文字" if live_eng == engine else "從母帶重新辨識"
-        out["asr"] = f"{qwen_worker.label(engine, live=False)}，{reuse}；時間與分句用 VAD"
+        out["asr"] = f"{qwen_worker.label(engine, live=False)}，{reuse}；{alt_timing}"
         out["engine"] = f"{qwen_worker.NAMES[engine]} + CAM++（CPU）"
     elif engine == "whisper":
-        out["asr"] = "Hailo Whisper 即時稿文字；時間與分句用 VAD"
+        out["asr"] = f"Hailo Whisper 即時稿文字；{alt_timing}"
         out["engine"] = "Hailo Whisper 即時稿 + CAM++"
     elif asr_lang in ("zh", "yue", "en", "ja", "ko"):
         out["asr"] = out["asr"].replace(f"語言 {ASR_LANGUAGE}", f"語言 {asr_lang}")
@@ -1396,7 +1512,7 @@ def refine(path: str, should_stop: StopFn = None,
     if note:
         out["asr"] = f"{out['asr']}（{note}）"
         out["asr_engine_note"] = note
-    sentences = transcribe(samples, should_stop, lambda f: report("asr", f), live_slices=live if engine == "sensevoice" else None,
+    sentences = transcribe(samples, should_stop, lambda f: report("asr", f), live_slices=live,
                            stats=asr_stats, whisper_live=whisper_live, language=asr_lang, engine=engine)
     out["asr_s"] = round(time.time() - t0, 1)
     out["asr_reused_slices"] = asr_stats.get("reused_slices", 0)
