@@ -224,3 +224,17 @@ def test_retime_tokens_equal_length_substitution_borrows_time_one_to_one():
     assert at["理"] == pytest.approx(14.25) and times == sorted(times)                 # 理↔力 也是一對一
     # 只有替換、沒有任何完全相同的字：不是同一段話，照平均分
     assert rt.retime_tokens("甲乙丙丁", 0.0, 4.0, [(1.0, "子"), (2.0, "丑"), (3.0, "寅"), (3.5, "卯")]) == rt.spread_tokens("甲乙丙丁", 0.0, 4.0)
+
+
+def test_retime_tokens_matches_traditional_text_against_simplified_reference():
+    """12-07 .229 實例：SenseVoice 的原始 token 是簡體，Qwen3-ASR 的字已轉成台灣繁體。不統一字體時 14 個 token 只有 4 個字相同
+    (不到三成) → 整片退回平均分，「請理」排在切片開頭 (停頓前)、分給前一個說話人。"""
+    pytest.importorskip("opencc")
+    ref = [(21.80, "。"), (22.88, "情"), (23.06, "礼"), (23.36, "协"), (23.48, "力"), (23.72, "跟"), (23.90, "对"), (24.02, "方"),
+           (24.26, "确"), (24.44, "认"), (24.68, "，"), (24.98, "周"), (25.16, "五"), (25.40, "回"), (25.52, "报"), (26.30, "。")]
+    tokens, times = rt.retime_tokens("請理協理跟對方確認週五回報。", 21.76, 26.68, ref)
+    at = dict(zip(tokens, times))
+    assert at["請"] == pytest.approx(22.88) and at["協"] == pytest.approx(23.36)      # 請↔情 (等長替換)、協↔协 (繁簡)
+    assert at["對"] == pytest.approx(23.90) and at["週"] == pytest.approx(24.98) and at["報"] == pytest.approx(25.52)
+    assert min(times) >= 22.8                                                          # 沒有字落在 22.9 s 之前的停頓裡
+    assert rt._align_key("協理，對 ABC") == "协理对abc"

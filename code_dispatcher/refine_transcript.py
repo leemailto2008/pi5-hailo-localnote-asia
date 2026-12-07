@@ -352,9 +352,25 @@ RETIME_PAUSE_S = 0.6             # 前後兩個對上的字隔這麼久以上當
 _ALIGN_DROP_RE = re.compile(r"[\W_]+")
 
 
+_T2S: List[Any] = []   # OpenCC t2s 轉換器 (第一次用到才載入；沒裝 OpenCC 時放 None，不轉)
+
+
+def _to_simplified(s: str) -> str:
+    """繁體 → 簡體 (逐字比對用，不是輸出)：SenseVoice 的原始 token 是簡體，選定引擎的字已轉成台灣繁體。沒有 OpenCC 時原樣回傳。"""
+    if not _T2S:
+        try:
+            import opencc
+            _T2S.append(opencc.OpenCC("t2s.json"))
+        except Exception as e:   # 沒裝或設定檔不在：不轉 (對得上的字會變少，retime_tokens 可能退回平均分)
+            logger.warning("[refine] OpenCC t2s unavailable, aligning without script conversion: %s", e)
+            _T2S.append(None)
+    return _T2S[0].convert(s) if _T2S[0] is not None else s
+
+
 def _align_key(s: str) -> str:
-    """逐字比對用：去掉標點、空白 (含 SenseVoice 的 ▁)，英文不分大小寫。"""
-    return _ALIGN_DROP_RE.sub("", s).lower()
+    """逐字比對用：去掉標點、空白 (含 SenseVoice 的 ▁)，英文不分大小寫，中文統一成簡體 (協↔协、週↔周)。"""
+    key = _ALIGN_DROP_RE.sub("", s).lower()
+    return _to_simplified(key) if _NO_SPACE_SCRIPT_RE.search(key) else key
 
 
 def retime_tokens(text: str, start: float, end: float,
