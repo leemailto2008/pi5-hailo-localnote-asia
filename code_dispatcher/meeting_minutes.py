@@ -579,6 +579,12 @@ async def _premap_cpu_once(piece: str, idx: int, lang: str, should_stop: Callabl
     return text or ""
 
 
+def live_translate_allowed(alt: bool, llm_resident: Optional[Callable[[], bool]]) -> bool:
+    """這場能不能邊錄邊翻 (LLM 翻譯)：共用 NPU 模式一律可以；輪流模式只有 LLM 還留在 NPU 時可以
+    (llm_resident()：即時稿不用 NPU、沒有為 Whisper 卸掉 LLM；沒給＝不知道，當作不行)。"""
+    return not alt or (llm_resident is not None and bool(llm_resident()))
+
+
 def premap_alt_route(live_engine: Optional[str], llm_released: bool, lang: str, cpu_now: bool) -> str:
     """輪流模式錄音中預先整理這一段怎麼做：'wait' 引擎還沒定 (不知道收音來源)；'hailo' 即時稿不用 NPU (SenseVoice／Qwen3-ASR)、NPU 上是常駐的 LLM；
     'cpu' 這場用 Whisper、改用 CPU (SUMMARY_PREMAP_WHISPER_CPU，只做 SUMMARY_DUAL_LANGS)；
@@ -1647,7 +1653,8 @@ class MeetingJobManager:
             elif (m := _hailo_live_preloaded()):   # 選項 B 閒置時已換回錄音中模型，不必再換 (12-04)
                 self.status.metrics["hailo_model_live"] = m
                 self.status.metrics["hailo_live_preloaded"] = True
-            self._start_live_translate(job_id, npu_busy=_live_npu_busy, npu_shared=_live_npu_shared)
+            self._start_live_translate(job_id, npu_busy=_live_npu_busy, npu_shared=_live_npu_shared,
+                                       alt_llm_resident=lambda: not llm_released[0])
             if isinstance(self._live_tr, WhisperLiveTranslator):   # Whisper 翻譯引擎錄音中用 NPU：輪流模式先卸 LLM (12-04 demo)
                 _ensure_npu_for_whisper()
             chunk_worker_task = asyncio.create_task(_chunk_stt_worker())
@@ -2826,25 +2833,32 @@ class MeetingJobManager:
         return "## 摘要\n- 會議內容已完整保留於逐字稿\n\n## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| 確認逐字稿細節 | 全體 | 待定 |\n\n## 決議\n- 錄音與逐字稿存檔完成"
 
     def _start_live_translate(self, job_id: Optional[str], npu_busy: Callable[[], bool] = lambda: False,
-                              npu_shared: Callable[[], bool] = lambda: False) -> None:
-        """這場錄音的即時翻譯 (網頁選的目標語言；off 或 Hailo 不在時不開)。"""
+                              npu_shared: Callable[[], bool] = lambda: False,
+                              alt_llm_resident: Optional[Callable[[], bool]] = None) -> None:
+        """這場錄音的即時翻譯 (網頁選的目標語言；off 或 Hailo 不在時不開)。
+        alt_llm_resident (12-07)：輪流 NPU 模式下這場的 LLM 還留在 NPU 嗎 (即時稿不用 NPU：SenseVoice 固定語系、Qwen3-ASR)。
+        留著才翻；錄音中途被卸掉 (即時稿退回 Whisper) 就停。沒給＝輪流模式不翻 (原本的行為)。"""
         self._stop_live_translate(keep_tail=True)
         self.status.translation_live = None
-        mode = effective_live_translate_mode(load_live_translate_preference(), getattr(self, "_asr_lang", "auto"))
-        self.status.metrics["live_tr_mode"] = mode
-        if mode == "off":
-            return
         try:
             from npu_share import shared_group
             # Whisper 翻譯引擎 (PI5_LIVE_TRANSLATE_ENGINE=whisper，12-04 demo) 用 stt_worker 的 Whisper，不需要 LLM 共用群組
-            if LIVE_TRANSLATE_ENGINE != "whisper" and not shared_group():
-                print("[MeetingMinutes] 即時翻譯未啟用：沒有 Hailo (錄音中不可用 CPU 翻譯)")
-                self.status.metrics["live_tr_mode"] = "unavailable"
-                return
+            alt = LIVE_TRANSLATE_ENGINE != "whisper" and not shared_group()
         except Exception as e:
             print(f"[MeetingMinutes] 即時翻譯未啟用: {e}")
             self.status.metrics["live_tr_mode"] = "unavailable"
             return
+        # 輪流模式的目標語言另存一份、預設關 (live_translate.LIVE_TR_ALT_DEFAULT)
+        mode = effective_live_translate_mode(load_live_translate_preference(alt=alt), getattr(self, "_asr_lang", "auto"))
+        self.status.metrics["live_tr_mode"] = mode
+        if mode == "off":
+            return
+        if not live_translate_allowed(alt, alt_llm_resident):
+            print("[MeetingMinutes] 即時翻譯未啟用：輪流模式這場錄音中 NPU 給 Whisper 用，LLM 不在 (錄音中不可用 CPU 翻譯)")
+            self.status.metrics["live_tr_mode"] = "unavailable"
+            return
+        if alt:
+            self.status.metrics["live_tr_alt"] = True   # 輪流模式、LLM 常駐 NPU 時的即時翻譯 (用寫紀要的大模型)
 
         async def on_update(tr: LiveTranslator) -> None:
             try:   # 逐段結果存 RAM 磁碟 (localnote_state/<job>.live_tr.json，量測延遲／正確率用；零磁碟寫入)
@@ -2859,8 +2873,12 @@ class MeetingJobManager:
             await ws_manager.broadcast("translation_stream", {"job_id": job_id, "text": self.status.translation_live})
             self.notify_status_update()
 
+        def should_stop() -> bool:
+            # 輪流模式：LLM 中途被卸掉 (收音來源確定後即時稿退回 Whisper) 就停，再送請求會把 LLM 載回 NPU、Whisper 開不了
+            return self._cancellation_token.is_set() or not live_translate_allowed(alt, alt_llm_resident)
+
         tr = make_live_translator(mode, language=getattr(self, "_asr_lang", "auto"), on_update=on_update,
-                                  should_stop=self._cancellation_token.is_set, npu_busy=npu_busy, npu_shared=npu_shared)
+                                  should_stop=should_stop, npu_busy=npu_busy, npu_shared=npu_shared)
         self.status.metrics["live_tr_engine"] = "whisper" if isinstance(tr, WhisperLiveTranslator) else "llm"
         self._live_tr = tr
         self._live_tr_task = asyncio.create_task(tr.run())

@@ -360,3 +360,38 @@ def test_previous_tail_yields_to_new_meeting(monkeypatch):
 
     new, old = asyncio.run(scenario())
     assert order == ["新一段", "舊尾段"] and old.out == {0: "x"} and not new.pending() and not old.pending()
+
+
+def test_alternate_mode_target_is_stored_separately_and_defaults_off(tmp_path, monkeypatch):
+    """12-07：輪流 NPU 模式的即時翻譯目標另存一份、預設關 (共用模式預設 auto；沿用的話輪流模式每一場都自動開翻譯)。"""
+    monkeypatch.setattr(lt, "LIVE_TR_PATH", str(tmp_path / "live_translate.json"))
+    assert lt.load_live_translate_preference() == lt.LIVE_TR_DEFAULT and lt.load_live_translate_preference(alt=True) == "off"
+    lt.save_live_translate_preference("zh", alt=True)
+    assert lt.load_live_translate_preference(alt=True) == "zh" and lt.load_live_translate_preference() == lt.LIVE_TR_DEFAULT
+    lt.save_live_translate_preference("en")
+    assert lt.load_live_translate_preference() == "en" and lt.load_live_translate_preference(alt=True) == "zh"   # 兩份互不影響
+    lt.save_premap_with_translate(False)
+    assert lt.load_live_translate_preference(alt=True) == "zh" and lt.load_premap_with_translate() is False
+    try:
+        lt.save_live_translate_preference("fr", alt=True)
+        raise AssertionError("bad target accepted")
+    except ValueError:
+        pass
+
+
+def test_live_translate_allowed_in_alternate_mode_only_with_resident_llm():
+    """輪流模式只有 LLM 還留在 NPU (即時稿在 CPU 上) 時才能邊錄邊翻；中途被卸掉 (即時稿退回 Whisper) 就要停。"""
+    import meeting_minutes as mm
+    assert mm.live_translate_allowed(False, None) and mm.live_translate_allowed(False, lambda: False)     # 共用模式：照舊
+    assert not mm.live_translate_allowed(True, None)                                                       # 輪流、沒給狀態：不翻
+    released = [False]
+    resident = lambda: not released[0]   # noqa: E731
+    assert mm.live_translate_allowed(True, resident)
+    released[0] = True                                                                                    # 錄音中途為 Whisper 卸掉 LLM
+    assert not mm.live_translate_allowed(True, resident)
+
+
+def test_live_translate_api_saves_to_the_mode_specific_target():
+    src = open(os.path.join(os.path.dirname(__file__), "..", "code_dispatcher", "main.py"), encoding="utf-8").read()
+    assert "save_live_translate_preference, req.target, await asyncio.to_thread(_npu_alternate)" in src
+    assert "load_live_translate_preference(alt=alt)" in src

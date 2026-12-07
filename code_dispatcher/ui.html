@@ -1821,6 +1821,7 @@ function renderLiveAsr(cfg) {
 let npuMode = null;
 let npuWhisper = 'Whisper';
 let npuTrWhisper = false;   // 即時翻譯用 Whisper 內建翻譯 (PI5_LIVE_TRANSLATE_ENGINE=whisper，12-04 demo)
+let npuLlmResident = false; // 輪流模式下一場 LLM 會整場留在 NPU (即時稿在 CPU 上、不必用 Whisper 比對外語)：可以邊錄邊翻 (12-07)
 function npuWhisperName(cfg) {
   return (cfg && cfg.npu && cfg.npu.whisper) || 'Whisper';
 }
@@ -1833,6 +1834,7 @@ function renderNpuInfo(npu, live) {
   npuWhisper = npu.whisper || 'Whisper';
   let text, title;
   npuTrWhisper = npu.live_translate_engine === 'whisper';
+  npuLlmResident = npu.mode === 'alternate' && !npuTrWhisper && !!live && !!live.cpu && !live.probe && !live.unknown;
   if (npu.mode === 'alternate' && npuTrWhisper) {
     // 12-04 demo：錄音中的 Whisper 兼做即時翻譯 (Whisper 內建翻譯，只翻成英文)；即時稿用 SenseVoice
     text = `${npu.whisper} ↔ ${npu.llm}（輪流使用 NPU；即時翻譯：${npu.whisper}，只翻成英文）`;
@@ -1868,19 +1870,23 @@ function applyNpuModeToLiveTr() {
   const sel = $('liveTrSel');
   if (!sel) return;
   const alt = npuMode === 'alternate';
-  const trBlocked = alt && !npuTrWhisper;   // Whisper 翻譯引擎 (12-04 demo) 在輪流模式也能翻 (只翻成英文)
+  // Whisper 翻譯引擎 (12-04 demo) 在輪流模式也能翻 (只翻成英文)；即時稿在 CPU 上、LLM 常駐 NPU 時用 LLM 翻 (12-07)
+  const trBlocked = alt && !npuTrWhisper && !npuLlmResident;
   if (sel.dataset.title === undefined) sel.dataset.title = sel.title || '';
   sel.disabled = trBlocked;
-  sel.title = trBlocked ? '輪流使用 NPU 時錄音中不能即時翻譯（Whisper 獨占 NPU）'
-    : (alt ? '即時翻譯用錄音中的 Whisper（一律翻成英文；語系選英文時照抄原文）' : sel.dataset.title);
+  sel.title = trBlocked ? '輪流使用 NPU 時錄音中不能即時翻譯（Whisper 獨占 NPU）；即時稿改用 SenseVoice（固定語系）或 Qwen3-ASR 就能選'
+    : (alt && npuTrWhisper ? '即時翻譯用錄音中的 Whisper（一律翻成英文；語系選英文時照抄原文）'
+      : (alt ? '輪流模式：即時稿在 CPU 上跑、LLM 留在 NPU，可以邊錄邊翻（用寫紀要的大模型，比共用模式慢，翻譯會落後；這個模式預設關）'
+        : sel.dataset.title));
   const note = $('liveTrAltNote');
   if (note) note.style.display = trBlocked ? '' : 'none';
   const pm = $('liveTrPremap'), lab = pm && pm.closest('label');
-  if (pm) pm.disabled = alt;
+  const pmOff = alt && !npuLlmResident;   // LLM 常駐時錄音中會預先整理紀要，這個選項有作用
+  if (pm) pm.disabled = pmOff;
   if (lab) {
     if (lab.dataset.title === undefined) lab.dataset.title = lab.title || '';
-    lab.title = alt ? '輪流使用 NPU 時錄音中不翻譯、也不預先整理紀要（Whisper 獨占 NPU），這個選項沒有作用' : lab.dataset.title;
-    lab.style.opacity = alt ? '0.5' : '';
+    lab.title = pmOff ? '輪流使用 NPU 時錄音中不翻譯、也不預先整理紀要（Whisper 獨占 NPU），這個選項沒有作用' : lab.dataset.title;
+    lab.style.opacity = pmOff ? '0.5' : '';
   }
 }
 

@@ -1752,9 +1752,17 @@ class LiveTranslateRequest(BaseModel):
     premap: Optional[bool] = Field(default=None, description="即時翻譯開著時錄音中是否照常預先整理紀要 (false：翻譯較快、錄音後紀要較慢)")
 
 
+def _npu_alternate() -> bool:
+    """現在是不是輪流 NPU 模式 (即時翻譯的目標語言在這個模式另存一份，live_translate.LIVE_TR_ALT_DEFAULT)。"""
+    from npu_share import npu_models
+    return npu_models().get("mode") == "alternate"
+
+
 def _live_translate_config() -> Dict[str, Any]:
     from live_translate import LIVE_TR_CHOICES, load_live_translate_preference, load_premap_with_translate
-    return {"target": load_live_translate_preference(), "premap": load_premap_with_translate(), "choices": list(LIVE_TR_CHOICES)}
+    alt = _npu_alternate()
+    return {"target": load_live_translate_preference(alt=alt), "premap": load_premap_with_translate(), "choices": list(LIVE_TR_CHOICES),
+            "alt": alt}
 
 
 @app.get("/api/config/live_translate", tags=["Demo UI"])
@@ -1767,8 +1775,8 @@ async def get_live_translate_config() -> Dict[str, Any]:
 async def set_live_translate_config(req: LiveTranslateRequest) -> Dict[str, Any]:
     from live_translate import save_live_translate_preference, save_premap_with_translate
     try:
-        if req.target is not None:
-            await asyncio.to_thread(save_live_translate_preference, req.target)
+        if req.target is not None:   # 輪流模式存到輪流模式那一份 (預設關)，不動共用模式的設定
+            await asyncio.to_thread(save_live_translate_preference, req.target, await asyncio.to_thread(_npu_alternate))
         if req.premap is not None:
             await asyncio.to_thread(save_premap_with_translate, req.premap)
     except ValueError as e:

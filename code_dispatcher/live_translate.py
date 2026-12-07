@@ -64,15 +64,24 @@ def _write_pref(data: Dict[str, Any]) -> None:
     write_atomic(LIVE_TR_PATH, lambda f: json.dump(data, f))
 
 
-def load_live_translate_preference() -> str:
-    pref = _read_pref().get("target", LIVE_TR_DEFAULT)
-    return pref if pref in LIVE_TR_CHOICES else LIVE_TR_DEFAULT
+# 輪流 NPU 模式 (錄音中 Whisper 獨占 NPU、錄完才載 LLM) 的即時翻譯目標另存一份、預設關 (12-07)：
+# 這個模式只有「這場即時稿不用 NPU」(SenseVoice 固定語系、Qwen3-ASR) 時 LLM 才留在 NPU、能邊錄邊翻，而且用的是寫紀要的大模型
+# (qwen3:4b，比共用模式的 qwen3:1.7b 慢)、會跟錄音中預先整理紀要輪流用 NPU。沿用共用模式的預設 auto 的話每一場都自動開翻譯。
+LIVE_TR_ALT_DEFAULT = "off"
+_ALT_KEY = "target_alt"
 
 
-def save_live_translate_preference(target: str) -> str:
+def load_live_translate_preference(alt: bool = False) -> str:
+    """即時翻譯目標語言。alt＝輪流 NPU 模式的那一份 (預設 off)；共用模式預設 LIVE_TR_DEFAULT。"""
+    key, default = (_ALT_KEY, LIVE_TR_ALT_DEFAULT) if alt else ("target", LIVE_TR_DEFAULT)
+    pref = _read_pref().get(key, default)
+    return pref if pref in LIVE_TR_CHOICES else default
+
+
+def save_live_translate_preference(target: str, alt: bool = False) -> str:
     if target not in LIVE_TR_CHOICES:
         raise ValueError(f"target 必須是 {'/'.join(LIVE_TR_CHOICES)}")
-    _write_pref({**_read_pref(), "target": target})
+    _write_pref({**_read_pref(), (_ALT_KEY if alt else "target"): target})
     return target
 
 
