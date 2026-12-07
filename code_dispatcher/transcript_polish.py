@@ -161,6 +161,16 @@ def term_spans(text: str, terms: Sequence[str]) -> List[Tuple[int, int]]:
     return spans
 
 
+# 「百分之＋數字」MacBERT 不能改 (12-07)：Qwen3-ASR 的數字寫國字，.228 中文 3 分「已經完成百分之八十五」被改成「百分至八十五」
+# (之→至 同音，accept_homophone_edits 會收；常用詞保護只看 2 字詞，「分之」「之八」都不算)，數字因此對不上 (cer_num 2.58 → 2.91%)。
+_PERCENT_RE = re.compile(r"百分之(?=[零〇一二三四五六七八九十百千萬兩\d])")
+
+
+def percent_spans(text: str) -> List[Tuple[int, int]]:
+    """「百分之」後面接數字時這三個字的位置：MacBERT 的修改碰到就不收。"""
+    return [(m.start(), m.end()) for m in _PERCENT_RE.finditer(text)]
+
+
 def _touches(i1: int, i2: int, spans: Sequence[Tuple[int, int]]) -> bool:
     """原文 [i1, i2) 的修改是否碰到 spans；i1 == i2 是插入點，落在標籤內部才算。"""
     if i2 > i1:
@@ -538,8 +548,9 @@ async def _run_fix_csc(chunk: str, stats: Dict[str, Any], should_stop: Optional[
     out = await asyncio.to_thread(corrector.correct, chunk, should_stop)
     if out is None:
         return None
-    # MacBERT 只做等長換字；說話人標籤與會議詞彙 (terms) 不動
-    new_chunk, edits = accept_homophone_edits(chunk, out, protected_spans(chunk) + term_spans(chunk, terms), positional=True)
+    # MacBERT 只做等長換字；說話人標籤、會議詞彙 (terms)、「百分之＋數字」不動
+    new_chunk, edits = accept_homophone_edits(chunk, out, protected_spans(chunk) + term_spans(chunk, terms) + percent_spans(chunk),
+                                              positional=True)
     stats["accepted_edits"] += edits["accepted"]
     stats["rejected_edits"] += edits["rejected"]
     if CSC_PROTECT_WORDS == "jieba" and (freq := _word_freq()) is not None:   # 常用詞改成非詞：退回 (12-04)

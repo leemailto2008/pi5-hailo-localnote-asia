@@ -73,3 +73,18 @@ def test_glossary_terms_are_not_changed_by_macbert(monkeypatch):
     stats = {"accepted_edits": 0, "rejected_edits": 0}
     assert asyncio.run(tp._run_fix_csc("請楊工程師更新任體", stats, None, FakeCorrector())) == "請洋工程師更新韌體"   # 沒給詞彙：照舊
     assert tp.term_spans("楊工程師找楊工程師", ["楊工程師", "楊"]) == [(0, 4), (5, 9)]   # 1 字的詞不保護
+
+
+def test_macbert_cannot_touch_percent_phrase():
+    """12-07 .228：Qwen3-ASR 的「已經完成百分之八十五」被 MacBERT 改成「百分至八十五」(之→至 同音)。「百分之＋數字」不能改。"""
+    src = "資料轉換已經完成百分之八十五。良率是百分之九十。"
+    assert tp.percent_spans(src) == [(8, 11), (18, 21)]
+    assert tp.percent_spans("百分之百、百分之5、百分之兩成") == [(0, 3), (5, 8), (10, 13)]
+    assert tp.percent_spans("百分之幾還不知道") == []                                   # 後面不是數字：不保護
+    dst = "資料轉換已經完成百分至八十五。良率是百分至九十。"
+    out, edits = tp.accept_homophone_edits(src, dst, tp.percent_spans(src), positional=True)
+    assert out == src and edits["accepted"] == 0 and edits["rejected"] == 2
+    # 別處的同音字照收
+    out, edits = tp.accept_homophone_edits("完成百分之八十五的任體更新", "完成百分至八十五的韌體更新",
+                                           tp.percent_spans("完成百分之八十五的任體更新"), positional=True)
+    assert out == "完成百分之八十五的韌體更新" and edits["accepted"] == 1
