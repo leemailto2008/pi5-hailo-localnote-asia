@@ -219,7 +219,12 @@
   → 指定語言而 Silero VAD 找不到語音的片改用自動偵測送（`qwen_worker.no_speech`）；不要改成直接跳過（VAD 會漏很小聲的真話）。
 - **高精度稿子行程 import 不到 `config`**（在 `telegram_agent/`）：要給子行程的設定由主行程讀好、用環境變數帶進去
   （`PI5_REFINE_ASR_ENGINE`，`main._start_refine`）。12-07 第一場 e2e 就是少了這步，選 qwen06 卻照舊跑 SenseVoice。
-- **Qwen3-ASR、Whisper 沒有逐字時間：** 高精度稿用 `refine_transcript.spread_tokens` 把字平均分在切片裡再分句、分說話人。
+- **Qwen3-ASR、Whisper 沒有逐字時間：** SenseVoice 認得的語系借 SenseVoice 的逐字時間（`refine_transcript.retime_tokens`，比對前兩邊統一成簡體：
+  SenseVoice 的原始 token 是簡體）；其他語系才平均分（`spread_tokens`）。平均分會把句子切到別的說話人、把「十｜二月」拆開。
+- **語系有兩個設定（12-07 Andrew 要能分別指定）：** 語音語系（這場錄音，`asr_language`）與高精度稿語系（`refine_asr.json` 的 `language`，
+  預設 `follow`＝同錄音時）。不同時高精度稿不沿用即時稿、從母帶重新辨識。網頁上兩個語系選單各在「即時逐字稿」「高精度逐字稿」那一列的引擎左邊。
+- **Qwen3-ASR 模型要完整才算可用**（`qwen_worker.safetensors_problem`）：antirez 的 `download_model.sh` 不續傳、斷線不報錯；
+  .228 Wi-Fi 弱時 4.4 GB 下到一半就停，改用 `curl -C - --retry`（`.cc_scratch/qwenasr/resume_large_228.sh`）。
 - **改檔注意（Windows）：** Git Bash 的 `sed -i` 會把 CRLF 檔整份改成 LF、`grep $'\r$'` 的計數也不可靠；改工作區的檔一律用 Python 二進位讀寫。
 
 ---
