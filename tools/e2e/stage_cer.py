@@ -266,7 +266,7 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
     from rapidfuzz.distance import Levenshtein
     saved = result.get("transcript") or ""
     return {"label": result.get("label"), "job": result.get("job"), "minutes": result.get("minutes"),
-            "engine": "Whisper" if whisper else "SenseVoice", "ref_chars": len(scoring.num_norm(ref)), "glossary_terms": len(glossary),
+            "engine": {qwen_stages: "Qwen3-ASR", whisper_stages: "Whisper"}.get(build, "SenseVoice"), "ref_chars": len(scoring.num_norm(ref)), "glossary_terms": len(glossary),
             "asr_language": asr.get("language") or "auto", "audio_lang": fixture.get("lang") or "zh",
             "route": "USB／藍牙實體收音" if (result.get("route") or {}).get("acoustic") else "數位直送",
             "record_source": (result.get("route") or {}).get("record") or "",
