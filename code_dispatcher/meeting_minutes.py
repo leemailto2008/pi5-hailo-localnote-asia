@@ -225,8 +225,11 @@ async def _stream_map_notes_once(prompt: str, keep_alive: Optional[int] = None, 
 # options.use_mmap=true 也少 2.0 GB，ollama 0.40.4），整理階段的 RAM 峰值從 1.8–2.4 GB 變 3.4–4.3 GB，
 # 開了之後 11 場 10 分以上的 e2e 有 10 場超過 tools/e2e/thresholds.json 的 ram_peak_mb_max 3500
 # → 「變快但記憶體變差」，依「沒有變差才採用」先關（見 BIG_CHANGE_STATUS #43）。
-# 2026-11-16 08:42 使用者決定：開，e2e RAM 門檻跟著調（tools/e2e/thresholds.json ram_peak_mb_max）。PI5_SUMMARY_DUAL_MAP=0 關閉。
-SUMMARY_DUAL_MAP = os.environ.get("PI5_SUMMARY_DUAL_MAP", "1") == "1"
+# 2026-11-16 08:42 使用者決定：開，e2e RAM 門檻跟著調（tools/e2e/thresholds.json ram_peak_mb_max）。
+# 2026-12-07 10:3x Andrew 決定：關 (取代 11-16)。CPU 那一路寫紀要時 4 核全速：.229 核心電流 9.0 A (約 8 W)、CPU 71.9 °C；
+# .228 12-07 兩次 NPU 重負載時突然斷電、Andrew 說很燙；模型分工也比較單純 (紀要全由 NPU 上的 4B 寫)。
+# 代價：中文長會議錄完到紀要約慢一倍、短會議不切兩半。PI5_SUMMARY_DUAL_MAP=1 開。
+SUMMARY_DUAL_MAP = os.environ.get("PI5_SUMMARY_DUAL_MAP", "0") == "1"
 # 長會議逐段整理開兩路的語言 (逗號分隔，預設只有中文)。其他外語 CPU qwen2.5:3b 會寫成原文語言 (12-03 西文)，不要開。
 # 英文 (12-06 .228 dual_en_ab2，en_30min 兩份逐字稿各 2 輪、4B 常駐)：紀要 413.5 → 200.3 s，但紀要事實 135.8 → 127.3 (−6%；
 # 摘要 −8%、待辦 −19%)，recap／topic 都 1.0 → 預設不開，要快可設 PI5_SUMMARY_DUAL_LANGS=zh,en。短會議切兩半仍只看中文。

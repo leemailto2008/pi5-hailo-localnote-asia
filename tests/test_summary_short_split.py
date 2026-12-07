@@ -14,6 +14,15 @@ import meeting_minutes as mm  # noqa: E402
 FX = os.path.join(os.path.dirname(__file__), "..", "tools", "e2e", "fixtures")
 
 
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _dual_map_on(monkeypatch):
+    """切兩半只在兩路開著時做；12-07 起兩路預設關 (Andrew)，這裡測的是開著時的行為 (要關的測試自己再設 False)。"""
+    monkeypatch.setattr(mm, "SUMMARY_DUAL_MAP", True)
+
+
 def _fixture_text(name):
     with open(os.path.join(FX, name), encoding="utf-8") as f:
         return "".join(t for _spk, t in json.load(f)["lines"])

@@ -254,14 +254,15 @@ def test_summary_estimate_for_4b_and_model_load():
     assert est(21400, True, dual=True, big_model=True, lang="zh") > 700   # 中文兩路照舊
 
 
-def test_dual_map_and_premap_are_on_by_default():
-    """2026-11-16 使用者決定：兩路同時（多約 2 GB，e2e RAM 門檻跟著調）與錄音中預先整理預設開；=0 關閉。"""
+def test_dual_map_off_premap_on_by_default():
+    """2026-11-16 使用者決定兩路同時與錄音中預先整理預設開；2026-12-07 Andrew 決定兩路改預設關 (CPU 4 核全速、很燙)，
+    PI5_SUMMARY_DUAL_MAP=1 開；預先整理照舊預設開。"""
     import os
 
     import pytest
     if "PI5_SUMMARY_DUAL_MAP" in os.environ or "PI5_SUMMARY_PREMAP" in os.environ:
         pytest.skip("環境變數已指定 PI5_SUMMARY_DUAL_MAP／PI5_SUMMARY_PREMAP")
-    assert mm.SUMMARY_DUAL_MAP is True
+    assert mm.SUMMARY_DUAL_MAP is False
     assert mm.SUMMARY_PREMAP is True
 
 
