@@ -252,6 +252,10 @@ def test_summary_estimate_for_4b_and_model_load():
     # 英文 4B＋CPU 兩路 (PI5_SUMMARY_DUAL_LANGS 有 en 時)：12-06 dual_en_ab2 約 21,400 字 4 次 195–213 s；中文兩路式子會估 768 s
     assert 185 <= est(21400, True, dual=True, big_model=True, lang="en") <= 215
     assert est(21400, True, dual=True, big_model=True, lang="zh") > 700   # 中文兩路照舊
+    # 中文 4B 逐段只有 Hailo 一路 (12-07 起兩路預設關)：.228 Whisper 30 分約 6,000 字含載入 739.6 s (2 段重寫)；原本估 327 s
+    assert 560 <= est(6000, True, big_model=True, lang="zh") <= 600
+    assert 620 <= est(6000, True, big_model=True, lang="zh", load_s=load) <= 680
+    assert est(6000, True, big_model=True, lang="ja") == est(6000, True, big_model=True, lang="zh")   # 日文紀要照中文
 
 
 def test_dual_map_off_premap_on_by_default():

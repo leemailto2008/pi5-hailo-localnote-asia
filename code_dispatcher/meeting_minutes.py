@@ -293,6 +293,10 @@ def inflight_eta(now: float, hailo_t0: Optional[float], hailo_loading: bool, hai
 SUMMARY_EN_DENSE_FIRST = os.environ.get("PI5_SUMMARY_EN_DENSE_FIRST", "1").strip().lower() not in ("0", "false", "off", "no")
 EN_4B_SEC_PER_CHAR = 0.0173   # 英文 4B 逐段 (只有 Hailo) 每字秒數，見 estimate_summary_seconds
 EN_4B_DUAL_SEC_PER_CHAR = 0.0094   # 英文 4B＋CPU 兩路 (PI5_SUMMARY_DUAL_LANGS 有 en 時) 每字秒數
+# 中文 4B 逐段只有 Hailo 一路 (12-07 起兩路預設關) 每字秒數，不含載入 4B：.228 Whisper 30 分 (約 6,000 字、6 段送 LLM、2 段重寫) 739.6 s
+# 扣載入約 70 s ≈ 0.11；藍牙 30 分 4B 做 6 段 (5,975 字) 620 s ≈ 0.092；WH60 A 4B 做 12 段 (12,487 字) 1,127 s ≈ 0.085 → 0.095。
+# 原本落到 1.7B 的 0.034×1.25：30 分估 327 s，實際 740 s，網頁剩餘時間少一半以上。
+ZH_4B_SEC_PER_CHAR = 0.095
 LLM_LOAD_EST_S = 70.0   # 輪流 NPU 模式錄完重新載入 qwen3:4b (.228 實測 67–74 s；.229 16 GB 主機較快)
 # 短會議 (不超過單次上限) 也切兩半、4B＋CPU 兩路同時抽重點 (2026-12-05 .228 short_dual_ab／ab2，中文 3／5 分逐字稿 665–1057 字)：
 # 4B 單次整理 107–162 s (約 2 token/s 寫 250–340 token)，比 10 分會議分段兩路還慢；切兩半 (本程式路徑，5 份×2 輪) 40–75 s，
@@ -340,6 +344,8 @@ def estimate_summary_seconds(chars: int, hierarchical: bool, dual: bool = False,
         # 4B＋CPU 兩路 (12-05 .228 實測擬合)：不載入 10 分 (2,140 字) 88–108 s、30 分 (6,047 字) 221–246 s
         # (舊式 ×1.25 估 96／202 s：30 分網頁在 94%「剩 1 秒」停約 70 s)；60 分預先整理後剩 1,565 字 72 s。
         est = 23.5 + chars * 0.0348
+    elif big_model and hierarchical and lang != "en":
+        est = max(25.0, chars * ZH_4B_SEC_PER_CHAR)
     elif big_model and hierarchical and lang == "en":
         # 英文 4B 逐段只有 Hailo 一路 (CPU 那一路只開中文)，每段 3200 字、4B 每段 35–76 s (看輸出長度)。
         # 12-06 .228 英文 30 分 (meeting_gen_en，21,388 字、7 段送 LLM)：扣掉載入共 370 s ≈ 0.0173 s／字；同測資錄音中預先整理
