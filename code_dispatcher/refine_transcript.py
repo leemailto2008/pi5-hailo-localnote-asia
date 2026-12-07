@@ -253,6 +253,12 @@ LIVE_WHISPER_SUFFIX = ".live_whisper.json"
 REFINE_ASR_CHOICES = ("sensevoice", "qwen06", "qwen17", "whisper")
 REFINE_ASR_DEFAULT = "sensevoice"
 REFINE_ASR_ENV = "PI5_REFINE_ASR_ENGINE"     # run_in_subprocess 用它把設定帶進子行程
+# 高精度稿的語系 (12-07 Andrew：即時稿、高精度稿的語系要能分別指定)：follow＝照這場錄音時的語音語系 (預設，原本的行為)；
+# 也可以另外指定 auto／zh／yue／en／ja／ko／fr／es／ms／ar。跟錄音時不同時，即時稿的辨識結果是照錄音時的語系出的，不沿用，從母帶重新辨識
+# (Hailo Whisper 錄完不重跑 → 改用 SenseVoice)。同一個設定檔 refine_asr.json 的 language 欄位。
+REFINE_LANG_FOLLOW = "follow"
+REFINE_LANG_CHOICES = (REFINE_LANG_FOLLOW, "auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "ms", "ar")
+REFINE_LANG_ENV = "PI5_REFINE_ASR_LANGUAGE"   # 同 REFINE_ASR_ENV：主行程讀好帶進子行程
 ALT_LANG_TAG = "<|alt|>"                      # 不是 SenseVoice 辨識的片 (沒有語言標記)
 ALT_SLICE_SPLIT_S = 12.0                      # 比這長的片先照停頓切開再送 Qwen3-ASR (即時切片最長 9.5 s)
 
@@ -280,14 +286,49 @@ def load_refine_asr_preference() -> str:
     return pref if pref in REFINE_ASR_CHOICES else REFINE_ASR_DEFAULT
 
 
-def save_refine_asr_preference(engine: str) -> str:
-    if engine not in REFINE_ASR_CHOICES:
+def load_refine_asr_language() -> str:
+    """高精度稿的語系設定：follow (照錄音時的語系) 或指定的語系。環境變數 PI5_REFINE_ASR_LANGUAGE 優先 (子行程、測試)，其次設定檔。"""
+    env = os.environ.get(REFINE_LANG_ENV, "").strip()
+    if env in REFINE_LANG_CHOICES:
+        return env
+    try:
+        with open(refine_asr_path(), encoding="utf-8") as f:
+            lang = json.load(f).get("language", REFINE_LANG_FOLLOW)
+    except FileNotFoundError:
+        return REFINE_LANG_FOLLOW
+    except (OSError, ValueError, AttributeError, ImportError) as e:
+        logger.warning("[refine] ASR language preference unreadable (%s); using %s", e, REFINE_LANG_FOLLOW)
+        return REFINE_LANG_FOLLOW
+    return lang if lang in REFINE_LANG_CHOICES else REFINE_LANG_FOLLOW
+
+
+def save_refine_asr_preference(engine: Optional[str] = None, language: Optional[str] = None) -> str:
+    """存高精度稿的引擎／語系 (給哪個改哪個，另一個照舊)。回傳存檔後的引擎。"""
+    if engine is not None and engine not in REFINE_ASR_CHOICES:
         raise ValueError(f"engine 必須是 {'/'.join(REFINE_ASR_CHOICES)}")
+    if language is not None and language not in REFINE_LANG_CHOICES:
+        raise ValueError(f"language 必須是 {'/'.join(REFINE_LANG_CHOICES)}")
     path = refine_asr_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    cur: Dict[str, Any] = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            loaded = json.load(f)
+        if isinstance(loaded, dict):
+            cur = loaded
+    except (OSError, ValueError):
+        cur = {}   # 沒存過或壞檔：從預設開始
+    data = {"engine": engine if engine is not None else (cur.get("engine") if cur.get("engine") in REFINE_ASR_CHOICES else REFINE_ASR_DEFAULT),
+            "language": language if language is not None else (cur.get("language") if cur.get("language") in REFINE_LANG_CHOICES
+                                                               else REFINE_LANG_FOLLOW)}
     from atomic_file import write_atomic
-    write_atomic(path, lambda f: json.dump({"engine": engine}, f))
-    return engine
+    write_atomic(path, lambda f: json.dump(data, f))
+    return data["engine"]
+
+
+def refine_language(recorded: str, pref: str) -> str:
+    """這一場高精度稿用的語系：設定是 follow (或不認得) 就照錄音時的語系 recorded，否則照設定。"""
+    return recorded if pref not in REFINE_LANG_CHOICES or pref == REFINE_LANG_FOLLOW else pref
 
 
 def live_text_engine(live_text: Optional[Sequence[Dict[str, Any]]]) -> str:
@@ -1502,16 +1543,27 @@ def refine(path: str, should_stop: StopFn = None,
     whisper_live = (load_live_asr(path, len(samples), LIVE_WHISPER_SUFFIX)
                     if live is None and ASR_SEGMENTATION == "pause" else None)
     asr_stats: Dict[str, Any] = {}
-    asr_lang = live_asr_language(path)
+    rec_lang = live_asr_language(path)                       # 這場錄音時的語音語系
+    asr_lang = refine_language(rec_lang, load_refine_asr_language() if ASR_SEGMENTATION == "pause" else REFINE_LANG_FOLLOW)
+    lang_changed = asr_lang != rec_lang                      # 高精度稿另外指定了語系
     out["asr_language"] = asr_lang
+    out["asr_language_recorded"] = rec_lang
+    if lang_changed:
+        # 即時稿的辨識結果是照錄音時的語系出的：SenseVoice 的不沿用 (從母帶重新辨識)；即時稿文字 (Whisper／Qwen3-ASR) 只留給
+        # 「SenseVoice 不支援這個語系」時當文字來源 (apply_whisper_live force)，其他情況不用
+        live = None
+        if asr_lang in ("auto", "zh", "yue", "en", "ja", "ko"):
+            whisper_live = None
     # 高精度稿引擎 (12-07)：照設定；不能照設定時 note 說明原因
     pref = load_refine_asr_preference() if ASR_SEGMENTATION == "pause" else REFINE_ASR_DEFAULT
     qwen_reason = None
     if pref in ("qwen06", "qwen17"):
         import qwen_worker
         qwen_reason = qwen_worker.check_available(pref)
-    engine, note = resolve_refine_engine(pref, whisper_live, qwen_reason)
-    live_eng = live_text_engine(whisper_live)
+    engine, note = resolve_refine_engine(pref, None if lang_changed else whisper_live, qwen_reason)
+    if lang_changed and pref == "whisper":
+        note = f"高精度稿指定的語系 ({asr_lang}) 跟錄音時 ({rec_lang}) 不同，Whisper 即時稿文字不能用，改用 SenseVoice"
+    live_eng = "" if lang_changed else live_text_engine(whisper_live)
     live_name = {"qwen06": "Qwen3-ASR-0.6B", "qwen17": "Qwen3-ASR-1.7B", "whisper": "Hailo Whisper"}.get(live_eng, "Hailo Whisper")
     out["asr_engine"] = engine
     out["asr_engine_pref"] = pref
@@ -1533,8 +1585,11 @@ def refine(path: str, should_stop: StopFn = None,
     if note:
         out["asr"] = f"{out['asr']}（{note}）"
         out["asr_engine_note"] = note
-    sentences = transcribe(samples, should_stop, lambda f: report("asr", f), live_slices=live,
-                           stats=asr_stats, whisper_live=whisper_live, language=asr_lang, engine=engine)
+    if lang_changed:
+        out["asr"] = f"{out['asr']}（語系另外指定 {asr_lang}，錄音時 {rec_lang}：從母帶重新辨識）"
+    sentences = transcribe(samples, should_stop, lambda f: report("asr", f), live_slices=live, stats=asr_stats,
+                           whisper_live=None if lang_changed and engine != "sensevoice" else whisper_live,
+                           language=asr_lang, engine=engine)
     out["asr_s"] = round(time.time() - t0, 1)
     out["asr_reused_slices"] = asr_stats.get("reused_slices", 0)
     out["asr_decoded_slices"] = asr_stats.get("decoded_slices")

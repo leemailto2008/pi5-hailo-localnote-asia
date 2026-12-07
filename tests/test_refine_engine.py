@@ -238,3 +238,87 @@ def test_retime_tokens_matches_traditional_text_against_simplified_reference():
     assert at["對"] == pytest.approx(23.90) and at["週"] == pytest.approx(24.98) and at["報"] == pytest.approx(25.52)
     assert min(times) >= 22.8                                                          # 沒有字落在 22.9 s 之前的停頓裡
     assert rt._align_key("協理，對 ABC") == "协理对abc"
+
+
+def test_refine_language_preference_and_follow(tmp_path, monkeypatch):
+    """12-07 Andrew：即時稿、高精度稿的語系要能分別指定。預設 follow＝照這場錄音時的語系；引擎和語系存同一個檔、各改各的。"""
+    monkeypatch.setattr(rt, "refine_asr_path", lambda: str(tmp_path / "data" / "refine_asr.json"))
+    monkeypatch.delenv(rt.REFINE_ASR_ENV, raising=False)
+    monkeypatch.delenv(rt.REFINE_LANG_ENV, raising=False)
+    assert rt.load_refine_asr_language() == "follow"                       # 沒存過：照錄音時的語系 (原本的行為)
+    rt.save_refine_asr_preference(language="zh")
+    assert rt.load_refine_asr_language() == "zh" and rt.load_refine_asr_preference() == "sensevoice"   # 只改語系，引擎照舊
+    rt.save_refine_asr_preference("qwen17")
+    assert rt.load_refine_asr_preference() == "qwen17" and rt.load_refine_asr_language() == "zh"       # 只改引擎，語系照舊
+    rt.save_refine_asr_preference(engine="qwen06", language="follow")
+    assert (rt.load_refine_asr_preference(), rt.load_refine_asr_language()) == ("qwen06", "follow")
+    with pytest.raises(ValueError):
+        rt.save_refine_asr_preference(language="klingon")
+    monkeypatch.setenv(rt.REFINE_LANG_ENV, "ja")                           # 主行程帶給子行程的值優先
+    assert rt.load_refine_asr_language() == "ja"
+    monkeypatch.setenv(rt.REFINE_LANG_ENV, "nonsense")
+    assert rt.load_refine_asr_language() == "follow"
+    # 這一場實際用的語系
+    assert rt.refine_language("es", "follow") == "es" and rt.refine_language("auto", "zh") == "zh"
+    assert rt.refine_language("en", "bogus") == "en" and rt.refine_language("zh", "auto") == "auto"
+    assert set(rt.REFINE_LANG_CHOICES) == {"follow", "auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "ms", "ar"}
+
+
+def test_refine_launch_passes_language_to_child_and_api_accepts_either_field():
+    """子行程讀不到設定檔：語系也要由主行程用環境變數帶進去；API 的 engine／language 各自可省略。"""
+    src = open(os.path.join(os.path.dirname(__file__), "..", "code_dispatcher", "main.py"), encoding="utf-8").read()
+    assert "refine_transcript.REFINE_LANG_ENV: await asyncio.to_thread(refine_transcript.load_refine_asr_language)" in src
+    assert "refine_transcript.save_refine_asr_preference, req.engine, req.language" in src
+
+
+def test_refine_uses_own_language_and_drops_live_results(tmp_path, monkeypatch):
+    """高精度稿另外指定語系時：即時稿的辨識結果 (照錄音時的語系出的) 不沿用，從母帶重新辨識；結果記下兩個語系。"""
+    import numpy as np
+    seen = {}
+
+    def fake_transcribe(samples, should_stop=None, on_progress=None, live_slices=None, stats=None, whisper_live=None,
+                        language="", engine="sensevoice"):
+        seen.update(live_slices=live_slices, whisper_live=whisper_live, language=language, engine=engine)
+        return None   # 當作被中止：refine 直接交出 stopped 結果，不必跑分說話人
+
+    monkeypatch.setattr(rt, "check_available", lambda: None)
+    monkeypatch.setattr(rt, "load_audio", lambda p: np.zeros(16000 * 12, dtype=np.float32))
+    monkeypatch.setattr(rt, "live_asr_language", lambda p: "auto")
+    monkeypatch.setattr(rt, "transcribe", fake_transcribe)
+    live_sv = [{"s": 0, "n": 16000 * 12, "src": "sv", "tokens": ["好"], "ts": [0.5], "text": "好"}]
+    live_txt = [{"s": 0, "n": 16000 * 12, "wtext": "好", "eng": "qwen06"}]
+    monkeypatch.setattr(rt, "load_live_asr", lambda path, n, suffix=rt.LIVE_ASR_SUFFIX: live_sv if suffix == rt.LIVE_ASR_SUFFIX else live_txt)
+    import qwen_worker
+    monkeypatch.setattr(qwen_worker, "check_available", lambda engine: None)
+
+    # 1. follow：照錄音時的語系，沿用即時 SenseVoice 結果 (原本的行為)
+    monkeypatch.setenv(rt.REFINE_ASR_ENV, "sensevoice")
+    monkeypatch.setenv(rt.REFINE_LANG_ENV, "follow")
+    out = rt.refine("x.ogg")
+    assert out["asr_language"] == "auto" and out["asr_language_recorded"] == "auto" and seen["live_slices"] is live_sv and seen["language"] == "auto"
+    # 2. 另外指定中文：不沿用即時 SenseVoice 結果，用 zh 重新辨識
+    monkeypatch.setenv(rt.REFINE_LANG_ENV, "zh")
+    out = rt.refine("x.ogg")
+    assert out["asr_language"] == "zh" and out["asr_language_recorded"] == "auto"
+    assert seen["live_slices"] is None and seen["whisper_live"] is None and seen["language"] == "zh" and seen["engine"] == "sensevoice"
+    assert "語系另外指定 zh" in out["asr"]
+    # 3. 另外指定＋Qwen3-ASR (即時稿也是同一個模型)：語系不同就不沿用即時稿文字，重新辨識
+    monkeypatch.setattr(rt, "load_live_asr", lambda path, n, suffix=rt.LIVE_ASR_SUFFIX: None if suffix == rt.LIVE_ASR_SUFFIX else live_txt)
+    monkeypatch.setenv(rt.REFINE_ASR_ENV, "qwen06")
+    monkeypatch.setenv(rt.REFINE_LANG_ENV, "en")
+    out = rt.refine("x.ogg")
+    assert seen["engine"] == "qwen06" and seen["whisper_live"] is None and seen["language"] == "en" and "從母帶重新辨識" in out["asr"]
+    monkeypatch.setenv(rt.REFINE_LANG_ENV, "follow")                       # 對照：同語系就沿用
+    out = rt.refine("x.ogg")
+    assert seen["engine"] == "qwen06" and seen["whisper_live"] is live_txt and "沿用即時稿文字" in out["asr"]
+    # 4. 另外指定＋Whisper：即時稿文字不能用，改用 SenseVoice 並說明
+    monkeypatch.setattr(rt, "load_live_asr", lambda path, n, suffix=rt.LIVE_ASR_SUFFIX: None if suffix == rt.LIVE_ASR_SUFFIX else [{"s": 0, "n": 16000 * 12, "wtext": "hola"}])
+    monkeypatch.setenv(rt.REFINE_ASR_ENV, "whisper")
+    monkeypatch.setenv(rt.REFINE_LANG_ENV, "zh")
+    out = rt.refine("x.ogg")
+    assert seen["engine"] == "sensevoice" and "不同" in out["asr_engine_note"]
+    # 5. 另外指定 SenseVoice 不支援的語系 (fr)＋SenseVoice：即時稿文字留著當文字來源 (apply_whisper_live force)
+    monkeypatch.setenv(rt.REFINE_ASR_ENV, "sensevoice")
+    monkeypatch.setenv(rt.REFINE_LANG_ENV, "fr")
+    out = rt.refine("x.ogg")
+    assert seen["engine"] == "sensevoice" and seen["language"] == "fr" and seen["whisper_live"] is not None

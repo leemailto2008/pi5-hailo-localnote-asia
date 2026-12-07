@@ -307,11 +307,26 @@ window.__lnErrors = []; window.__lnToasts = [];
               </span>
             </div>
             <div id="liveAsrNote" hidden style="margin-top:3px;padding:0 10px;font-size:12px;color:var(--muted);text-align:right"></div>
-            <div class="row" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;">
+            <div class="row" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;row-gap:6px;">
               <label for="refineAsrSel" style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;white-space:nowrap" id="refineAsrLabel">
                 📄 高精度逐字稿
               </label>
-              <select id="refineAsrSel" title="錄完後的高精度逐字稿用哪個語音辨識；下一次做高精度逐字稿生效" style="font:inherit;font-size:13px;max-width:64%"></select>
+              <span style="display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;flex:1 1 300px;min-width:0">
+                <select id="refineLangSel" aria-label="高精度逐字稿的語系" title="高精度逐字稿辨識用的語系。同即時稿＝照這場錄音時的語音語系；另外指定時，錄完從頭重新辨識（不沿用即時稿的辨識結果）；下一次做高精度逐字稿生效" style="font:inherit;font-size:13px;max-width:42%">
+                  <option value="follow">同即時稿</option>
+                  <option value="auto">自動偵測</option>
+                  <option value="zh">中文 (zh)</option>
+                  <option value="yue">粵語 (yue)</option>
+                  <option value="en">英文 (en)</option>
+                  <option value="ja">日文 (ja)</option>
+                  <option value="ko">韓文 (ko)</option>
+                  <option value="fr">法文 (fr)</option>
+                  <option value="es">西班牙文 (es)</option>
+                  <option value="ms">馬來文 (ms)</option>
+                  <option value="ar">阿拉伯文 (ar)</option>
+                </select>
+                <select id="refineAsrSel" title="錄完後的高精度逐字稿用哪個語音辨識；下一次做高精度逐字稿生效" style="font:inherit;font-size:13px;max-width:56%"></select>
+              </span>
             </div>
             <div id="refineAsrNote" hidden style="margin-top:3px;padding:0 10px;font-size:12px;color:var(--muted);text-align:right"></div>
             <div class="row" id="npuInfoRow" hidden style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;gap:8px;">
@@ -1713,6 +1728,7 @@ loadMicPref();
    SenseVoice 只認得中／英／粵／日／韓，選了其他語系那一場改用 Hailo Whisper；後端 PI5_LIVE_SV_ON_BT=0 時藍牙收音也改用 Whisper。 */
 let liveAsr = 'whisper';      // 即時稿選單存的選擇
 let refineAsr = 'sensevoice'; // 高精度逐字稿選單存的選擇
+let refineLang = 'follow';    // 高精度逐字稿的語系：follow＝同即時稿 (照這場錄音時的語音語系)，或另外指定
 let liveAsrCfg = null;
 let asrLangSetting = null, asrLangJob = null;   // 語音語系設定／這一場實際用的 (下面「語音語系」區塊；renderLiveAsr 也要用)
 
@@ -1757,9 +1773,15 @@ function renderLiveAsr(cfg) {
   if (!sel || !cfg) return;
   liveAsr = cfg.engine || 'whisper';
   refineAsr = cfg.refine_engine || 'sensevoice';
+  refineLang = cfg.refine_language || 'follow';
   fillAsrEngineSelect(sel, cfg, liveAsr);
   if (rsel) fillAsrEngineSelect(rsel, cfg, refineAsr);
+  const rlsel = $('refineLangSel');
+  if (rlsel && document.activeElement !== rlsel) rlsel.value = refineLang;
   const lang = asrLangSetting;
+  // 高精度逐字稿實際用的語系；跟即時稿不同＝另外指定 → 錄完從頭重新辨識，不沿用即時稿的辨識結果
+  const rlang = refineLang === 'follow' ? lang : refineLang;
+  const rlangOwn = refineLang !== 'follow' && lang !== null && refineLang !== lang;
   const opt = asrEngineOpt(cfg, liveAsr);
   // 這一場實際會用的引擎：這台沒裝、或不支援這個語系 → Hailo Whisper (後端 asr_language.live_engine_for／voice_pipeline.live_asr_engine)
   const langOk = asrEngineSupportsLang(opt, lang);
@@ -1778,11 +1800,14 @@ function renderLiveAsr(cfg) {
   const ropt = asrEngineOpt(cfg, refineAsr);
   let rnote = '';
   if (ropt && ropt.unavailable) rnote = `這台不能用 ${asrEngineName(cfg, refineAsr)}，改用 SenseVoice`;
-  else if (refineAsr === 'whisper') rnote = used === 'whisper' ? '直接用 Hailo Whisper 即時稿的文字' : '即時稿不是 Hailo Whisper 的場次改用 SenseVoice（錄完 NPU 要讓給 LLM，不重跑 Whisper）';
-  else if (ropt && !ropt.npu && refineAsr !== 'sensevoice') {
-    rnote = used === refineAsr ? '即時稿是同一個模型：直接沿用，不必重新辨識'
+  else if (refineAsr === 'whisper') {
+    rnote = rlangOwn ? '語系跟即時稿不同：Whisper 即時稿的文字不能用，改用 SenseVoice 重新辨識'
+      : (used === 'whisper' ? '直接用 Hailo Whisper 即時稿的文字' : '即時稿不是 Hailo Whisper 的場次改用 SenseVoice（錄完 NPU 要讓給 LLM，不重跑 Whisper）');
+  } else if (ropt && !ropt.npu && refineAsr !== 'sensevoice') {
+    rnote = used === refineAsr && !rlangOwn ? '即時稿是同一個模型：直接沿用，不必重新辨識'
       : (ropt.slow ? '⚠️ 錄完從頭重新辨識，約要音檔長度的 2 倍時間（30 分鐘會議約 1 小時）' : '錄完從頭重新辨識，約要音檔長度的 0.9 倍時間（30 分鐘會議約 27 分鐘）');
-  } else if (refineAsr === 'sensevoice' && !asrEngineSupportsLang(ropt, lang)) rnote = 'SenseVoice 不支援這個語音語系：改用即時稿的文字';
+  } else if (refineAsr === 'sensevoice' && !asrEngineSupportsLang(ropt, rlang)) rnote = 'SenseVoice 不支援這個語音語系：改用即時稿的文字';
+  else if (refineAsr === 'sensevoice' && rlangOwn) rnote = '語系跟即時稿不同：錄完從頭重新辨識';
   setAsrNote('refineAsrNote', rnote);
   renderNpuInfo(cfg.npu, {
     cpu: !!usedOpt && !usedOpt.npu,                       // 即時稿在 CPU 上跑 (SenseVoice／Qwen3-ASR)
@@ -1890,6 +1915,26 @@ async function saveAsrEngine(sel, url, what) {
 const liveAsrSel = $('liveAsrSel'), refineAsrSel = $('refineAsrSel');
 if (liveAsrSel) liveAsrSel.addEventListener('change', () => saveAsrEngine(liveAsrSel, '/api/config/live_asr', '📝 下一場錄音的即時逐字稿'));
 if (refineAsrSel) refineAsrSel.addEventListener('change', () => saveAsrEngine(refineAsrSel, '/api/config/refine_asr', '📄 高精度逐字稿'));
+const refineLangSel = $('refineLangSel');
+if (refineLangSel) {
+  refineLangSel.addEventListener('change', async () => {
+    const next = refineLangSel.value;
+    try {
+      const r = await fetch('/api/config/refine_asr', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language: next })
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
+      refineLangSel.blur();   // 讓重讀的設定能把選單改回來
+      renderLiveAsr(data);
+      toast('📄 高精度逐字稿的語系：' + refineLangSel.options[refineLangSel.selectedIndex].text);
+    } catch (e) {
+      refineLangSel.blur();
+      renderLiveAsr();
+      toast('設定高精度逐字稿語系失敗：' + e.message);
+    }
+  });
+}
 if (!MOCK) loadLiveAsr();
 
 /* ---------- 即時翻譯 (2026-11-20)：錄音中逐段翻譯即時逐字稿，目標語言存在伺服器端，下一場錄音生效 ---------- */

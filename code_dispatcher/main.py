@@ -1508,7 +1508,8 @@ def _live_asr_config() -> Dict[str, Any]:
     from npu_share import npu_models
     return {"engine": load_live_asr_preference(), "sensevoice_unavailable": refine_transcript.check_available(),
             "sensevoice_on_bluetooth": LIVE_SV_ON_BT, "npu": npu_models(),
-            "engines": _asr_engine_options(), "refine_engine": refine_transcript.load_refine_asr_preference()}
+            "engines": _asr_engine_options(), "refine_engine": refine_transcript.load_refine_asr_preference(),
+            "refine_language": refine_transcript.load_refine_asr_language()}
 
 
 def _engine_unavailable(engine: str) -> Optional[str]:
@@ -1541,7 +1542,8 @@ async def set_live_asr_config(req: LiveAsrRequest) -> Dict[str, Any]:
 
 
 class RefineAsrRequest(BaseModel):
-    engine: str = Field(..., description="高精度逐字稿的辨識引擎：sensevoice (預設)／qwen06／qwen17 (Qwen3-ASR，CPU)／whisper (Hailo Whisper 即時稿文字)")
+    engine: Optional[str] = Field(None, description="高精度逐字稿的辨識引擎：sensevoice (預設)／qwen06／qwen17 (Qwen3-ASR，CPU)／whisper (Hailo Whisper 即時稿文字)")
+    language: Optional[str] = Field(None, description="高精度逐字稿的語系：follow (預設，照這場錄音時的語音語系)／auto／zh／yue／en／ja／ko／fr／es／ms／ar")
 
 
 @app.get("/api/config/refine_asr", tags=["Demo UI"])
@@ -1553,11 +1555,14 @@ async def get_refine_asr_config() -> Dict[str, Any]:
 @app.post("/api/config/refine_asr", tags=["Demo UI"])
 async def set_refine_asr_config(req: RefineAsrRequest) -> Dict[str, Any]:
     import refine_transcript
-    reason = await asyncio.to_thread(_engine_unavailable, req.engine)
-    if reason:
-        raise HTTPException(status_code=400, detail=f"這台不能用 {req.engine}：{reason}")
+    if req.engine is None and req.language is None:
+        raise HTTPException(status_code=400, detail="engine 或 language 至少要給一個")
+    if req.engine is not None:
+        reason = await asyncio.to_thread(_engine_unavailable, req.engine)
+        if reason:
+            raise HTTPException(status_code=400, detail=f"這台不能用 {req.engine}：{reason}")
     try:
-        await asyncio.to_thread(refine_transcript.save_refine_asr_preference, req.engine)
+        await asyncio.to_thread(refine_transcript.save_refine_asr_preference, req.engine, req.language)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except OSError as e:
@@ -1605,6 +1610,7 @@ def _feedback_snapshot() -> Dict[str, Any]:
         import refine_transcript
         snap["settings"] = {"asr_language": load_asr_language(), "live_asr": load_live_asr_preference(),
                             "refine_asr": refine_transcript.load_refine_asr_preference(),
+                            "refine_language": refine_transcript.load_refine_asr_language(),
                             "live_translate": load_live_translate_preference(), "mic": load_mic_preference(),
                             "glossary_terms": len(meeting_glossary.terms())}
     except (OSError, ValueError) as e:
@@ -2392,7 +2398,8 @@ def _start_refine(job_id: str, during_summary: bool = False) -> Dict[str, Any]:
         from transcript_polish import quick_fix
         # 子行程執行：sherpa-onnx 分說話人整段持有 GIL，放在本行程的執行緒會卡住整個 API (11-10 實測)。
         # 高精度稿引擎 (12-07) 在這裡讀好帶給子行程：子行程的 sys.path 沒有 config (在 telegram_agent/)，自己讀不到 DATA_DIR
-        env = {refine_transcript.REFINE_ASR_ENV: await asyncio.to_thread(refine_transcript.load_refine_asr_preference)}
+        env = {refine_transcript.REFINE_ASR_ENV: await asyncio.to_thread(refine_transcript.load_refine_asr_preference),
+               refine_transcript.REFINE_LANG_ENV: await asyncio.to_thread(refine_transcript.load_refine_asr_language)}
         if during_summary:
             env["PI5_SHERPA_THREADS"] = str(EARLY_REFINE_THREADS)
         result = await refine_transcript.run_in_subprocess(path, is_any_recording_active, on_progress, env_overrides=env)
