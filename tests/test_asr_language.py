@@ -14,7 +14,7 @@ def test_engine_and_languages():
     assert al.live_engine_for("sensevoice", "auto") == "sensevoice"
     assert al.live_engine_for("sensevoice", "zh") == "sensevoice"
     assert al.live_engine_for("sensevoice", "fr") == "whisper" and al.live_engine_for("sensevoice", "es") == "whisper"
-    assert al.live_engine_for("whisper", "zh") == "sensevoice"
+    assert al.live_engine_for("whisper", "zh") == "whisper"      # 12-07：中文也能選 Whisper (不再固定 SenseVoice)
     assert al.sv_language("zh") == "zh" and al.sv_language("auto") == "auto" and al.sv_language("fr") == "auto"
     assert al.whisper_language("auto") is None and al.whisper_language("es") == "es"
     assert set(al.ASR_LANG_CHOICES) == {"auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "ms", "ar"}
@@ -25,20 +25,25 @@ def test_engine_and_languages():
     assert set(al.LABELS) == set(al.ASR_LANG_CHOICES)
 
 
-@pytest.mark.parametrize("lang, locked", [("auto", None), ("en", None), ("zh", "sensevoice"), ("yue", "sensevoice"),
-                                          ("ja", "sensevoice"), ("ko", "sensevoice"), ("fr", "whisper"),
-                                          ("es", "whisper"), ("ms", "whisper"), ("ar", "whisper")])
-def test_engine_rule_per_language(lang, locked):
-    assert al.locked_engine(lang) == locked
-    for pref in ("sensevoice", "whisper"):
-        assert al.live_engine_for(pref, lang) == (locked or pref)
+@pytest.mark.parametrize("lang", ["auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "ms", "ar"])
+def test_engine_rule_per_language(lang):
+    """12-07 Andrew：語系不綁定引擎，四種都可選；唯一的例外是 SenseVoice 不支援的語系 (fr／es／ms／ar) 改用 Whisper。"""
+    assert al.locked_engine(lang) is None
+    for pref in ("whisper", "qwen06", "qwen17"):
+        assert al.engine_supports(pref, lang) and al.live_engine_for(pref, lang) == pref
+    sv_ok = lang in ("auto", "zh", "yue", "en", "ja", "ko")
+    assert al.engine_supports("sensevoice", lang) == sv_ok
+    assert al.live_engine_for("sensevoice", lang) == ("sensevoice" if sv_ok else "whisper")
 
 
-def test_locked_sensevoice_still_falls_back_when_unavailable():
+def test_chosen_engine_still_falls_back_when_unavailable():
     from voice_pipeline import live_asr_engine
-    wanted = al.live_engine_for("whisper", "zh")
+    wanted = al.live_engine_for("sensevoice", "zh")
     assert live_asr_engine(wanted, "alsa_input.usb", sv_available=True) == "sensevoice"
     assert live_asr_engine(wanted, "alsa_input.usb", sv_available=False) == "whisper"
+    wanted = al.live_engine_for("qwen06", "fr")
+    assert live_asr_engine(wanted, "alsa_input.usb", qwen_available=True) == "qwen06"
+    assert live_asr_engine(wanted, "alsa_input.usb", qwen_available=False) == "whisper"
 
 
 def test_cantonese_whisper_fallback_decodes_as_chinese():

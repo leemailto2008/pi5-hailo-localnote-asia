@@ -34,7 +34,7 @@ if os.path.exists(_agent_dir) and _agent_dir not in sys.path:
 from voice_memory import get_in_memory_cache_dir
 from last_meeting import load_last_meeting, save_last_meeting
 from voice_pipeline import (LIVE_SKIP_PEAK, LIVE_SKIP_RMS, NoMicrophoneError, live_asr_engine, live_slice_is_quiet,
-                            live_chunk_sec, live_split_override, load_live_asr_preference, record_audio_from_mic,
+                            live_chunk_sec, live_split_override, live_uses_npu, load_live_asr_preference, record_audio_from_mic,
                             slice_bounds, source_kind,
                             speech_to_text,
                             speech_to_text_live)
@@ -580,12 +580,12 @@ async def _premap_cpu_once(piece: str, idx: int, lang: str, should_stop: Callabl
 
 
 def premap_alt_route(live_engine: Optional[str], llm_released: bool, lang: str, cpu_now: bool) -> str:
-    """輪流模式錄音中預先整理這一段怎麼做：'wait' 引擎還沒定 (不知道收音來源)；'hailo' 只用 SenseVoice、NPU 上是常駐的 LLM；
+    """輪流模式錄音中預先整理這一段怎麼做：'wait' 引擎還沒定 (不知道收音來源)；'hailo' 即時稿不用 NPU (SenseVoice／Qwen3-ASR)、NPU 上是常駐的 LLM；
     'cpu' 這場用 Whisper、改用 CPU (SUMMARY_PREMAP_WHISPER_CPU，只做 SUMMARY_DUAL_LANGS)；
     'stop_whisper'／'stop_lang'／'stop_lang_cpu' 停止 (用 Whisper 時送 Hailo 會把 LLM 載回 NPU，Whisper 開不了)。"""
     if live_engine is None:
         return "wait"
-    if cpu_now or live_engine != "sensevoice" or llm_released:
+    if cpu_now or live_uses_npu(live_engine) or llm_released:
         if not SUMMARY_PREMAP_WHISPER_CPU:
             return "stop_whisper"
         return "cpu" if lang in SUMMARY_DUAL_LANGS else "stop_lang_cpu"
@@ -1439,9 +1439,13 @@ class MeetingJobManager:
             asr_lang = load_asr_language()
             self._asr_lang = asr_lang
             self.status.metrics["asr_language"] = asr_lang
-            lang_guard = ForeignLangGuard() if asr_lang == "auto" else None
+            # 即時逐字稿引擎 (2026-11-13；12-07 起四種可選，語系不綁定)：網頁選的引擎不支援這個語系才改用 Whisper (asr_language.live_engine_for)。
+            live_asr_pref = load_live_asr_preference()
+            live_expected = live_engine_for(live_asr_pref, asr_lang)
+            # 外語比對 (SenseVoice 不支援的語言改用 Whisper 文字) 只在語系自動＋即時稿 SenseVoice 時做；Qwen3-ASR、Whisper 自己會判斷語言
+            lang_guard = ForeignLangGuard() if asr_lang == "auto" and live_expected == "sensevoice" else None
             # 輪流 NPU 模式 (switch.sh npu alt)：這場會用到 Whisper (即時稿 Whisper，或 auto 的外語比對) 才在錄音開始卸 LLM；
-            # 語系固定且只用 SenseVoice 時常駐的 4B 留著，錄完直接寫紀要 (省約 70 s 載入)。共用模式 release 不做事。
+            # 即時稿在 CPU 上 (SenseVoice 固定語系、Qwen3-ASR) 時常駐的 4B 留著，錄完直接寫紀要 (省約 70 s 載入)。共用模式 release 不做事。
             llm_released = [False]
 
             def _ensure_npu_for_whisper() -> None:
@@ -1449,9 +1453,8 @@ class MeetingJobManager:
                     llm_released[0] = True
                     _release_llm_for_recording(self.status.metrics)
 
-            # 即時逐字稿引擎 (2026-11-13)：預設／網頁選 SenseVoice 時用 SenseVoice (sv_worker，CPU 2、3)，網頁選 Whisper 或這台不能用時 Hailo Whisper。
-            # 錄音開始、知道收音來源 (rec_stats["source"]) 後決定一次，整場不變；用 SenseVoice 時先載入模型。
-            live_asr_pref = load_live_asr_preference()
+            # 這台不能用選的引擎 (SenseVoice／Qwen3-ASR 沒裝) 時用 Hailo Whisper。
+            # 錄音開始、知道收音來源 (rec_stats["source"]) 後決定一次，整場不變；用 SenseVoice／Qwen3-ASR 時先載入模型。
             live_engine: Optional[str] = None
             live_split: List[Optional[float]] = [None]   # 藍牙＋Medium＋外語：引擎不切兩半 (live_split_override)
             whisper_model = os.path.basename(os.environ.get("PI5_WHISPER_HEF", ""))
@@ -1461,10 +1464,13 @@ class MeetingJobManager:
             def decide_live_engine() -> str:
                 nonlocal live_engine, sv_warm_task
                 if live_engine is None and rec_stats.get("source"):
+                    import qwen_worker
                     import refine_transcript   # SenseVoice 的套件與模型在不在（沒有就用 Whisper）
-                    # 先依語系決定要哪個引擎，再看這台／收音來源能不能用 SenseVoice (不能就用 Whisper)
-                    live_engine = live_asr_engine(live_engine_for(live_asr_pref, asr_lang), rec_stats["source"],
-                                                  sv_available=refine_transcript.check_available() is None)
+                    # 先依語系決定要哪個引擎 (live_expected)，再看這台／收音來源能不能用它 (不能就用 Whisper)
+                    live_engine = live_asr_engine(
+                        live_expected, rec_stats["source"],
+                        sv_available=live_expected != "sensevoice" or refine_transcript.check_available() is None,
+                        qwen_available=not qwen_worker.is_qwen(live_expected) or qwen_worker.check_available(live_expected) is None)
                     self.status.metrics["live_asr"] = live_engine
                     self.status.metrics["record_source"] = source_kind(rec_stats["source"])   # 網頁進度標題 (12-03)
                     live_split[0] = live_split_override(rec_stats["source"], live_engine, whisper_model, asr_lang)
@@ -1480,6 +1486,9 @@ class MeetingJobManager:
                         from sv_worker import sv_worker
                         sv_warm_task = asyncio.get_running_loop().create_task(
                             asyncio.to_thread(sv_worker.warm_up, sv_language(asr_lang)))
+                    elif qwen_worker.is_qwen(live_engine):
+                        sv_warm_task = asyncio.get_running_loop().create_task(
+                            asyncio.to_thread(qwen_worker.qwen_worker.warm_up, live_engine))
                 return live_engine or "whisper"
 
             async def _chunk_stt_worker():
@@ -1544,6 +1553,10 @@ class MeetingJobManager:
                                         live_rec["wtext"] = sv_res["wtext"]
                                         if sv_res.get("use") == "whisper":
                                             live_rec["use"] = "whisper"
+                                elif sv_res.get("qtext") is not None:
+                                    # 即時稿選 Qwen3-ASR：文字跟 Whisper 即時稿一樣放 wtext (高精度稿用同一套 apply_whisper_live)，
+                                    # 另記引擎 eng 與模型原始輸出 qraw (高精度稿選同一個模型時整份沿用；分階段 CER 也用)
+                                    live_rec.update(eng=live_engine, wtext=sv_res["qtext"], qraw=sv_res.get("qraw", ""))
                                 elif live_engine == "whisper" and seg_text:
                                     # 即時稿選 Whisper：記下 Whisper 文字，高精度稿（SenseVoice）遇到不支援的語言時改用 (refine_transcript.apply_whisper_live)
                                     live_rec["wtext"] = seg_text
@@ -1627,7 +1640,7 @@ class MeetingJobManager:
             def _live_npu_shared() -> bool:
                 return live_engine == "whisper" or (lang_guard is not None and lang_guard.foreign_mode())
 
-            if lang_guard is not None or live_engine_for(live_asr_pref, asr_lang) != "sensevoice":
+            if lang_guard is not None or live_uses_npu(live_expected):
                 _ensure_npu_for_whisper()
             if (m := _switch_hailo_phase(True)):
                 self.status.metrics["hailo_model_live"] = m
@@ -1760,7 +1773,7 @@ class MeetingJobManager:
                 await chunk_queue.put((slice_data, is_final, time.time()))
 
             # 藍牙收音的切片長度看預期的即時引擎 (Whisper-Medium 3–7 s；語系固定的看語系)；其他收音一律 8 (4–9.5 s)
-            chunk_sec_bt = live_chunk_sec(live_engine_for(live_asr_pref, asr_lang), whisper_model, asr_lang)
+            chunk_sec_bt = live_chunk_sec(live_expected, whisper_model, asr_lang)
             self._record_task = asyncio.create_task(
                 record_audio_from_mic(
                     duration_sec,
@@ -1884,6 +1897,9 @@ class MeetingJobManager:
             if live_engine == "sensevoice":   # 切片都轉完了：結束 SenseVoice 子行程，記憶體留給紀要與高精度逐字稿
                 from sv_worker import sv_worker
                 await asyncio.to_thread(sv_worker.shutdown)
+            elif live_engine in ("qwen06", "qwen17"):   # Qwen3-ASR 常駐程式也結束 (0.6B 佔 1.2 GB、1.7B 2.9 GB，不含模型檔對映)
+                import qwen_worker
+                await asyncio.to_thread(qwen_worker.qwen_worker.shutdown)
             if chunk_worker_done.is_set() and any(s.get("src") == "sv" for s in live_asr_slices):
                 # 切片全部辨識完才存 (逾時沒轉完就不存，高精度逐字稿整段重新辨識)
                 import refine_transcript
@@ -1892,17 +1908,18 @@ class MeetingJobManager:
                 if saved:
                     n_sv = sum(1 for s in live_asr_slices if s.get("src") == "sv")
                     print(f"[MeetingMinutes] 即時 SenseVoice 結果已存 ({n_sv}/{len(live_asr_slices)} 片，{live_asr_pos / 16000:.1f} s)：{saved}")
-            elif ((chunk_worker_done.is_set() or not sv_supported(asr_lang)) and live_engine == "whisper"
+            elif ((chunk_worker_done.is_set() or not sv_supported(asr_lang)) and live_engine in ("whisper", "qwen06", "qwen17")
                   and any(s.get("wtext") for s in live_asr_slices)):
                 # 語系選 SenseVoice 不支援的語言 (法／西) 時尾端逾時沒轉完也存：高精度稿只能靠這些 Whisper 文字
                 # (11-20 法文 6 分：尾端 85 s 逾時沒存，高精度稿改用 SenseVoice 自動偵測，整份變成亂碼英文)
-                # 即時稿選 Whisper：存每片位置與 Whisper 文字 (高精度稿照舊整段 SenseVoice 重新辨識，只用來換掉 SenseVoice 不支援的語言)
+                # 即時稿選 Whisper／Qwen3-ASR：存每片位置與即時稿文字 (高精度稿照舊整段 SenseVoice 重新辨識，只用來換掉 SenseVoice 不支援的語言；
+                # 高精度稿選跟即時稿同一個 Qwen3-ASR 模型時整份沿用)
                 import refine_transcript
                 saved = await asyncio.to_thread(refine_transcript.save_live_asr, raw_ogg, live_asr_slices, live_asr_pos,
                                                 refine_transcript.LIVE_WHISPER_SUFFIX, asr_lang)
                 if saved:
                     n_w = sum(1 for s in live_asr_slices if s.get("wtext"))
-                    print(f"[MeetingMinutes] 即時 Whisper 文字已存 ({n_w}/{len(live_asr_slices)} 片，{live_asr_pos / 16000:.1f} s)：{saved}")
+                    print(f"[MeetingMinutes] 即時 {live_engine} 文字已存 ({n_w}/{len(live_asr_slices)} 片，{live_asr_pos / 16000:.1f} s)：{saved}")
 
             # Broadcast reset frame upon recording completion
             try:

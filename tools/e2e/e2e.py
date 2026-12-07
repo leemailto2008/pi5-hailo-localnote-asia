@@ -251,6 +251,7 @@ def run_case(wav, fixture_path, label, bypass_summary=False, out_dir="/tmp", pla
                                           "summary_premap_alt", "summary_premap_cpu", "summary_premap_chunks")},
         "stt_npu_chunks": log.count("Hailo-10H 轉錄完成"), "stt_cpu_chunks": log.count("Zero-Disk Transcribed text"),
         "stt_sv_chunks": log.count("SenseVoice 即時切片："),   # 即時稿選 SenseVoice 時 (11-13)
+        "stt_qwen_chunks": len(re.findall(r"Qwen3-ASR-\S+ 即時切片：", log)),   # 即時稿選 Qwen3-ASR 時 (12-07)
         "hailo_busy_errors": log.count("HailoWhisper] Hailo-10H runtime initialization failed"),
         "llm_fallbacks": log.count("trying next backend"),
         "zero_splice": [l[l.find("removed"):][:120] for l in log.splitlines() if "zero-splice" in l],

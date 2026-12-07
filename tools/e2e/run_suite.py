@@ -79,8 +79,9 @@ def write_markdown(path, cases, meta):
         r = c.get("result") or {}
         t, s, res = r.get("transcript_eval") or {}, r.get("summary_eval") or {}, r.get("resources") or {}
         ok = "✅" if all(k["passed"] for k in c["checks"]) else "❌"
-        n_all = r.get('stt_npu_chunks', 0) + r.get('stt_cpu_chunks', 0) + r.get('stt_sv_chunks', 0)
-        npu = f"SenseVoice {r['stt_sv_chunks']}/{n_all}" if r.get('stt_sv_chunks') else f"{r.get('stt_npu_chunks', 0)}/{n_all}"
+        n_all = r.get('stt_npu_chunks', 0) + r.get('stt_cpu_chunks', 0) + r.get('stt_sv_chunks', 0) + r.get('stt_qwen_chunks', 0)
+        npu = (f"Qwen3-ASR {r['stt_qwen_chunks']}/{n_all}" if r.get('stt_qwen_chunks')
+               else f"SenseVoice {r['stt_sv_chunks']}/{n_all}" if r.get('stt_sv_chunks') else f"{r.get('stt_npu_chunks', 0)}/{n_all}")
         rr = s.get('recap_recall', '-') if s.get('recap_recall_rel') is None else f"{s.get('recap_recall')} (逐字稿內 {s.get('recap_recall_rel')})"
         cn = t.get("cer_num")
         L.append(f"| {c['title']} | {ok} | {t.get('cer', '-')} | {'-' if cn is None else cn} | {t.get('fact_recall', '-')} | {rr} | "

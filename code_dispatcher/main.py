@@ -1478,7 +1478,28 @@ async def get_mic_config() -> Dict[str, Any]:
 
 
 class LiveAsrRequest(BaseModel):
-    engine: str = Field(..., description="whisper = Hailo-10H Whisper (NPU)；sensevoice = SenseVoice (CPU 2、3；PI5_LIVE_SV_ON_BT=0 時藍牙收音仍用 Whisper)")
+    engine: str = Field(..., description="whisper = Hailo-10H Whisper (NPU)；sensevoice = SenseVoice (CPU 2、3；PI5_LIVE_SV_ON_BT=0 時藍牙收音仍用 Whisper)；"
+                                         "qwen06／qwen17 = Qwen3-ASR-0.6B／1.7B (CPU 2、3)")
+
+
+def _asr_engine_options() -> List[Dict[str, Any]]:
+    """四種語音辨識引擎 (12-07 Andrew：即時稿、高精度稿都可選)，給網頁選單用。
+    npu＝用不用 NPU；unavailable＝這台不能用的原因 (可以用是 None)；langs＝支援的語音語系 (None＝全部)；
+    slow＝比即時慢 (當即時稿會越錄越落後)。"""
+    import qwen_worker
+    import refine_transcript
+    from asr_language import ASR_LANG_CHOICES, SV_SUPPORTED
+    from npu_share import npu_models
+    return [
+        {"value": "sensevoice", "label": "SenseVoice（CPU）", "npu": False, "unavailable": refine_transcript.check_available(),
+         "langs": [c for c in ASR_LANG_CHOICES if c in SV_SUPPORTED], "slow": False},
+        {"value": "qwen06", "label": f"{qwen_worker.NAMES['qwen06']}（CPU）", "npu": False,
+         "unavailable": qwen_worker.check_available("qwen06"), "langs": None, "slow": False},
+        {"value": "qwen17", "label": f"{qwen_worker.NAMES['qwen17']}（CPU）", "npu": False,
+         "unavailable": qwen_worker.check_available("qwen17"), "langs": None, "slow": True},
+        {"value": "whisper", "label": f"Hailo {npu_models().get('whisper') or 'Whisper'}（NPU）", "npu": True,
+         "unavailable": None, "langs": None, "slow": False},
+    ]
 
 
 def _live_asr_config() -> Dict[str, Any]:
@@ -1486,7 +1507,16 @@ def _live_asr_config() -> Dict[str, Any]:
     import refine_transcript
     from npu_share import npu_models
     return {"engine": load_live_asr_preference(), "sensevoice_unavailable": refine_transcript.check_available(),
-            "sensevoice_on_bluetooth": LIVE_SV_ON_BT, "npu": npu_models()}
+            "sensevoice_on_bluetooth": LIVE_SV_ON_BT, "npu": npu_models(),
+            "engines": _asr_engine_options(), "refine_engine": refine_transcript.load_refine_asr_preference()}
+
+
+def _engine_unavailable(engine: str) -> Optional[str]:
+    """這台不能用這個引擎的原因 (可以用回 None)；不認得的引擎交給存檔的函式報錯。"""
+    for opt in _asr_engine_options():
+        if opt["value"] == engine:
+            return opt["unavailable"]
+    return None
 
 
 @app.get("/api/config/live_asr", tags=["Demo UI"])
@@ -1498,17 +1528,40 @@ async def get_live_asr_config() -> Dict[str, Any]:
 @app.post("/api/config/live_asr", tags=["Demo UI"])
 async def set_live_asr_config(req: LiveAsrRequest) -> Dict[str, Any]:
     from voice_pipeline import save_live_asr_preference
-    import refine_transcript
-    if req.engine == "sensevoice":
-        reason = refine_transcript.check_available()
-        if reason:
-            raise HTTPException(status_code=400, detail=f"這台不能用 SenseVoice：{reason}")
+    reason = await asyncio.to_thread(_engine_unavailable, req.engine)
+    if reason:
+        raise HTTPException(status_code=400, detail=f"這台不能用 {req.engine}：{reason}")
     try:
         await asyncio.to_thread(save_live_asr_preference, req.engine)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except OSError as e:
         raise HTTPException(status_code=500, detail=f"無法儲存即時逐字稿引擎：{e}")
+    return await asyncio.to_thread(_live_asr_config)
+
+
+class RefineAsrRequest(BaseModel):
+    engine: str = Field(..., description="高精度逐字稿的辨識引擎：sensevoice (預設)／qwen06／qwen17 (Qwen3-ASR，CPU)／whisper (Hailo Whisper 即時稿文字)")
+
+
+@app.get("/api/config/refine_asr", tags=["Demo UI"])
+async def get_refine_asr_config() -> Dict[str, Any]:
+    """高精度逐字稿的辨識引擎 (下一次做高精度稿生效)；回傳同 /api/config/live_asr (refine_engine＝目前設定、engines＝四種引擎)。"""
+    return await asyncio.to_thread(_live_asr_config)
+
+
+@app.post("/api/config/refine_asr", tags=["Demo UI"])
+async def set_refine_asr_config(req: RefineAsrRequest) -> Dict[str, Any]:
+    import refine_transcript
+    reason = await asyncio.to_thread(_engine_unavailable, req.engine)
+    if reason:
+        raise HTTPException(status_code=400, detail=f"這台不能用 {req.engine}：{reason}")
+    try:
+        await asyncio.to_thread(refine_transcript.save_refine_asr_preference, req.engine)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"無法儲存高精度逐字稿引擎：{e}")
     return await asyncio.to_thread(_live_asr_config)
 
 
@@ -1549,7 +1602,9 @@ def _feedback_snapshot() -> Dict[str, Any]:
     except (OSError, ValueError, ImportError) as e:
         snap["release"] = {"error": str(e)}
     try:
+        import refine_transcript
         snap["settings"] = {"asr_language": load_asr_language(), "live_asr": load_live_asr_preference(),
+                            "refine_asr": refine_transcript.load_refine_asr_preference(),
                             "live_translate": load_live_translate_preference(), "mic": load_mic_preference(),
                             "glossary_terms": len(meeting_glossary.terms())}
     except (OSError, ValueError) as e:
@@ -1659,7 +1714,7 @@ async def get_feedback_zip(report_id: str) -> FileResponse:
 
 
 class AsrLanguageRequest(BaseModel):
-    language: str = Field(..., description="auto、en = 即時稿引擎可選；zh／yue／ja／ko = 固定 SenseVoice；fr／es／ms／ar = 固定 Whisper")
+    language: str = Field(..., description="auto／zh／yue／en／ja／ko／fr／es／ms／ar；12-07 起不綁定引擎 (SenseVoice 不支援 fr／es／ms／ar，選了會改用 Whisper)")
 
 
 def _asr_language_config() -> Dict[str, Any]:
@@ -1771,18 +1826,24 @@ def _npu_pause_reason() -> Optional[str]:
     return None
 
 
-def _next_meeting_sensevoice_only() -> bool:
-    """下一場錄音只用 SenseVoice：語系固定 (不是自動)、照網頁設定與語系是 SenseVoice、這台裝了 SenseVoice、即時翻譯不是用 Whisper。
-    與網頁「🧠 NPU 模型」標「常駐 NPU」的條件相同 (ui.html renderNpuInfo：!npuTrWhisper && live.sv && live.auto === false)。"""
+def _next_meeting_keeps_llm() -> bool:
+    """下一場錄音用不到 NPU 上的 Whisper (輪流模式 LLM 可以整場留在 NPU)：即時翻譯不是用 Whisper，而且即時稿是
+    SenseVoice＋固定語系 (自動時要用 Whisper 比對外語)＋這台裝了 SenseVoice，或 Qwen3-ASR＋這台裝了那個模型。
+    與網頁「🧠 NPU 模型」標「常駐 NPU」的條件相同 (ui.html renderNpuInfo：!npuTrWhisper && live.cpu && !live.probe)。"""
     from asr_language import live_engine_for, load_asr_language
     from npu_share import npu_models
     from voice_pipeline import load_live_asr_preference
+    import qwen_worker
     import refine_transcript
     if npu_models().get("live_translate_engine") == "whisper":   # demo：錄音中 Whisper 兼做即時翻譯 (switch.sh tr whisper)
         return False
     lang = load_asr_language()
-    return (lang != "auto" and live_engine_for(load_live_asr_preference(), lang) == "sensevoice"
-            and refine_transcript.check_available() is None)
+    engine = live_engine_for(load_live_asr_preference(), lang)
+    if engine == "sensevoice":
+        return lang != "auto" and refine_transcript.check_available() is None
+    if qwen_worker.is_qwen(engine):
+        return qwen_worker.check_available(engine) is None
+    return False
 
 
 def _alt_llm_keep_warm_loop() -> None:
@@ -1800,10 +1861,10 @@ def _alt_llm_keep_warm_loop() -> None:
         try:
             pause = _npu_pause_reason()
             if pause == "recording":   # 錄音中只續命 (LLM 還在才送)，不載入
-                if not npu_share.alt_llm_refresh_while_recording(_next_meeting_sensevoice_only()):
+                if not npu_share.alt_llm_refresh_while_recording(_next_meeting_keeps_llm()):
                     continue
                 what, wait_s = "錄音中續命", 5.0
-            elif npu_share.alt_llm_warm_needed(_next_meeting_sensevoice_only(), pause is not None):
+            elif npu_share.alt_llm_warm_needed(_next_meeting_keeps_llm(), pause is not None):
                 what, wait_s = "閒置保溫", 30.0
             else:
                 continue

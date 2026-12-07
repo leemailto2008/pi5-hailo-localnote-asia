@@ -734,7 +734,9 @@ def save_mic_preference(pref: str) -> str:
 # 藍牙收音也可用 SenseVoice (CLAUDE.md 重點一「錄音中不跑 CPU 推論」的顧慮實測不成立)：11-13 GS3 喇叭→RichChipAN 耳麥 10 分，
 # 即時 Whisper／SenseVoice：封包到達 100.0／99.9%、補靜音 0.0／0.1%（0.13／0.47 s）、錄音 CPU 2.6／5.5%、cer_num 0.1531／0.0166。
 # PI5_LIVE_SV_ON_BT=0 讓藍牙收音時改回 Whisper。
-LIVE_ASR_CHOICES = ("whisper", "sensevoice")
+# 12-07 Andrew：四種引擎都可選。qwen06／qwen17＝Qwen3-ASR-0.6B／1.7B (CPU，qwen_worker)。
+LIVE_ASR_CHOICES = ("whisper", "sensevoice", "qwen06", "qwen17")
+LIVE_ASR_NPU_ENGINES = frozenset({"whisper"})     # 即時稿會用到 NPU 的引擎 (輪流 NPU 模式錄音開始要先卸 LLM)
 # 預設 SenseVoice（11-13 15:14 使用者決定；GS3 5／10／30 分、藍牙 10 分 cer_num 0.12–0.16 → 0.016–0.031）。
 # 這台沒裝 sherpa-onnx 或模型時，錄音自動改用 Whisper（live_asr_engine 的 sv_available）。
 LIVE_ASR_DEFAULT = "sensevoice"
@@ -767,14 +769,24 @@ def save_live_asr_preference(engine: str) -> str:
     return engine
 
 
-def live_asr_engine(pref: str, source: str, sv_on_bt: bool = LIVE_SV_ON_BT, sv_available: bool = True) -> str:
-    """這場錄音實際用的即時逐字稿引擎。source = 錄音的 PipeWire 節點；還不知道來源、這台不能用 SenseVoice，
-    或藍牙 (bluez*) 且 sv_on_bt 關掉時用 whisper。"""
-    if pref != "sensevoice" or not source or not sv_available:
+def live_asr_engine(pref: str, source: str, sv_on_bt: bool = LIVE_SV_ON_BT, sv_available: bool = True,
+                    qwen_available: bool = True) -> str:
+    """這場錄音實際用的即時逐字稿引擎。source = 錄音的 PipeWire 節點；還不知道來源、這台不能用選的引擎
+    (SenseVoice：sv_available；Qwen3-ASR：qwen_available)，或 SenseVoice＋藍牙 (bluez*) 且 sv_on_bt 關掉時用 whisper。"""
+    if not source:
+        return "whisper"
+    if pref in ("qwen06", "qwen17"):
+        return pref if qwen_available else "whisper"
+    if pref != "sensevoice" or not sv_available:
         return "whisper"
     if source.startswith("bluez") and not sv_on_bt:
         return "whisper"
     return "sensevoice"
+
+
+def live_uses_npu(engine: Optional[str]) -> bool:
+    """即時稿引擎用不用 NPU：Hailo Whisper 用；SenseVoice、Qwen3-ASR 在 CPU 上跑。還沒決定 (None) 當作會用。"""
+    return engine is None or engine in LIVE_ASR_NPU_ENGINES
 
 
 def source_kind(source: str) -> str:
@@ -812,12 +824,28 @@ def speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: O
                         sv_out: Optional[Dict[str, Any]] = None,
                         lang_guard: Optional[Any] = None, language: str = "auto", split_sec: Optional[float] = None) -> Optional[str]:
     """錄音中的即時切片。engine = whisper → speech_to_text (Hailo Whisper，失敗退 CPU)；
-    sensevoice → sv_worker，這段失敗就改走 speech_to_text (逐字稿區的 ASR 會列出兩種引擎各幾段)。
+    sensevoice → sv_worker，這段失敗就改走 speech_to_text (逐字稿區的 ASR 會列出兩種引擎各幾段)；
+    qwen06／qwen17 → qwen_worker (Qwen3-ASR，CPU)，這段失敗一樣改走 speech_to_text；成功時 sv_out 填 {"qtext": 文字, "qraw": 模型原始輸出}。
     sv_out：SenseVoice 這段成功時填入 sv_worker 的原始結果 (tokens／timestamps／lang／emotion，底噪也照填)，給高精度逐字稿沿用；
     有用 Whisper 比對時另填 wtext (Whisper 文字)，改用 Whisper 時 use = "whisper"。
     lang_guard (sv_lang_guard.ForeignLangGuard，每場一個)：SenseVoice 不支援的語言改用 Hailo Whisper 的文字。
     language：語音語系設定 (asr_language，auto／zh／en／ja／ko／fr／es／ms／ar)；不是 auto 時 SenseVoice／Whisper 固定這個語言。"""
     from asr_language import sv_language, whisper_language
+    if engine in ("qwen06", "qwen17"):
+        import qwen_worker
+        try:
+            res = qwen_worker.qwen_worker.transcribe(audio_np, engine, language)
+        except RuntimeError as e:
+            print(f"[VoicePipeline] Qwen3-ASR 即時切片失敗，這段改用 Hailo Whisper：{e}")
+        else:
+            text = res.get("text", "")
+            if sv_out is not None:
+                sv_out.update(qtext=text, qraw=res.get("raw_text", ""))
+            if info_out is not None:
+                info_out.update(engine=qwen_worker.label(engine), vad="", post=qwen_worker.LIVE_POST_LABEL)
+            if text:
+                print(f"[VoicePipeline] {qwen_worker.NAMES[engine]} 即時切片：'{text}' (耗時 {res.get('inference_time_ms', 0)} ms)")
+            return text
     if engine == "sensevoice":
         from sv_worker import LIVE_POST_LABEL, live_label, sv_worker
         try:

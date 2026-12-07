@@ -287,13 +287,19 @@ window.__lnErrors = []; window.__lnToasts = [];
               </button>
             </div>
             <div class="row" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;">
-              <span style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;" id="liveAsrLabel">
+              <label for="liveAsrSel" style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;white-space:nowrap" id="liveAsrLabel">
                 📝 即時逐字稿
-              </span>
-              <button type="button" class="toggle-btn" id="btnToggleLiveAsr" title="錄音中的即時逐字稿用哪個語音辨識；下一場錄音生效">
-                Hailo Whisper
-              </button>
+              </label>
+              <select id="liveAsrSel" title="錄音中的即時逐字稿用哪個語音辨識（四種都可選，不綁語音語系）；下一場錄音生效" style="font:inherit;font-size:13px;max-width:64%"></select>
             </div>
+            <div id="liveAsrNote" hidden style="margin-top:3px;padding:0 10px;font-size:12px;color:var(--muted);text-align:right"></div>
+            <div class="row" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;">
+              <label for="refineAsrSel" style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;white-space:nowrap" id="refineAsrLabel">
+                📄 高精度逐字稿
+              </label>
+              <select id="refineAsrSel" title="錄完後的高精度逐字稿用哪個語音辨識；下一次做高精度逐字稿生效" style="font:inherit;font-size:13px;max-width:64%"></select>
+            </div>
+            <div id="refineAsrNote" hidden style="margin-top:3px;padding:0 10px;font-size:12px;color:var(--muted);text-align:right"></div>
             <div class="row" id="npuInfoRow" hidden style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;gap:8px;">
               <span style="font-size:12.5px;color:var(--muted);white-space:nowrap">🧠 NPU 模型</span>
               <span id="npuInfo" style="font-size:12.5px;color:var(--fg);text-align:right"></span>
@@ -302,7 +308,7 @@ window.__lnErrors = []; window.__lnToasts = [];
               <label for="asrLangSel" style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;" id="asrLangLabel">
                 🗣️ 語音語系
               </label>
-              <select id="asrLangSel" title="會議講的語言；選定後即時稿、高精度稿、即時翻譯都照它，不再自動偵測。自動與英文可選即時稿引擎；中、粵、日、韓固定 SenseVoice；其他外語固定 Hailo Whisper；下一場錄音生效" style="font:inherit;font-size:13px">
+              <select id="asrLangSel" title="會議講的語言；選定後即時稿、高精度稿、即時翻譯都照它，不再自動偵測。每個語系都能選任何引擎（SenseVoice 不支援法、西、馬來、阿拉伯文，選了會改用 Hailo Whisper）；下一場錄音生效" style="font:inherit;font-size:13px">
                 <option value="auto">自動偵測</option>
                 <option value="zh">中文 (zh)</option>
                 <option value="yue">粵語 (yue)</option>
@@ -1704,41 +1710,89 @@ if (btnToggleMicPref) {
 }
 loadMicPref();
 
-/* ---------- 即時逐字稿引擎 (Hailo Whisper／SenseVoice，2026-11-13)，存在伺服器端，下一場錄音生效 ----------
-   SenseVoice 在 CPU 2、3 上跑；後端設 PI5_LIVE_SV_ON_BT=0 時，藍牙收音仍用 Hailo Whisper（sensevoice_on_bluetooth=false）。 */
-let liveAsr = 'whisper';      // 使用者按鈕存的選擇 (語音語系是自動／英文時才用它)
+/* ---------- 語音辨識引擎 (2026-11-13；12-07 Andrew：四種都可選、不綁語音語系)，存在伺服器端 ----------
+   即時稿 (下一場錄音生效)、高精度逐字稿 (下一次做高精度稿生效) 各一個選單；選項來自後端 /api/config/live_asr 的 engines：
+   SenseVoice (CPU)、Qwen3-ASR-0.6B／1.7B (CPU)、Hailo Whisper (NPU)。這台沒裝的引擎顯示但不能選。
+   SenseVoice 只認得中／英／粵／日／韓，選了其他語系那一場改用 Hailo Whisper；後端 PI5_LIVE_SV_ON_BT=0 時藍牙收音也改用 Whisper。 */
+let liveAsr = 'whisper';      // 即時稿選單存的選擇
+let refineAsr = 'sensevoice'; // 高精度逐字稿選單存的選擇
 let liveAsrCfg = null;
-let asrLockedEngine = null;   // 目前語音語系固定的引擎 ('sensevoice'／'whisper')；null＝可以自己選
 let asrLangSetting = null, asrLangJob = null;   // 語音語系設定／這一場實際用的 (下面「語音語系」區塊；renderLiveAsr 也要用)
+
+function asrEngineOpt(cfg, value) {
+  return ((cfg && cfg.engines) || []).find(e => e.value === value) || null;
+}
+function asrEngineName(cfg, value) {
+  const o = asrEngineOpt(cfg, value);
+  return o ? o.label.replace(/（.*?）$/, '') : value;
+}
+// 這個引擎能不能辨識目前的語音語系 (langs＝null 表示全部)
+function asrEngineSupportsLang(opt, lang) {
+  return !opt || !opt.langs || lang === null || opt.langs.includes(lang);
+}
+function fillAsrEngineSelect(sel, cfg, value) {
+  const want = (cfg.engines || []).map(e => e.value + (e.unavailable ? '!' : '') + e.label).join('|');
+  if (sel.dataset.sig !== want) {   // 選項有變才重畫 (選單正在操作時不打斷)
+    sel.innerHTML = '';
+    for (const e of (cfg.engines || [])) {
+      const o = document.createElement('option');
+      o.value = e.value;
+      o.textContent = e.label + (e.unavailable ? '（這台沒裝）' : '');
+      o.disabled = !!e.unavailable;
+      if (e.unavailable) o.title = e.unavailable;
+      sel.appendChild(o);
+    }
+    sel.dataset.sig = want;
+  }
+  if (document.activeElement !== sel) sel.value = value;
+}
+function setAsrNote(id, text) {
+  const el = $(id);
+  if (!el) return;
+  el.textContent = text;
+  el.hidden = !text;
+}
 
 function renderLiveAsr(cfg) {
   if (cfg) liveAsrCfg = cfg;
   cfg = liveAsrCfg;
-  const btn = $('btnToggleLiveAsr'), label = $('liveAsrLabel');
-  if (!btn || !cfg) return;
-  liveAsr = cfg.engine === 'sensevoice' ? 'sensevoice' : 'whisper';
-  const lock = asrLockedEngine;
-  const unusable = lock === 'sensevoice' && !!cfg.sensevoice_unavailable;   // 固定 SenseVoice 但這台不能用
-  const shown = unusable ? 'whisper' : (lock || liveAsr);
-  const sv = shown === 'sensevoice';
-  btn.className = sv ? 'toggle-btn active' : 'toggle-btn';
-  btn.textContent = sv ? 'SenseVoice（CPU）' : `Hailo ${npuWhisperName(cfg)}（NPU）`;
-  renderNpuInfo(cfg.npu, { sv, auto: asrLangSetting === null ? null : asrLangSetting === 'auto', svOnBt: !!cfg.sensevoice_on_bluetooth });
-  btn.disabled = !!lock || (!sv && !!cfg.sensevoice_unavailable);
+  const sel = $('liveAsrSel'), rsel = $('refineAsrSel');
+  if (!sel || !cfg) return;
+  liveAsr = cfg.engine || 'whisper';
+  refineAsr = cfg.refine_engine || 'sensevoice';
+  fillAsrEngineSelect(sel, cfg, liveAsr);
+  if (rsel) fillAsrEngineSelect(rsel, cfg, refineAsr);
+  const lang = asrLangSetting;
+  const opt = asrEngineOpt(cfg, liveAsr);
+  // 這一場實際會用的引擎：這台沒裝、或不支援這個語系 → Hailo Whisper (後端 asr_language.live_engine_for／voice_pipeline.live_asr_engine)
+  const langOk = asrEngineSupportsLang(opt, lang);
+  const usable = !!opt && !opt.unavailable && langOk;
+  const used = usable ? liveAsr : 'whisper';
+  const usedOpt = asrEngineOpt(cfg, used);
+  const usedName = asrEngineName(cfg, used);
   let note = '';
-  if (unusable) note = '（這台不能用 SenseVoice，錄音用 Whisper）';
-  else if (sv && cfg.sensevoice_unavailable) note = '（這台不能用 SenseVoice，錄音用 Whisper）';
-  else if (sv && !cfg.sensevoice_on_bluetooth) note = lock ? '（此語系固定；藍牙收音時用 Whisper）' : '（藍牙收音時用 Whisper）';
-  else if (lock) note = '（此語系固定）';
-  if (label) label.textContent = '📝 即時逐字稿' + note;
-  if (lock) {
-    btn.title = '這個語音語系固定用 ' + (lock === 'sensevoice' ? 'SenseVoice' : 'Hailo Whisper') + '；語音語系改成自動或英文才能自己選';
-  } else {
-    btn.title = cfg.sensevoice_unavailable && !sv
-      ? '這台不能用 SenseVoice：' + cfg.sensevoice_unavailable
-      : '點擊切換錄音中的即時逐字稿引擎，下一場錄音生效。SenseVoice 較準（用 CPU）；Hailo Whisper 用 NPU、CPU 零占用'
-        + (cfg.sensevoice_on_bluetooth ? '' : '。這台設定藍牙收音時仍用 Hailo Whisper');
-  }
+  if (opt && opt.unavailable) note = `這台不能用 ${asrEngineName(cfg, liveAsr)}，錄音改用 ${usedName}`;
+  else if (!langOk) note = `${asrEngineName(cfg, liveAsr)} 不支援這個語音語系，錄音改用 ${usedName}`;
+  else if (opt && opt.slow) note = '⚠️ 比即時慢約 2 倍：即時稿會越錄越落後，錄完還要等它轉完（30 分鐘會議約多等 25 分鐘）';
+  else if (liveAsr === 'sensevoice' && !cfg.sensevoice_on_bluetooth) note = '藍牙收音時改用 Hailo Whisper';
+  setAsrNote('liveAsrNote', note);
+  sel.title = '錄音中的即時逐字稿用哪個語音辨識，下一場錄音生效。SenseVoice、Qwen3-ASR 在 CPU 上跑；Hailo Whisper 用 NPU（輪流模式錄完要重新載入 LLM）';
+  // 高精度逐字稿：實際用的引擎由後端決定 (refine_transcript.resolve_refine_engine)，這裡只提示
+  const ropt = asrEngineOpt(cfg, refineAsr);
+  let rnote = '';
+  if (ropt && ropt.unavailable) rnote = `這台不能用 ${asrEngineName(cfg, refineAsr)}，改用 SenseVoice`;
+  else if (refineAsr === 'whisper') rnote = used === 'whisper' ? '直接用 Hailo Whisper 即時稿的文字' : '即時稿不是 Hailo Whisper 的場次改用 SenseVoice（錄完 NPU 要讓給 LLM，不重跑 Whisper）';
+  else if (ropt && !ropt.npu && refineAsr !== 'sensevoice') {
+    rnote = used === refineAsr ? '即時稿是同一個模型：直接沿用，不必重新辨識'
+      : (ropt.slow ? '⚠️ 錄完從頭重新辨識，約要音檔長度的 2 倍時間（30 分鐘會議約 55 分鐘）' : '錄完從頭重新辨識，約要音檔長度的 0.9 倍時間（30 分鐘會議約 27 分鐘）');
+  } else if (refineAsr === 'sensevoice' && !asrEngineSupportsLang(ropt, lang)) rnote = 'SenseVoice 不支援這個語音語系：改用即時稿的文字';
+  setAsrNote('refineAsrNote', rnote);
+  renderNpuInfo(cfg.npu, {
+    cpu: !!usedOpt && !usedOpt.npu,                       // 即時稿在 CPU 上跑 (SenseVoice／Qwen3-ASR)
+    probe: used === 'sensevoice' && lang === 'auto',      // SenseVoice＋語系自動：錄音中用 Whisper 比對是不是外語
+    unknown: lang === null,                               // 語音語系還沒讀到
+    name: usedName, isSv: used === 'sensevoice', svOnBt: !!cfg.sensevoice_on_bluetooth
+  });
 }
 
 // NPU 上是哪個 Whisper、哪個 LLM、共用還是輪流 (12-02 Andrew：網頁上都要標清是哪一種；後端 npu_share.npu_models)
@@ -1748,7 +1802,8 @@ let npuTrWhisper = false;   // 即時翻譯用 Whisper 內建翻譯 (PI5_LIVE_TR
 function npuWhisperName(cfg) {
   return (cfg && cfg.npu && cfg.npu.whisper) || 'Whisper';
 }
-// live：下一場的即時稿是不是 SenseVoice (sv)、語系是不是自動 (auto，null＝還沒讀到)、藍牙能不能用 SenseVoice (svOnBt)
+// live：下一場的即時稿在不在 CPU 上 (cpu)、要不要用 Whisper 比對外語 (probe)、語系還沒讀到 (unknown)、引擎名稱 (name)、
+// 是不是 SenseVoice (isSv)、藍牙能不能用 SenseVoice (svOnBt)
 function renderNpuInfo(npu, live) {
   const row = $('npuInfoRow'), info = $('npuInfo');
   if (!row || !info || !npu) return;
@@ -1761,16 +1816,16 @@ function renderNpuInfo(npu, live) {
     text = `${npu.whisper} ↔ ${npu.llm}（輪流使用 NPU；即時翻譯：${npu.whisper}，只翻成英文）`;
     title = `錄音中 ${npu.whisper} 獨占 NPU 做即時翻譯（Whisper 內建翻譯，中文和其他外語一律翻成英文；語系選英文時照抄）；`
       + `錄完放開 Whisper、載入 ${npu.llm} 寫紀要（載入約 1 分鐘）。即時稿建議用 SenseVoice。`;
-  } else if (npu.mode === 'alternate' && live && live.sv && live.auto === false) {
-    // 即時稿 SenseVoice (CPU)＋固定語系：錄音中用不到 Whisper，LLM 一直常駐 NPU，錄完直接寫紀要
+  } else if (npu.mode === 'alternate' && live && live.cpu && !live.probe && !live.unknown) {
+    // 即時稿在 CPU 上 (SenseVoice＋固定語系，或 Qwen3-ASR)：錄音中用不到 Whisper，LLM 一直常駐 NPU，錄完直接寫紀要
     // (後端 meeting_minutes._ensure_npu_for_whisper 只在用到 Whisper 時才卸 LLM；12-05 .228 3 分紀要 60 s，不必載入)
-    text = `${npu.llm} 常駐 NPU（即時稿 SenseVoice 用 CPU，錄完不必重新載入）`;
-    title = `這個設定錄音中用不到 ${npu.whisper}：即時稿 SenseVoice 在 CPU 上跑，${npu.llm} 一直留在 NPU，錄完直接寫紀要。`
-      + `即時稿改用 Hailo Whisper、語系選自動${live.svOnBt ? '' : '、或藍牙收音'}時，才輪流使用 NPU`
-      + `（錄音中 ${npu.whisper} 獨占，錄完重新載入 ${npu.llm} 約 1 分鐘）。`;
+    text = `${npu.llm} 常駐 NPU（即時稿 ${live.name} 用 CPU，錄完不必重新載入）`;
+    title = `這個設定錄音中用不到 ${npu.whisper}：即時稿 ${live.name} 在 CPU 上跑，${npu.llm} 一直留在 NPU，錄完直接寫紀要。`
+      + (live.isSv ? `即時稿改用 Hailo Whisper、語系選自動${live.svOnBt ? '' : '、或藍牙收音'}時` : '即時稿改用 Hailo Whisper 時')
+      + `，才輪流使用 NPU（錄音中 ${npu.whisper} 獨占，錄完重新載入 ${npu.llm} 約 1 分鐘）。`;
   } else if (npu.mode === 'alternate') {
     text = `${npu.whisper} ↔ ${npu.llm}（輪流使用 NPU）`;
-    const use = live && live.sv && live.auto ? '比對是不是外語（即時稿用 SenseVoice）' : '出即時稿';
+    const use = live && live.probe ? '比對是不是外語（即時稿用 SenseVoice）' : '出即時稿';
     title = `錄音中 ${npu.whisper} 獨占 NPU ${use}；錄完放開 Whisper、載入 ${npu.llm} 寫紀要（載入約 1 分鐘）。`
       + '輪流模式下錄音中不能即時翻譯、不預先整理紀要。';
   } else if (npu.llm_live) {
@@ -1816,27 +1871,28 @@ async function loadLiveAsr() {
   }
 }
 
-const btnToggleLiveAsr = $('btnToggleLiveAsr');
-if (btnToggleLiveAsr) {
-  btnToggleLiveAsr.addEventListener('click', async () => {
-    const next = liveAsr === 'sensevoice' ? 'whisper' : 'sensevoice';
-    try {
-      const r = await fetch('/api/config/live_asr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ engine: next })
-      });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
-      renderLiveAsr(data);
-      toast(next === 'sensevoice'
-        ? '📝 下一場錄音的即時逐字稿改用 SenseVoice' + (data.sensevoice_on_bluetooth ? '' : '（藍牙收音時仍用 Hailo Whisper）')
-        : '📝 下一場錄音的即時逐字稿改用 Hailo Whisper');
-    } catch (e) {
-      toast('切換即時逐字稿引擎失敗：' + e.message);
-    }
-  });
+async function saveAsrEngine(sel, url, what) {
+  const next = sel.value;
+  try {
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ engine: next })
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
+    sel.blur();   // 讓重讀的設定能把選單改回來
+    renderLiveAsr(data);
+    toast(what + '改用 ' + asrEngineName(data, next));
+  } catch (e) {
+    sel.blur();
+    renderLiveAsr();
+    toast('切換' + what.replace(/^\S+\s*/, '') + '引擎失敗：' + e.message);
+  }
 }
+const liveAsrSel = $('liveAsrSel'), refineAsrSel = $('refineAsrSel');
+if (liveAsrSel) liveAsrSel.addEventListener('change', () => saveAsrEngine(liveAsrSel, '/api/config/live_asr', '📝 下一場錄音的即時逐字稿'));
+if (refineAsrSel) refineAsrSel.addEventListener('change', () => saveAsrEngine(refineAsrSel, '/api/config/refine_asr', '📄 高精度逐字稿'));
 if (!MOCK) loadLiveAsr();
 
 /* ---------- 即時翻譯 (2026-11-20)：錄音中逐段翻譯即時逐字稿，目標語言存在伺服器端，下一場錄音生效 ---------- */
@@ -1935,9 +1991,7 @@ function renderAsrLanguage(cfg) {
   if (document.activeElement !== asrLangSel) asrLangSel.value = cfg.language;   // 選單正在操作時不蓋掉；提示照樣更新
   asrLangSetting = cfg.language;
   renderLangBadge();
-  const c = (cfg.choices || []).find(x => x.value === cfg.language);
-  asrLockedEngine = (c && c.engine) || null;
-  renderLiveAsr();   // 引擎按鈕跟著語系：固定的語系顯示固定引擎並停用
+  renderLiveAsr();   // 引擎選單的提示跟著語系 (SenseVoice 不支援的語系會改用 Whisper)
 }
 async function loadAsrLanguage() {
   try {

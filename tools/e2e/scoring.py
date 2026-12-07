@@ -274,7 +274,11 @@ def evaluate(result: dict, th: dict) -> list:
         lim = th["summary_latency_base_s"] + th["summary_latency_per_min_s"] * result.get("audio_s", 0) / 60.0
         chk("summary_latency_s", lat, f"<= {lim:.0f}", lat is not None and lat <= lim)
     n_npu, n_cpu, n_sv = result.get("stt_npu_chunks", 0), result.get("stt_cpu_chunks", 0), result.get("stt_sv_chunks", 0)
-    if n_sv:   # 即時稿選 SenseVoice (11-13)：看有多少段真的由 SenseVoice 轉 (失敗改走 Whisper 的段數算進分母)
+    n_qwen = result.get("stt_qwen_chunks", 0)
+    if n_qwen:   # 即時稿選 Qwen3-ASR (12-07)：同 SenseVoice 的算法，失敗改走 Whisper 的段數算進分母
+        ratio = round(n_qwen / max(1, n_qwen + n_sv + n_npu + n_cpu), 4)
+        chk("stt_qwen_ratio", ratio, f">= {th['stt_npu_ratio_min']}", ratio >= th["stt_npu_ratio_min"])
+    elif n_sv:   # 即時稿選 SenseVoice (11-13)：看有多少段真的由 SenseVoice 轉 (失敗改走 Whisper 的段數算進分母)
         ratio = round(n_sv / max(1, n_sv + n_npu + n_cpu), 4)
         chk("stt_sv_ratio", ratio, f">= {th['stt_npu_ratio_min']}", ratio >= th["stt_npu_ratio_min"])
     else:

@@ -3,13 +3,14 @@
 asr_language.py — 語音語系設定（2026-11-20 使用者要求可選）。
 
 選項：auto (自動偵測)、zh、yue、en、ja、ko、fr、es、ms、ar。網頁選、存在 DATA_DIR/asr_language.json，下一場錄音生效。
-即時稿引擎 (2026-11-30 Andrew 的規則，locked_engine)：
-  - auto、en：使用者用網頁的引擎按鈕選 SenseVoice 或 Whisper。
-  - zh、yue、ja、ko：固定 SenseVoice。
-  - 其他外語 (fr、es、ms、ar；SenseVoiceSmall 只認得中／英／粵／日／韓)：固定 Hailo Whisper；
-    高精度稿整份用 Whisper 即時稿的文字 (refine_transcript.apply_whisper_live，force=True)，分說話人照舊。
-  網頁按鈕跟著顯示固定的引擎並停用；存下的按鈕選擇不改，切回 auto／en 時照舊。
-  - auto 才做外語比對 (sv_lang_guard)；選定語系時即時稿、高精度稿固定這個語言。yue／ja／ko 的高精度稿照用 SenseVoice，ja／ko 不做簡轉繁。
+即時稿引擎 (2026-12-07 Andrew：四種引擎都可選，語系不再綁定引擎；取代 11-30 的 locked_engine 規則)：
+  - 引擎：whisper (Hailo Whisper，NPU)、sensevoice (SenseVoiceSmall，CPU)、qwen06／qwen17 (Qwen3-ASR-0.6B／1.7B，CPU，見 qwen_worker)。
+  - 每個語系都照網頁選的引擎；唯一的例外是引擎不支援那個語系 (SenseVoiceSmall 只認得中／英／粵／日／韓，選 fr／es／ms／ar 會出亂碼)
+    → 那一場改用 Hailo Whisper (engine_supports／live_engine_for)，網頁會標出來。
+  - Hailo Whisper 即時稿＋SenseVoice 高精度稿＋SenseVoice 不支援的語系：高精度稿整份用 Whisper 即時稿的文字
+    (refine_transcript.apply_whisper_live，force=True)，分說話人照舊。
+  - auto 且即時稿是 SenseVoice 才做外語比對 (sv_lang_guard；Qwen3-ASR、Whisper 自己會判斷語言)；選定語系時即時稿、高精度稿固定這個語言。
+    yue／ja／ko 的高精度稿照用 SenseVoice，ja／ko 不做簡轉繁。
   - 翻譯：即時翻譯選「自動」時，語系 zh 翻英文、其他語系翻中文 (live_translate.target_for)。
 """
 
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 ASR_LANG_CHOICES = ("auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "ms", "ar")
 ASR_LANG_DEFAULT = "auto"
 SV_SUPPORTED = frozenset({"auto", "zh", "yue", "en", "ja", "ko"})     # SenseVoiceSmall 可固定的語言
-ENGINE_SELECTABLE = frozenset({"auto", "en"})                       # 這些語系的即時稿引擎由使用者選
+ENGINE_FALLBACK = "whisper"                                         # 選的引擎不支援這個語系時改用它 (Hailo Whisper 各語系都能解)
 ASR_LANG_PATH = os.path.join(DATA_DIR, "asr_language.json")
 LABELS = {"auto": "自動偵測", "zh": "中文 (zh)", "yue": "粵語 (yue)", "en": "英文 (en)", "ja": "日文 (ja)", "ko": "韓文 (ko)", "fr": "法文 (fr)", "es": "西班牙文 (es)",
           "ms": "馬來文 (ms)", "ar": "阿拉伯文 (ar)"}   # 網頁顯示：名稱後加語言代碼 (11-20 使用者)
@@ -72,13 +73,18 @@ def whisper_language(lang: str) -> Optional[str]:
     return None if lang == "auto" else WHISPER_DECODE_AS.get(lang, lang)
 
 
+def engine_supports(engine: str, lang: str) -> bool:
+    """這個即時稿／高精度稿引擎能不能辨識這個語系。只有 SenseVoice 有限制 (SV_SUPPORTED)；
+    Hailo Whisper、Qwen3-ASR (30 種語言，qwen_worker.LANG_NAMES) 涵蓋全部選項。"""
+    return lang in SV_SUPPORTED if engine == "sensevoice" else True
+
+
 def locked_engine(lang: str) -> Optional[str]:
-    """這個語系固定用的即時稿引擎；None＝使用者自己選 (auto、en)。"""
-    if lang in ENGINE_SELECTABLE:
-        return None
-    return "sensevoice" if sv_supported(lang) else "whisper"
+    """12-07 起語系不再綁定引擎，一律回 None (舊 API 欄位 choices[].engine 留著，網頁舊版照樣能用)。"""
+    return None
 
 
 def live_engine_for(engine: str, lang: str) -> str:
-    """依語系決定要用的引擎：固定的語系不看使用者的按鈕。呼叫端之後還要看這台／收音來源能不能用 SenseVoice。"""
-    return locked_engine(lang) or engine
+    """依語系決定要用的引擎：照使用者選的；引擎不支援這個語系時改用 ENGINE_FALLBACK。
+    呼叫端之後還要看這台／收音來源能不能用那個引擎 (voice_pipeline.live_asr_engine)。"""
+    return engine if engine_supports(engine, lang) else ENGINE_FALLBACK

@@ -237,6 +237,143 @@ LIVE_ASR_SUFFIX = ".live_asr.json"
 # 即時稿選 Whisper 的場次 (2026-11-18)：沒有 SenseVoice 結果可沿用（高精度稿照舊整段重新辨識），
 # 改存每片的位置與 Whisper 文字（wtext），給 apply_whisper_live 判斷 SenseVoice 不支援的語言。
 LIVE_WHISPER_SUFFIX = ".live_whisper.json"
+
+# 高精度稿的辨識引擎 (2026-12-07 Andrew：即時稿、高精度稿都要四種可選)。存在 DATA_DIR/refine_asr.json，下一次做高精度稿生效。
+#   sensevoice：SenseVoice 從母帶重新辨識 (預設；即時稿也是 SenseVoice 時沿用即時稿結果)。
+#   qwen06／qwen17：Qwen3-ASR-0.6B／1.7B (CPU，qwen_worker)；即時稿是同一個模型時整份沿用即時稿文字，否則一片一片重新辨識
+#     (12-07 .229：0.6B 耗時約音檔長 0.9 倍、1.7B 約 1.9 倍)。
+#   whisper：Hailo Whisper 即時稿的文字 (NPU 錄完要讓給 LLM，不重跑)；這場即時稿不是 Whisper 時改用 SenseVoice。
+# 選的引擎不支援這場的語系 (SenseVoice＋法／西／馬來／阿拉伯文)、或這台不能用時改用即時稿文字或 SenseVoice，結果的 asr 欄位會寫實際用的。
+# 分句、分說話人一律照舊 (VAD＋CAM++)；Qwen3-ASR、Whisper 沒有逐字時間，字平均分在切片裡 (sv_lang_guard.pseudo_tokens)。
+REFINE_ASR_CHOICES = ("sensevoice", "qwen06", "qwen17", "whisper")
+REFINE_ASR_DEFAULT = "sensevoice"
+REFINE_ASR_ENV = "PI5_REFINE_ASR_ENGINE"     # run_in_subprocess 用它把設定帶進子行程
+ALT_LANG_TAG = "<|alt|>"                      # 不是 SenseVoice 辨識的片 (沒有語言標記)
+
+
+def refine_asr_path() -> str:
+    from config import DATA_DIR
+    return os.path.join(DATA_DIR, "refine_asr.json")
+
+
+def load_refine_asr_preference() -> str:
+    """高精度稿引擎：環境變數 PI5_REFINE_ASR_ENGINE (子行程、測試) 優先，其次設定檔，預設 sensevoice。"""
+    env = os.environ.get(REFINE_ASR_ENV, "").strip()
+    if env in REFINE_ASR_CHOICES:
+        return env
+    try:
+        with open(refine_asr_path(), encoding="utf-8") as f:
+            pref = json.load(f).get("engine", REFINE_ASR_DEFAULT)
+    except FileNotFoundError:
+        return REFINE_ASR_DEFAULT
+    except (OSError, ValueError, AttributeError, ImportError) as e:
+        logger.warning("[refine] ASR engine preference unreadable (%s); using %s", e, REFINE_ASR_DEFAULT)
+        return REFINE_ASR_DEFAULT
+    return pref if pref in REFINE_ASR_CHOICES else REFINE_ASR_DEFAULT
+
+
+def save_refine_asr_preference(engine: str) -> str:
+    if engine not in REFINE_ASR_CHOICES:
+        raise ValueError(f"engine 必須是 {'/'.join(REFINE_ASR_CHOICES)}")
+    path = refine_asr_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    from atomic_file import write_atomic
+    write_atomic(path, lambda f: json.dump({"engine": engine}, f))
+    return engine
+
+
+def live_text_engine(live_text: Optional[Sequence[Dict[str, Any]]]) -> str:
+    """即時稿文字檔 (.live_whisper.json) 是哪個引擎出的：片上的 eng (qwen06／qwen17)；沒有 eng 的是 Hailo Whisper。沒有檔回空字串。"""
+    if not live_text:
+        return ""
+    for s in live_text:
+        if s.get("eng"):
+            return str(s["eng"])
+    return "whisper"
+
+
+def resolve_refine_engine(pref: str, live_text: Optional[Sequence[Dict[str, Any]]],
+                          qwen_reason: Optional[str] = None) -> Tuple[str, str]:
+    """這一場高精度稿實際用哪個引擎。回 (引擎, 說明)；說明不是空字串＝沒照設定 (寫進結果的 asr 欄位)。
+    pref：設定的引擎；live_text：即時稿文字檔的切片；qwen_reason：選的 Qwen3-ASR 這台不能用的原因。
+    回傳的引擎：sensevoice (SenseVoice 重新辨識，沿用原本流程)、qwen06／qwen17、whisper (整份用 Whisper 即時稿文字)。"""
+    live_eng = live_text_engine(live_text)
+    if pref in ("qwen06", "qwen17"):
+        if not qwen_reason:
+            return pref, ""
+        if live_eng == pref:      # 常駐程式現在不能用，但即時稿是同一個模型出的：整份沿用
+            return pref, ""
+        return "sensevoice", f"這台不能用 {pref}（{qwen_reason}），改用 SenseVoice"
+    if pref == "whisper":
+        if live_eng == "whisper":
+            return "whisper", ""
+        return "sensevoice", "這場的即時稿不是 Hailo Whisper（錄完 NPU 要讓給 LLM，不重跑 Whisper），改用 SenseVoice"
+    return "sensevoice", ""
+
+
+_NO_SPACE_SCRIPT_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")       # 中文、日文 (字之間沒有空白；韓文有空白，照詞分)
+_NO_SPACE_TOKEN_RE = re.compile(r"\s*(?:[0-9A-Za-z]+(?:[.,'%\-][0-9A-Za-z]+)*|\S)")
+
+
+def spread_tokens(text: str, start: float, end: float) -> Tuple[List[str], List[float]]:
+    """沒有逐字時間的文字 → (tokens, times)，平均分在 [start, end)；tokens 接起來 strip() 後等於 text.strip()。
+    中文、日文一個字一個 token (夾在裡面的英數整個詞一個)，其他文字照 sv_lang_guard.pseudo_tokens (空白分隔的詞)。
+    pseudo_tokens 只要文字裡有空白就照空白分：「好，我們開始 ABC 會議」只有 3 個 token，分句時整段歸到同一句。"""
+    from sv_lang_guard import pseudo_tokens
+    t = (text or "").strip()
+    if not _NO_SPACE_SCRIPT_RE.search(t):
+        return pseudo_tokens(t, start, end)
+    toks = _NO_SPACE_TOKEN_RE.findall(t)
+    step = max(0.0, end - start) / len(toks)
+    return toks, [start + i * step for i in range(len(toks))]
+
+
+def decode_alt_engine(samples, engine: str, live_text: Optional[Sequence[Dict[str, Any]]], language: str,
+                      should_stop: "StopFn" = None, on_progress: "ProgressFn" = None,
+                      stats: Optional[Dict[str, Any]] = None,
+                      transcribe_fn: Optional[Callable[[Any, str, str], str]] = None
+                      ) -> Optional[List[Tuple[int, int, str, str, List[str], List[float]]]]:
+    """高精度稿不用 SenseVoice 辨識時每片的文字 (回傳格式同 transcribe 的 decoded；被 should_stop 中止回 None)。
+    切片：有即時稿文字檔就照錄音時的切片，沒有就 pause_slices。每片的文字：
+      - 即時稿是同一個引擎 (片上的 eng；沒有 eng＝whisper) → 沿用即時稿文字；
+      - 引擎是 Qwen3-ASR 而這片沒有可沿用的文字 → 重新辨識 (能量快篩判定的靜音片不送，同即時稿)；
+      - 引擎是 whisper 而這片沒有文字 → 留空 (NPU 不重跑)。
+    transcribe_fn(音訊, 引擎, 語系) → 文字：只給測試替換 Qwen3-ASR 用。"""
+    from audio_splice import live_slice_is_quiet
+    slices = ([(int(s["s"]), int(s["s"]) + int(s["n"])) for s in live_text] if live_text else pause_slices(samples))
+    same_engine = live_text_engine(live_text) == engine
+    is_qwen = engine in ("qwen06", "qwen17")
+    worker = None
+    if transcribe_fn is None and is_qwen:
+        import qwen_worker as _qw
+        worker = _qw.qwen_worker
+        transcribe_fn = lambda audio, eng, lang: worker.transcribe(audio, eng, lang).get("text", "")   # noqa: E731
+    decoded: List[Tuple[int, int, str, str, List[str], List[float]]] = []
+    reused = 0
+    try:
+        for n, (i0, i1) in enumerate(slices):
+            if should_stop is not None and should_stop():
+                return None
+            live = live_text[n] if live_text else None
+            text = ""
+            if same_engine and live is not None and live.get("wtext") is not None:
+                text = str(live.get("wtext") or "")
+                reused += 1
+            elif is_qwen and i1 > i0 and not live_slice_is_quiet(samples[i0:i1]):
+                text = transcribe_fn(samples[i0:i1], engine, language)
+            text = text.strip()
+            if text:
+                tokens, times = spread_tokens(text, 0.0, (i1 - i0) / SAMPLE_RATE)
+                decoded.append((i0, i1, text, ALT_LANG_TAG, tokens, times))
+            if on_progress is not None:
+                on_progress(0.1 + 0.9 * (n + 1) / max(1, len(slices)))
+    finally:
+        if worker is not None:
+            worker.shutdown()   # 做完就放掉模型記憶體 (接著分說話人、紀要要用)
+    if stats is not None:
+        stats.update(reused_slices=reused, decoded_slices=len(slices) - reused)
+    logger.info("[refine] %s: %d slices, reused live text for %d", engine, len(slices), reused)
+    return decoded
 _LIVE_FILE_ENV = {LIVE_ASR_SUFFIX: "PI5_REFINE_LIVE_ASR_FILE", LIVE_WHISPER_SUFFIX: "PI5_REFINE_LIVE_WHISPER_FILE"}
 
 
@@ -642,12 +779,13 @@ def transcribe(samples, should_stop: StopFn = None, on_progress: ProgressFn = No
                live_slices: Optional[Sequence[Dict[str, Any]]] = None,
                stats: Optional[Dict[str, Any]] = None,
                whisper_live: Optional[Sequence[Dict[str, Any]]] = None,
-               language: str = "") -> Optional[List[Sentence]]:
+               language: str = "", engine: str = "sensevoice") -> Optional[List[Sentence]]:
     """VAD 切句後逐句辨識，再依靈敏 VAD 的短停頓把句子切成小段（見 FINE_VAD_MIN_SILENCE_S；
     後段的 cont=True）。被 should_stop 中止時回傳 None。
     live_slices（load_live_asr）：pause 模式改用錄音時的切片，SenseVoice 已辨識過的片直接沿用（見 LIVE_ASR_REUSE）；
     whisper_live（即時稿選 Whisper 的場次，load_live_asr(..., LIVE_WHISPER_SUFFIX)）：沒有 live_slices 時，
     SenseVoice 不支援的語言改用 Whisper 即時稿的文字（apply_whisper_live）。
+    engine：sensevoice (預設，下面的流程)；qwen06／qwen17／whisper → 每片的文字改由 decode_alt_engine 提供 (分句、分說話人照舊)。
     stats 填入 reused_slices／decoded_slices。"""
     import sherpa_onnx
 
@@ -761,18 +899,26 @@ def transcribe(samples, should_stop: StopFn = None, on_progress: ProgressFn = No
     if fine_error:
         raise fine_error[0]
 
+    alt_engine = engine in ("qwen06", "qwen17", "whisper") and ASR_SEGMENTATION == "pause"
     if ASR_SEGMENTATION == "pause":
         all_tokens: List[str] = []
         all_times: List[float] = []
         spans: List[Tuple[float, float]] = []
         from audio_splice import live_slice_is_quiet
-        if live_slices:
+        if alt_engine:
+            slices = []
+        elif live_slices:
             slices = [(int(s["s"]), int(s["s"]) + int(s["n"])) for s in live_slices]
         else:
             slices = pause_slices(samples)
         reused = 0
         # (i0, i1, text, lang, tokens, timestamps)；底噪片不列入
         decoded: List[Tuple[int, int, str, str, List[str], List[float]]] = []
+        if alt_engine:
+            alt = decode_alt_engine(samples, engine, whisper_live, language, should_stop, on_progress, stats)
+            if alt is None:
+                return None
+            decoded = alt
         for n, (i0, i1) in enumerate(slices):
             if should_stop is not None and should_stop():
                 return None
@@ -800,11 +946,11 @@ def transcribe(samples, should_stop: StopFn = None, on_progress: ProgressFn = No
                 decoded.append((i0, i1, res.text, getattr(res, "lang", ""), list(res.tokens), list(res.timestamps)))
             if on_progress is not None:
                 on_progress(0.1 + 0.9 * (n + 1) / len(slices))
-        if stats is not None:
+        if stats is not None and not alt_engine:
             stats.update(reused_slices=reused, decoded_slices=len(slices) - reused)
-        if live_slices:
+        if live_slices and not alt_engine:
             logger.info("[refine] reused live SenseVoice results for %d of %d slices", reused, len(slices))
-        if sv_lang == "auto":
+        if sv_lang == "auto" and not alt_engine:
             major, flips = isolated_lang_flips([d[3] for d in decoded])
             if flips:
                 fixed = sherpa_onnx.OfflineRecognizer.from_sense_voice(
@@ -824,7 +970,9 @@ def transcribe(samples, should_stop: StopFn = None, on_progress: ProgressFn = No
                                 i0 / SAMPLE_RATE, i1 / SAMPLE_RATE, old_lang, major, old_text, res.text)
                     decoded[k] = (i0, i1, res.text, major, list(res.tokens), list(res.timestamps))
                 del fixed
-        if live_slices:
+        if alt_engine:
+            pass   # 每片已經是選定引擎的文字
+        elif live_slices:
             decoded = apply_whisper_choices(decoded, slices, live_slices)
         elif whisper_live:
             decoded = apply_whisper_live(decoded, whisper_live, force=force_whisper)
@@ -1210,12 +1358,34 @@ def refine(path: str, should_stop: StopFn = None,
     asr_stats: Dict[str, Any] = {}
     asr_lang = live_asr_language(path)
     out["asr_language"] = asr_lang
-    if asr_lang in ("zh", "yue", "en", "ja", "ko"):
+    # 高精度稿引擎 (12-07)：照設定；不能照設定時 note 說明原因
+    pref = load_refine_asr_preference() if ASR_SEGMENTATION == "pause" else REFINE_ASR_DEFAULT
+    qwen_reason = None
+    if pref in ("qwen06", "qwen17"):
+        import qwen_worker
+        qwen_reason = qwen_worker.check_available(pref)
+    engine, note = resolve_refine_engine(pref, whisper_live, qwen_reason)
+    live_eng = live_text_engine(whisper_live)
+    live_name = {"qwen06": "Qwen3-ASR-0.6B", "qwen17": "Qwen3-ASR-1.7B", "whisper": "Hailo Whisper"}.get(live_eng, "Hailo Whisper")
+    out["asr_engine"] = engine
+    out["asr_engine_pref"] = pref
+    if engine in ("qwen06", "qwen17"):
+        import qwen_worker
+        reuse = "沿用即時稿文字" if live_eng == engine else "從母帶重新辨識"
+        out["asr"] = f"{qwen_worker.label(engine, live=False)}，{reuse}；時間與分句用 VAD"
+        out["engine"] = f"{qwen_worker.NAMES[engine]} + CAM++（CPU）"
+    elif engine == "whisper":
+        out["asr"] = "Hailo Whisper 即時稿文字；時間與分句用 VAD"
+        out["engine"] = "Hailo Whisper 即時稿 + CAM++"
+    elif asr_lang in ("zh", "yue", "en", "ja", "ko"):
         out["asr"] = out["asr"].replace(f"語言 {ASR_LANGUAGE}", f"語言 {asr_lang}")
     elif asr_lang != "auto":
-        out["asr"] = f"Hailo Whisper 即時稿文字（語音語系 {asr_lang}，SenseVoice 不支援）；時間與分句用 SenseVoice"
-    sentences = transcribe(samples, should_stop, lambda f: report("asr", f), live_slices=live, stats=asr_stats,
-                           whisper_live=whisper_live, language=asr_lang)
+        out["asr"] = f"{live_name} 即時稿文字（語音語系 {asr_lang}，SenseVoice 不支援）；時間與分句用 SenseVoice"
+    if note:
+        out["asr"] = f"{out['asr']}（{note}）"
+        out["asr_engine_note"] = note
+    sentences = transcribe(samples, should_stop, lambda f: report("asr", f), live_slices=live if engine == "sensevoice" else None,
+                           stats=asr_stats, whisper_live=whisper_live, language=asr_lang, engine=engine)
     out["asr_s"] = round(time.time() - t0, 1)
     out["asr_reused_slices"] = asr_stats.get("reused_slices", 0)
     out["asr_decoded_slices"] = asr_stats.get("decoded_slices")

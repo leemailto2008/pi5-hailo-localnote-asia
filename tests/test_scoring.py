@@ -86,6 +86,10 @@ def test_evaluate_counts_sensevoice_live_chunks_instead_of_npu():
     assert checks["stt_sv_ratio"]["passed"] and "stt_npu_ratio" not in checks
     checks = {c["check"]: c for c in scoring.evaluate(_result(stt_npu_chunks=10, stt_sv_chunks=30), th)}
     assert not checks["stt_sv_ratio"]["passed"]          # 1/4 的段落 SenseVoice 失敗改走 Whisper
+    checks = {c["check"]: c for c in scoring.evaluate(_result(stt_npu_chunks=0, stt_qwen_chunks=20), th)}
+    assert checks["stt_qwen_ratio"]["passed"] and "stt_sv_ratio" not in checks and "stt_npu_ratio" not in checks   # 即時稿 Qwen3-ASR (12-07)
+    checks = {c["check"]: c for c in scoring.evaluate(_result(stt_npu_chunks=5, stt_qwen_chunks=15), th)}
+    assert not checks["stt_qwen_ratio"]["passed"]        # 1/4 的段落 Qwen3-ASR 失敗改走 Whisper
 
 
 def test_api_gap_check():
