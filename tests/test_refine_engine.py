@@ -121,3 +121,31 @@ def test_decode_alt_engine_stops_and_uses_pause_slices_without_live(monkeypatch)
     out = rt.decode_alt_engine(samples, "qwen06", None, "zh", transcribe_fn=lambda a, e, lang: "重新辨識")
     assert [(d[0], d[1], d[2]) for d in out] == [(0, 6 * SR, "重新辨識"), (6 * SR, 12 * SR, "重新辨識")]
     assert rt.decode_alt_engine(samples, "qwen06", None, "zh", should_stop=lambda: True, transcribe_fn=lambda a, e, lang: "x") is None
+
+
+def test_decode_alt_engine_splits_long_tail_slice(monkeypatch):
+    samples = _loud(40.0)
+    live = [{"s": 0, "n": 6 * SR, "wtext": "有字", "eng": "qwen06"},
+            {"s": 6 * SR, "n": 34 * SR, "src": "tail"}]                     # 尾端逾時沒轉完：load_live_asr 補的一大片
+    seen = []
+    out = rt.decode_alt_engine(samples, "qwen06", live, "zh", transcribe_fn=lambda a, e, lang: seen.append(len(a)) or "尾巴")
+    assert len(seen) >= 4 and max(seen) <= int(rt.ASR_SLICE_MAX_S * SR) and sum(seen) == 34 * SR   # 切成 4–9.5 s 一段一段送
+    assert out[0][2] == "有字" and [d[2] for d in out[1:]] == ["尾巴"] * len(seen)
+    assert out[1][0] == 6 * SR and out[-1][1] == 40 * SR and all(a[1] == b[0] for a, b in zip(out[1:], out[2:]))   # 位置接得起來
+
+
+def test_preference_defaults_when_config_is_not_importable(monkeypatch):
+    """高精度稿子行程的情況：import 不到 config → 只能靠環境變數 (主行程帶進去)，沒有就用預設，不能整個失敗。"""
+    def no_config():
+        raise ModuleNotFoundError("No module named 'config'")
+    monkeypatch.setattr(rt, "refine_asr_path", no_config)
+    monkeypatch.delenv(rt.REFINE_ASR_ENV, raising=False)
+    assert rt.load_refine_asr_preference() == "sensevoice"
+    monkeypatch.setenv(rt.REFINE_ASR_ENV, "qwen06")
+    assert rt.load_refine_asr_preference() == "qwen06"
+
+
+def test_refine_launch_passes_engine_to_child():
+    """主行程啟動高精度稿子行程時一定要帶 PI5_REFINE_ASR_ENGINE (看原始碼：這一行拿掉，設定就不會生效)。"""
+    src = open(os.path.join(os.path.dirname(__file__), "..", "code_dispatcher", "main.py"), encoding="utf-8").read()
+    assert "refine_transcript.REFINE_ASR_ENV: await asyncio.to_thread(refine_transcript.load_refine_asr_preference)" in src

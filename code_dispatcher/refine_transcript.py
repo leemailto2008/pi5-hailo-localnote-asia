@@ -249,6 +249,7 @@ REFINE_ASR_CHOICES = ("sensevoice", "qwen06", "qwen17", "whisper")
 REFINE_ASR_DEFAULT = "sensevoice"
 REFINE_ASR_ENV = "PI5_REFINE_ASR_ENGINE"     # run_in_subprocess 用它把設定帶進子行程
 ALT_LANG_TAG = "<|alt|>"                      # 不是 SenseVoice 辨識的片 (沒有語言標記)
+ALT_SLICE_SPLIT_S = 12.0                      # 比這長的片先照停頓切開再送 Qwen3-ASR (即時切片最長 9.5 s)
 
 
 def refine_asr_path() -> str:
@@ -257,7 +258,9 @@ def refine_asr_path() -> str:
 
 
 def load_refine_asr_preference() -> str:
-    """高精度稿引擎：環境變數 PI5_REFINE_ASR_ENGINE (子行程、測試) 優先，其次設定檔，預設 sensevoice。"""
+    """高精度稿引擎：環境變數 PI5_REFINE_ASR_ENGINE (子行程、測試) 優先，其次設定檔，預設 sensevoice。
+    高精度稿的子行程 (python -m refine_transcript) import 不到 config，讀不到設定檔 → 主行程讀好用環境變數帶進去 (main._start_refine)；
+    12-07 .228 第一場 e2e 就是少了這步，設定 qwen06 卻照舊跑 SenseVoice。"""
     env = os.environ.get(REFINE_ASR_ENV, "").strip()
     if env in REFINE_ASR_CHOICES:
         return env
@@ -337,10 +340,12 @@ def decode_alt_engine(samples, engine: str, live_text: Optional[Sequence[Dict[st
     切片：有即時稿文字檔就照錄音時的切片，沒有就 pause_slices。每片的文字：
       - 即時稿是同一個引擎 (片上的 eng；沒有 eng＝whisper) → 沿用即時稿文字；
       - 引擎是 Qwen3-ASR 而這片沒有可沿用的文字 → 重新辨識 (能量快篩判定的靜音片不送，同即時稿)；
+        比 ALT_SLICE_SPLIT_S 長的片 (尾端逾時沒轉完、load_live_asr 補的 tail 片可能好幾分鐘) 先照停頓切成 4–9.5 s 一段一段送；
       - 引擎是 whisper 而這片沒有文字 → 留空 (NPU 不重跑)。
     transcribe_fn(音訊, 引擎, 語系) → 文字：只給測試替換 Qwen3-ASR 用。"""
     from audio_splice import live_slice_is_quiet
     slices = ([(int(s["s"]), int(s["s"]) + int(s["n"])) for s in live_text] if live_text else pause_slices(samples))
+    lives: List[Optional[Dict[str, Any]]] = list(live_text) if live_text else [None] * len(slices)
     same_engine = live_text_engine(live_text) == engine
     is_qwen = engine in ("qwen06", "qwen17")
     worker = None
@@ -354,17 +359,24 @@ def decode_alt_engine(samples, engine: str, live_text: Optional[Sequence[Dict[st
         for n, (i0, i1) in enumerate(slices):
             if should_stop is not None and should_stop():
                 return None
-            live = live_text[n] if live_text else None
-            text = ""
+            live = lives[n]
+            pieces: List[Tuple[int, int, str]] = []
             if same_engine and live is not None and live.get("wtext") is not None:
-                text = str(live.get("wtext") or "")
+                pieces.append((i0, i1, str(live.get("wtext") or "")))
                 reused += 1
-            elif is_qwen and i1 > i0 and not live_slice_is_quiet(samples[i0:i1]):
-                text = transcribe_fn(samples[i0:i1], engine, language)
-            text = text.strip()
-            if text:
-                tokens, times = spread_tokens(text, 0.0, (i1 - i0) / SAMPLE_RATE)
-                decoded.append((i0, i1, text, ALT_LANG_TAG, tokens, times))
+            elif is_qwen and i1 > i0:
+                parts = ([(i0 + a, i0 + b) for a, b in pause_slices(samples[i0:i1])]
+                         if i1 - i0 > ALT_SLICE_SPLIT_S * SAMPLE_RATE else [(i0, i1)])
+                for a, b in parts:
+                    if should_stop is not None and should_stop():
+                        return None
+                    if not live_slice_is_quiet(samples[a:b]):
+                        pieces.append((a, b, transcribe_fn(samples[a:b], engine, language)))
+            for a, b, text in pieces:
+                text = text.strip()
+                if text:
+                    tokens, times = spread_tokens(text, 0.0, (b - a) / SAMPLE_RATE)
+                    decoded.append((a, b, text, ALT_LANG_TAG, tokens, times))
             if on_progress is not None:
                 on_progress(0.1 + 0.9 * (n + 1) / max(1, len(slices)))
     finally:

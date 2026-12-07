@@ -42,6 +42,7 @@ def worker(tmp_path, monkeypatch):
     monkeypatch.setattr(qw, "check_available", lambda engine: None)
     monkeypatch.setattr(qw, "serve_command", lambda engine: [sys.executable, str(fake), engine])
     monkeypatch.setattr(qw, "QWEN_DIR", str(tmp_path))
+    monkeypatch.setattr(qw, "no_speech", lambda audio: False)      # 預設當作有語音 (VAD 另外測)
     w = qw.QwenWorker()
     yield w
     w.shutdown()
@@ -161,3 +162,34 @@ def test_premap_route_treats_qwen_like_sensevoice(monkeypatch):
     assert mm.premap_alt_route("whisper", False, "zh", False) == "stop_whisper"
     assert mm.premap_alt_route("qwen06", True, "zh", False) == "stop_whisper"       # LLM 已被卸掉 (退到 Whisper)
     assert mm.premap_alt_route(None, False, "zh", False) == "wait"
+
+
+def test_forced_language_falls_back_to_auto_when_vad_finds_no_speech(worker, monkeypatch):
+    """指定語言時模型對沒人講話的片會硬吐一句 (中文「嗯。」)；VAD 找不到語音就改用自動偵測送，模型自己輸出空字串。"""
+    audio = np.zeros(16000, dtype=np.float32)
+    monkeypatch.setattr(qw, "no_speech", lambda a: True)
+    res = worker.transcribe(audio, "qwen06", "zh")
+    assert res["raw_text"].startswith("qwen06 auto") and res["lang_sent"] == ""        # 沒有語音：不指定語言
+    monkeypatch.setattr(qw, "no_speech", lambda a: False)
+    res = worker.transcribe(audio, "qwen06", "zh")
+    assert res["raw_text"].startswith("qwen06 Chinese") and res["lang_sent"] == "Chinese"
+    calls = []
+    monkeypatch.setattr(qw, "no_speech", lambda a: calls.append(1) or True)
+    assert worker.transcribe(audio, "qwen06", "auto")["lang_sent"] == "" and not calls   # 本來就自動偵測：不必跑 VAD
+
+
+def test_no_speech_uses_whisper_vad(monkeypatch):
+    import hailo_whisper.engine as eng
+    seen = []
+
+    def fake(audio, sr=16000):
+        seen.append((audio.dtype.kind, float(np.max(np.abs(audio)))))
+        return fake.out
+    monkeypatch.setattr(eng, "speech_seconds", fake)
+    fake.out = 0.0
+    assert qw.no_speech(np.full(1600, 16384, dtype=np.int16)) is True
+    assert seen[-1][0] == "f" and seen[-1][1] == pytest.approx(0.5)                     # int16 先轉成 −1～1 的浮點數再給 VAD
+    fake.out = 1.2
+    assert qw.no_speech(np.zeros(1600, dtype=np.float32)) is False
+    fake.out = None                                                                      # VAD 不能用：照指定語言送
+    assert qw.no_speech(np.zeros(1600, dtype=np.float32)) is False

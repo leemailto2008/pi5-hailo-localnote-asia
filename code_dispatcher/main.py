@@ -2391,9 +2391,11 @@ def _start_refine(job_id: str, during_summary: bool = False) -> Dict[str, Any]:
     async def runner(job: SingleJob) -> Dict[str, Any]:
         from transcript_polish import quick_fix
         # 子行程執行：sherpa-onnx 分說話人整段持有 GIL，放在本行程的執行緒會卡住整個 API (11-10 實測)。
-        result = await refine_transcript.run_in_subprocess(
-            path, is_any_recording_active, on_progress,
-            env_overrides={"PI5_SHERPA_THREADS": str(EARLY_REFINE_THREADS)} if during_summary else None)
+        # 高精度稿引擎 (12-07) 在這裡讀好帶給子行程：子行程的 sys.path 沒有 config (在 telegram_agent/)，自己讀不到 DATA_DIR
+        env = {refine_transcript.REFINE_ASR_ENV: await asyncio.to_thread(refine_transcript.load_refine_asr_preference)}
+        if during_summary:
+            env["PI5_SHERPA_THREADS"] = str(EARLY_REFINE_THREADS)
+        result = await refine_transcript.run_in_subprocess(path, is_any_recording_active, on_progress, env_overrides=env)
         if result.get("stopped") or not (result.get("transcript") or "").strip():
             return result
         # 會後自動快修：會議詞彙＋MacBERT（transcript_polish.quick_fix）；transcript 換成修正稿，原稿留在 transcript_raw。

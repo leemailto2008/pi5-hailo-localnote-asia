@@ -12,6 +12,10 @@ tools/qwen_asr/qwen_asr_serve.c（模型載入一次，一行一個請求）；�
   - 不用 NPU：輪流 NPU 模式下選它當即時稿，LLM 整場留在 NPU（同 SenseVoice）。
   - 沒有逐字時間：高精度稿用 sv_lang_guard.pseudo_tokens 把字平均分在切片裡（同 Whisper 即時稿文字的做法）。
   - 閒置 IDLE_EXIT_SEC 秒自動結束（釋放模型記憶體）；會議錄完主行程也會叫它結束。
+  - 沒人講話的片：自動偵測語言時模型輸出空字串；指定語言時會硬吐一句（12-07 .229 0.6B：全零／白噪／粉紅噪／嗡聲 6–9 s，
+    中文「嗯。」、粵語「係。」、英文「The.」、法文「Je suis un homme.」、馬來文「Kita boleh buat apa pun yang kita inginkan.」，
+    長度不同吐的也不同，沒辦法用固定字串擋）→ 指定語言而 Silero VAD 找不到語音的片改用自動偵測送（no_speech）。
+    不是直接跳過：VAD 會漏掉很小聲的真話，交給模型自己判斷才不會掉字。
 協定見 qwen_asr_serve.c：啟動「READY<TAB>毫秒」；請求「WAV 路徑<TAB>語言」→「OK<TAB>毫秒<TAB>文字」／「ERR<TAB>原因」。
 """
 
@@ -19,6 +23,7 @@ import os
 import queue
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -77,6 +82,28 @@ def language_name(language: str) -> str:
 def label(engine: str, live: bool = True) -> str:
     """網頁「完整逐字稿」區顯示的 ASR 名稱。"""
     return f"{NAMES.get(engine, engine)}（antirez/qwen-asr，CPU {THREADS} 執行緒{'；即時切片' if live else ''}）"
+
+
+def no_speech(audio: Any) -> bool:
+    """Silero VAD（hailo_whisper.engine.speech_seconds，Whisper 路徑同一個）判這一片完全沒有語音。
+    VAD 不能用（沒裝 faster-whisper、PI5_WHISPER_VAD=0、出錯）回 False：照指定語言送。"""
+    import numpy as np
+    try:
+        from hailo_whisper.engine import speech_seconds
+    except ImportError:
+        root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+        if root not in sys.path:   # repo 裡 hailo_whisper 在上一層（Pi 上部署在同一層），同 sv_lang_guard 的做法
+            sys.path.append(root)
+        try:
+            from hailo_whisper.engine import speech_seconds
+        except ImportError as e:
+            print(f"[QwenWorker] VAD unavailable: {e}")
+            return False
+    arr = np.asarray(audio)
+    if arr.dtype.kind in "iu":
+        arr = arr.astype(np.float32) / 32768.0
+    seconds = speech_seconds(arr)
+    return seconds is not None and seconds <= 0.0
 
 
 def to_pcm16(audio: Any) -> bytes:
@@ -213,8 +240,12 @@ class QwenWorker:
 
     def transcribe(self, audio: Any, engine: str, language: str = "auto") -> Dict[str, Any]:
         """audio：16 kHz 單聲道 (float32 −1～1 或 int16)；language：語音語系 (auto／zh／yue／en／ja／ko／fr／es／ms／ar)。
-        回傳 {"text" (已轉台灣繁體), "raw_text" (模型原始輸出), "inference_time_ms", "engine"}；失敗 raise RuntimeError。"""
+        回傳 {"text" (已轉台灣繁體), "raw_text" (模型原始輸出), "inference_time_ms", "engine", "lang_sent" (實際送的語言名稱，空＝自動)}；
+        失敗 raise RuntimeError。指定語言而 VAD 找不到語音的片改用自動偵測送 (見檔頭)。"""
         pcm = to_pcm16(audio)
+        lang_name = language_name(language)
+        if lang_name and no_speech(audio):
+            lang_name = ""
         timeout = SLICE_TIMEOUT_BASE_S + SLICE_TIMEOUT_PER_AUDIO_S * len(pcm) / 2 / 16000.0
         with self._lock:
             try:
@@ -225,7 +256,7 @@ class QwenWorker:
                     w.setframerate(16000)
                     w.writeframes(pcm)
                 proc = self._proc
-                proc.stdin.write(f"{self._wav}\t{language_name(language)}\n".encode("utf-8"))   # type: ignore[union-attr]
+                proc.stdin.write(f"{self._wav}\t{lang_name}\n".encode("utf-8"))   # type: ignore[union-attr]
                 proc.stdin.flush()   # type: ignore[union-attr]
                 reply = parse_reply(self._next_line(timeout))
             except (EOFError, TimeoutError, OSError, ValueError) as e:
@@ -239,7 +270,8 @@ class QwenWorker:
         else:   # 指定日文／韓文時不做簡轉繁；自動偵測時 to_taiwan_traditional 依假名判斷 (同 sv_worker)
             from summary_utils import to_taiwan_traditional
             text = to_taiwan_traditional(raw)
-        return {"text": text, "raw_text": raw, "inference_time_ms": reply["inference_time_ms"], "engine": engine}
+        return {"text": text, "raw_text": raw, "inference_time_ms": reply["inference_time_ms"], "engine": engine,
+                "lang_sent": lang_name}
 
     def shutdown(self) -> None:
         """會議錄完／高精度稿做完就結束常駐程式，釋放模型記憶體。"""

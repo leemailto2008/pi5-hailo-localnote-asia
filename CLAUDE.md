@@ -206,6 +206,22 @@
   只帶變動檔部署用 `.cc_scratch/tmp/mk_chg.sh <sha> <檔案…>` 打包 (一定含 build_info.py，否則 Issue／版本停在基底 commit)。
   12-04 起包裡自動附 `release_info.json` (網頁「🏷️ 版本」：commit、還沒進 git 的改動、和上一版的改動；`tools/ci/make_release_info.py`)：給 `REL_HOST=<盒子 IP>` (或 `PREV=<sha>`) 才列和那台目前版本之間的改動；`.229` 的 `b1_run.sh` 自己讀。
 
+### ⚠️ [重點十二] 語音辨識四種引擎可選＋Qwen3-ASR 在 CPU (2026-12-07，細節與數字見 `tools/qwen_asr/README.md`)
+- **Andrew 12-07 決定（取代 11-30「中粵日韓固定 SenseVoice、其他外語固定 Whisper」）：** 即時稿、高精度稿各自可選
+  `whisper`（Hailo Whisper-Medium，NPU）／`sensevoice`／`qwen06`／`qwen17`（Qwen3-ASR-0.6B／1.7B，CPU），語系不綁定引擎。
+  唯一的例外是引擎不支援的語系（SenseVoice＋fr／es／ms／ar）改用 Whisper。規則在 `asr_language.live_engine_for`、
+  `refine_transcript.resolve_refine_engine`；設定 `/api/config/live_asr`、`/api/config/refine_asr`。**測試腳本要同時設引擎和語系。**
+- **Qwen3-ASR：** antirez/qwen-asr（純 C）＋常駐程式 `tools/qwen_asr/qwen_asr_serve.c`，服務端 `qwen_worker.py`。
+  2 執行緒綁 CPU 2、3（4 執行緒沒有更快，溫度多 12 °C、會到 75 °C）。0.6B 耗時約音檔長 0.83–0.95（可當即時稿，落後約 6 s）；
+  1.7B 約 1.9 倍（只適合高精度稿，當即時稿會越錄越落後）。不用 NPU：輪流模式下 LLM 整場留在 NPU。
+  **新盒子要裝** `tools/qwen_asr/setup_qwenasr.sh`（沒裝時選單顯示「這台沒裝」，選了也會退回 Whisper／SenseVoice）。
+- **指定語言時 Qwen3-ASR 對沒人講話的片會硬吐一句**（中文「嗯。」、法文「Je suis un homme.」，長度不同吐的不同）；自動偵測時輸出空字串。
+  → 指定語言而 Silero VAD 找不到語音的片改用自動偵測送（`qwen_worker.no_speech`）；不要改成直接跳過（VAD 會漏很小聲的真話）。
+- **高精度稿子行程 import 不到 `config`**（在 `telegram_agent/`）：要給子行程的設定由主行程讀好、用環境變數帶進去
+  （`PI5_REFINE_ASR_ENGINE`，`main._start_refine`）。12-07 第一場 e2e 就是少了這步，選 qwen06 卻照舊跑 SenseVoice。
+- **Qwen3-ASR、Whisper 沒有逐字時間：** 高精度稿用 `refine_transcript.spread_tokens` 把字平均分在切片裡再分句、分說話人。
+- **改檔注意（Windows）：** Git Bash 的 `sed -i` 會把 CRLF 檔整份改成 LF、`grep $'\r$'` 的計數也不可靠；改工作區的檔一律用 Python 二進位讀寫。
+
 ---
 
 ## 5. 目錄與模組結構對照 (Module Directory Mapping)
