@@ -88,3 +88,12 @@ def test_macbert_cannot_touch_percent_phrase():
     out, edits = tp.accept_homophone_edits("完成百分之八十五的任體更新", "完成百分至八十五的韌體更新",
                                            tp.percent_spans("完成百分之八十五的任體更新"), positional=True)
     assert out == "完成百分之八十五的韌體更新" and edits["accepted"] == 1
+
+
+def test_common_word_threshold_covers_mid_frequency_words():
+    """12-07：「上線」(jieba 詞頻 657) 被 MacBERT 改成「上現」；門檻 1000 擋不到，預設改 500。"""
+    assert tp.CSC_COMMON_FREQ == 500
+    freq = {"上線": 657, "上現": 0, "線前": 0, "現前": 0}.get
+    f = lambda w: freq(w, 0)   # noqa: E731
+    assert tp.revert_common_word_edits("測試上線前", "測試上現前", f, common=tp.CSC_COMMON_FREQ) == ("測試上線前", 1)
+    assert tp.revert_common_word_edits("測試上線前", "測試上現前", f, common=1000) == ("測試上現前", 0)   # 舊門檻擋不到

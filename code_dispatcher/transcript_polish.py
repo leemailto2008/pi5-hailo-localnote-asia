@@ -311,7 +311,10 @@ def _positional_opcodes(src: str, dst: str) -> List[Tuple[str, int, int, int, in
 # 12-04 18:4x .228 A/B (stage_cer --polish，固定 3 場＋13 場 10 分中文)：改對 18→18、改壞 5→2 (擋掉 可以→可已、謝謝大家→大假、正式→正試；
 # 剩「楊工程師→洋工程師」靠會議詞彙)。第一版 (同一段裡原詞別處還在) 改對 18→13、改壞 5→4，不採用。PI5_CSC_PROTECT_WORDS=off 關。
 CSC_PROTECT_WORDS = os.environ.get("PI5_CSC_PROTECT_WORDS", "jieba").strip().lower()
-CSC_COMMON_FREQ = int(os.environ.get("PI5_CSC_COMMON_FREQ", "1000"))
+# 門檻 1000 → 500 (12-07)：Qwen3-ASR 30 分即時稿「回歸測試上線前」被改成「上現前」，「上線」的詞頻 657 沒到 1000。
+# .228 重放 21 組 (12-04 那批的固定 3 場＋10 分中文 SenseVoice／Medium，加 12-07 的 SenseVoice／Medium／Qwen3-ASR 30 分／藍牙 Qwen3-ASR)：
+# 1000 改對 20、改壞 1；500 改對 20、改壞 0 (300 在其中 7 組也一樣)。
+CSC_COMMON_FREQ = int(os.environ.get("PI5_CSC_COMMON_FREQ", "500"))
 _HAN_RE = re.compile(r"[\u4e00-\u9fff]")
 _word_freq_fn: Optional[Callable[[str], int]] = None
 
