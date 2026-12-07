@@ -1509,7 +1509,6 @@ async def set_live_asr_config(req: LiveAsrRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(e))
     except OSError as e:
         raise HTTPException(status_code=500, detail=f"無法儲存即時逐字稿引擎：{e}")
-    _start_release_llm_if_next_whisper()
     return await asyncio.to_thread(_live_asr_config)
 
 
@@ -1684,7 +1683,6 @@ async def set_asr_language_config(req: AsrLanguageRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(e))
     except OSError as e:
         raise HTTPException(status_code=500, detail=f"無法儲存語音語系：{e}")
-    _start_release_llm_if_next_whisper()
     return await asyncio.to_thread(_asr_language_config)
 
 
@@ -1787,19 +1785,6 @@ def _next_meeting_sensevoice_only() -> bool:
             and refine_transcript.check_available() is None)
 
 
-def _release_llm_if_next_whisper() -> None:
-    """網頁改了即時稿引擎／語系：下一場會用到 Whisper 就在背景先卸 NPU 上的 LLM (npu_share.release_llm_for_next_whisper，12-07)。"""
-    try:
-        import npu_share
-        npu_share.release_llm_for_next_whisper(_next_meeting_sensevoice_only(), _npu_pause_reason() is not None)
-    except Exception as e:   # 只影響下一場第一句的等待時間
-        print(f"[NpuShare] 改設定時先卸 LLM 失敗: {type(e).__name__}: {e}", flush=True)
-
-
-def _start_release_llm_if_next_whisper() -> None:
-    threading.Thread(target=_release_llm_if_next_whisper, daemon=True, name="alt-release-on-setting").start()
-
-
 def _alt_llm_keep_warm_loop() -> None:
     """輪流模式閒置保溫 (npu_share.alt_llm_warm_needed)：每 ALT_WARM_CHECK_S 秒看一次，要就送 1 token 請求 (LLM 不在就載入約 70 s)。
     錄音中只續命 (npu_share.alt_llm_refresh_while_recording：只用 SenseVoice、LLM 還在 (再問 hailo-ollama /api/ps)、快到期才送；
@@ -1823,14 +1808,7 @@ def _alt_llm_keep_warm_loop() -> None:
             else:
                 continue
             t0 = time.time()
-            if pause != "recording":
-                npu_share._warm_inflight.set()   # 網頁改成 Whisper 時可以直接中斷這次載入 (release_llm_for_next_whisper)
-            try:
-                ok = llm_backend.prewarm_hailo(wait_ready_sec=wait_s, timeout=240.0)
-            finally:
-                if pause != "recording":
-                    npu_share._warm_last_done[0] = time.monotonic()
-                npu_share._warm_inflight.clear()
+            ok = llm_backend.prewarm_hailo(wait_ready_sec=wait_s, timeout=240.0)
             took = time.time() - t0
             print(f"[NpuShare] 輪流模式{what} {llm_backend.hailo_model()}：{'OK' if ok else '失敗'} ({took:.1f} s)", flush=True)
             if not ok:
