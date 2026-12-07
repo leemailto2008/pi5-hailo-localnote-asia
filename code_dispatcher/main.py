@@ -1497,7 +1497,7 @@ def _asr_engine_options() -> List[Dict[str, Any]]:
          "unavailable": qwen_worker.check_available("qwen06"), "langs": None, "slow": False},
         {"value": "qwen17", "label": f"{qwen_worker.NAMES['qwen17']}（CPU）", "npu": False,
          "unavailable": qwen_worker.check_available("qwen17"), "langs": None, "slow": True},
-        {"value": "whisper", "label": f"Hailo {npu_models().get('whisper') or 'Whisper'}（NPU）", "npu": True,
+        {"value": "whisper", "label": f"{npu_models().get('whisper') or 'Whisper'}（NPU）", "npu": True,   # NPU＝Hailo；手機選單放不下「Hailo 」
          "unavailable": None, "langs": None, "slow": False},
     ]
 

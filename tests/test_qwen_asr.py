@@ -71,6 +71,15 @@ def test_language_names_cover_every_language_choice():
     assert set(qw.LANG_NAMES) == set(al.ASR_LANG_CHOICES) - {"auto"}             # 網頁的每個語系 Qwen3-ASR 都有對應名稱
 
 
+def _write_safetensors(path, n_bytes: int, truncate_to: int = None) -> None:
+    """寫一個最小的 safetensors 檔 (一個張量 n_bytes)；truncate_to＝只寫前幾個 byte (模擬下載到一半)。"""
+    import json as _json
+    import struct as _struct
+    head = _json.dumps({"w": {"dtype": "U8", "shape": [n_bytes], "data_offsets": [0, n_bytes]}}).encode()
+    blob = _struct.pack("<Q", len(head)) + head + bytes(n_bytes)
+    path.write_bytes(blob if truncate_to is None else blob[:truncate_to])
+
+
 def test_check_available(tmp_path, monkeypatch):
     monkeypatch.setattr(qw, "QWEN_DIR", str(tmp_path))
     assert "qwen_asr_serve" in qw.check_available("qwen06")                     # 還沒裝
@@ -80,7 +89,7 @@ def test_check_available(tmp_path, monkeypatch):
     mdir.mkdir()
     (mdir / "vocab.json").write_text("{}")
     assert "不完整" in qw.check_available("qwen06")
-    (mdir / "model.safetensors").write_text("x")
+    _write_safetensors(mdir / "model.safetensors", 64)
     assert qw.check_available("qwen06") is None
     assert qw.check_available("qwen17") is not None                             # 另一個模型沒裝
     assert qw.check_available("whisper") is not None and not qw.is_qwen("whisper") and qw.is_qwen("qwen17")
@@ -193,3 +202,22 @@ def test_no_speech_uses_whisper_vad(monkeypatch):
     assert qw.no_speech(np.zeros(1600, dtype=np.float32)) is False
     fake.out = None                                                                      # VAD 不能用：照指定語言送
     assert qw.no_speech(np.zeros(1600, dtype=np.float32)) is False
+
+
+def test_check_available_rejects_partial_download_and_missing_shards(tmp_path, monkeypatch):
+    """12-07 .228：1.7B 還在下載 (第 1 片 1.1／4.2 GB、第 2 片還沒有) 選單就顯示可選。"""
+    monkeypatch.setattr(qw, "QWEN_DIR", str(tmp_path))
+    (tmp_path / qw.SERVE_BIN).write_text("x")
+    mdir = tmp_path / qw.MODELS["qwen17"]
+    mdir.mkdir()
+    (mdir / "vocab.json").write_text("{}")
+    _write_safetensors(mdir / "model-00001-of-00002.safetensors", 4096, truncate_to=1200)     # 下載到一半
+    reason = qw.check_available("qwen17")
+    assert reason and "model-00002-of-00002.safetensors" in reason                              # 第 2 片還沒有
+    _write_safetensors(mdir / "model-00002-of-00002.safetensors", 512)
+    reason = qw.check_available("qwen17")
+    assert reason and "model-00001-of-00002.safetensors 不完整" in reason                       # 第 1 片大小不夠
+    _write_safetensors(mdir / "model-00001-of-00002.safetensors", 4096)                         # 下載完
+    assert qw.check_available("qwen17") is None
+    (mdir / "model-00002-of-00002.safetensors").write_bytes(b"garbage")                         # 不是 safetensors
+    assert "不是完整的 safetensors" in qw.check_available("qwen17")

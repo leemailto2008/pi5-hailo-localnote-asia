@@ -19,9 +19,12 @@ tools/qwen_asr/qwen_asr_serve.c（模型載入一次，一行一個請求）；�
 協定見 qwen_asr_serve.c：啟動「READY<TAB>毫秒」；請求「WAV 路徑<TAB>語言」→「OK<TAB>毫秒<TAB>文字」／「ERR<TAB>原因」。
 """
 
+import json
 import os
 import queue
+import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -62,8 +65,44 @@ def model_dir(engine: str) -> str:
     return os.path.join(QWEN_DIR, MODELS[engine])
 
 
+_SHARD_RE = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.safetensors$")
+_SAFETENSORS_HEADER_MAX = 64 * 1024 * 1024
+_complete_cache: Dict[tuple, Optional[str]] = {}
+
+
+def safetensors_problem(path: str) -> Optional[str]:
+    """safetensors 檔完不完整：檔頭 (前 8 bytes＝JSON 長度，JSON 記每個張量的 data_offsets) 算得出應有的大小，跟實際大小比。
+    下載到一半的檔案檔頭是好的、大小不夠。完整回 None，否則回原因。結果依 (路徑, 大小, 修改時間) 快取。"""
+    try:
+        st = os.stat(path)
+    except OSError as e:
+        return f"讀不到 {os.path.basename(path)}：{e}"
+    key = (path, st.st_size, st.st_mtime_ns)
+    if key in _complete_cache:
+        return _complete_cache[key]
+    problem: Optional[str] = None
+    try:
+        with open(path, "rb") as f:
+            head = f.read(8)
+            if len(head) < 8:
+                raise ValueError("檔案太短")
+            n = struct.unpack("<Q", head)[0]
+            if not 0 < n <= _SAFETENSORS_HEADER_MAX:
+                raise ValueError(f"檔頭長度不合理 ({n})")
+            meta = json.loads(f.read(n))
+        end = max((int(v["data_offsets"][1]) for k, v in meta.items() if k != "__metadata__"), default=0)
+        want = 8 + n + end
+        if st.st_size != want:
+            problem = f"{os.path.basename(path)} 不完整（{st.st_size / 1e9:.2f}／{want / 1e9:.2f} GB，還在下載？）"
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as e:
+        problem = f"{os.path.basename(path)} 不是完整的 safetensors：{e}"
+    _complete_cache[key] = problem
+    return problem
+
+
 def check_available(engine: str) -> Optional[str]:
-    """這台能不能用這個 Qwen3-ASR 模型；不能用時回原因，可以回 None。"""
+    """這台能不能用這個 Qwen3-ASR 模型；不能用時回原因，可以回 None。
+    模型檔要完整 (safetensors_problem)、分片到齊：下載到一半就顯示可選的話，選了會在載入時失敗、那一場退回 Whisper。"""
     if engine not in MODELS:
         return f"不是 Qwen3-ASR 引擎：{engine}"
     serve = os.path.join(QWEN_DIR, SERVE_BIN)
@@ -74,8 +113,19 @@ def check_available(engine: str) -> Optional[str]:
         names = os.listdir(mdir)
     except OSError:
         return f"沒有模型 {mdir}"
-    if "vocab.json" not in names or not any(n.endswith(".safetensors") for n in names):
+    weights = sorted(n for n in names if n.endswith(".safetensors"))
+    if "vocab.json" not in names or not weights:
         return f"模型不完整 {mdir}"
+    for n in weights:
+        m = _SHARD_RE.match(n)
+        if m:   # model-00001-of-00002.safetensors：每一片都要在
+            missing = [f"{m.group(1)}-{i:05d}-of-{m.group(3)}.safetensors" for i in range(1, int(m.group(3)) + 1)
+                       if f"{m.group(1)}-{i:05d}-of-{m.group(3)}.safetensors" not in names]
+            if missing:
+                return f"模型不完整 {mdir}（缺 {missing[0]}，還在下載？）"
+        problem = safetensors_problem(os.path.join(mdir, n))
+        if problem:
+            return f"模型不完整：{problem}"
     return None
 
 
