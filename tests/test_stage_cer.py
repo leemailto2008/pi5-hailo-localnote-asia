@@ -65,3 +65,22 @@ def test_english_raw_and_normalized_wer_both_reported(tmp_path):
     (tmp_path / "r.txt").write_text(ref, encoding="utf-8")
     (tmp_path / "h.txt").write_text(hyp, encoding="utf-8")
     assert en_wer.main([str(tmp_path / "r.txt"), str(tmp_path / "h.txt"), "--top", "3"]) == 0
+
+
+def test_stage_builder_picks_engine_from_slices():
+    """12-07：Qwen3-ASR 即時稿的片帶 qraw (模型原始輸出)；有 qraw 就用 qwen_stages，Whisper、SenseVoice 照舊。"""
+    sv = [{"s": 0, "n": 10, "src": "sv", "text": "好"}]
+    wh = [{"s": 0, "n": 10, "src": "other", "wtext": "好", "wraw": "好"}]
+    qw = [{"s": 0, "n": 10, "src": "other", "eng": "qwen06", "wtext": "軟體", "qraw": "软件"}]
+    assert stage_cer.stage_builder(sv) is stage_cer.sv_stages and stage_cer.stage_builder(wh) is stage_cer.whisper_stages and stage_cer.stage_builder(qw) is stage_cer.qwen_stages
+    assert stage_cer.stage_builder(qw + wh) is stage_cer.qwen_stages          # Qwen3-ASR 場次裡有一片失敗改走 Whisper
+
+
+def test_qwen_stages_s0_is_raw_and_counts_missing(monkeypatch):
+    pytest.importorskip("opencc")
+    slices = [{"s": 0, "n": 10, "eng": "qwen06", "wtext": "好，我們開始。", "qraw": "好，我们开始。"},
+              {"s": 10, "n": 10, "src": "other"},                                   # 能量快篩略過的靜音片
+              {"s": 20, "n": 10, "wtext": "退到 Whisper 的片", "wraw": "退到 Whisper 的片"},   # Qwen3-ASR 失敗的片：沒有 qraw
+              {"s": 30, "n": 10, "eng": "qwen06", "wtext": "", "qraw": ""}]          # 沒人講話：空字串
+    stages, missing = stage_cer.qwen_stages(slices, [])
+    assert stages["S0"] == "好，我们开始。" and "我們開始" in stages["S1"] and missing == 1

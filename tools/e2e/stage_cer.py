@@ -2,7 +2,7 @@
 """即時逐字稿各階段的 CER／WER：看每一步是改對還是改壞 (2026-11-30 Andrew 要求定時回報)。
 
 階段 (與 meeting_minutes 即時稿同一套函式，拿錄音時存下的模型原始輸出重放；
-SenseVoice 讀 *.live_asr.json，Whisper 讀 *.live_whisper.json 的 wraw)：
+SenseVoice 讀 *.live_asr.json，Whisper 讀 *.live_whisper.json 的 wraw，Qwen3-ASR (12-07) 讀同一個檔的 qraw)：
   S0 模型原始輸出  → S1 引擎規則 (OpenCC 轉台灣繁體、底噪略過、切片清理)
   → S2 切片接起來整理＋規則修正 (tidy_live_transcript、fix_meeting_terms)
   → S3 會議詞彙 (apply_glossary，詞彙用該場測試記下的 glossary_terms)
@@ -70,6 +70,35 @@ def sv_stages(slices, glossary):
         if text and text not in ("-", ",", "，", "。", "、"):
             ruled.append(text)
     return finish_stages(join_pieces(raw), join_pieces(ruled), glossary), missing
+
+
+def qwen_stages(slices, glossary):
+    """錄音時存的 Qwen3-ASR 原始輸出 (qraw，12-07 起；片上的 eng＝qwen06／qwen17) → S0–S3 全文。回傳 (stages, 沒有原始輸出的切片數)。
+    S1＝qwen_worker 的後處理 (轉台灣繁體；語系 ja／ko 不轉，這裡看不到語系，照轉) ＋ 切片清理。
+    這片 Qwen3-ASR 失敗改走 Whisper 的 (有 wraw 沒有 qraw) 算沒有原始輸出。"""
+    from summary_utils import clean_live_segment, to_taiwan_traditional
+
+    raw, ruled, missing = [], [], 0
+    for sl in slices:
+        if sl.get("qraw") is None:
+            missing += 1 if (sl.get("wtext") or sl.get("wraw")) else 0
+            continue
+        original = sl["qraw"].strip()
+        if original:
+            raw.append(original)
+        text = clean_live_segment(to_taiwan_traditional(original).strip())
+        if text and text not in ("-", ",", "，", "。", "、"):
+            ruled.append(text)
+    return finish_stages(join_pieces(raw), join_pieces(ruled), glossary), missing
+
+
+def stage_builder(slices):
+    """這場的即時稿是哪個引擎出的 → 對應的分階段函式：有 qraw 是 Qwen3-ASR，有 wraw 且沒有 SenseVoice 片是 Hailo Whisper，其餘 SenseVoice。"""
+    if any(sl.get("qraw") is not None for sl in slices):
+        return qwen_stages
+    if any(sl.get("wraw") is not None for sl in slices) and not any(sl.get("src") == "sv" for sl in slices):
+        return whisper_stages
+    return sv_stages
 
 
 def finish_stages(s0, s1, glossary):
@@ -208,8 +237,7 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
     spaced = lang not in NO_SPACE_LANGS
     ref = (" " if spaced else "").join(t for _, t in fixture["lines"])
     glossary = result.get("glossary_terms") or []
-    whisper = any(sl.get("wraw") is not None for sl in asr["slices"]) and not any(sl.get("src") == "sv" for sl in asr["slices"])
-    build = whisper_stages if whisper else sv_stages
+    build = stage_builder(asr["slices"])
     texts, missing = build(asr["slices"], glossary)
     plain = generic_text(build, asr["slices"])
     polish_note = ""
