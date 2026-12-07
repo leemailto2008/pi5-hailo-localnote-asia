@@ -211,3 +211,16 @@ def test_retime_tokens_unmatched_run_splits_at_punctuation_across_a_pause():
     close = [(1.0, "好"), (1.5, "們")]
     _toks, tms = rt.retime_tokens("好，我們", 0.0, 3.0, close)
     assert tms == pytest.approx([1.0, 1.0 + 0.5 / 3, 1.0 + 1.0 / 3, 1.5])
+
+
+def test_retime_tokens_equal_length_substitution_borrows_time_one_to_one():
+    """12-07 .229 實例 (Whisper 即時稿，沒有標點)：「…良率是90請李協理…」，參考聽成「情禮協力」。
+    等長的替換是同音字：請↔情、李↔禮 一對一借時間 (停頓後)；平均分時「請」會落在停頓前、分給前一個說話人。"""
+    ref = ([(10.0 + 0.25 * i, ch) for i, ch in enumerate("良率是90")]                 # 0 在 11.0
+           + [(13.5 + 0.25 * i, ch) for i, ch in enumerate("情禮協力跟對方確認")])   # 情 13.5、禮 13.75、協 14.0
+    tokens, times = rt.retime_tokens("良率是90請李協理跟對方確認", 9.0, 17.0, ref)
+    at = dict(zip(tokens, times))
+    assert at["請"] == pytest.approx(13.5) and at["李"] == pytest.approx(13.75) and at["協"] == pytest.approx(14.0)
+    assert at["理"] == pytest.approx(14.25) and times == sorted(times)                 # 理↔力 也是一對一
+    # 只有替換、沒有任何完全相同的字：不是同一段話，照平均分
+    assert rt.retime_tokens("甲乙丙丁", 0.0, 4.0, [(1.0, "子"), (2.0, "丑"), (3.0, "寅"), (3.5, "卯")]) == rt.spread_tokens("甲乙丙丁", 0.0, 4.0)

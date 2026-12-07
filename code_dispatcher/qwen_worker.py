@@ -49,6 +49,11 @@ LANG_NAMES = {"zh": "Chinese", "yue": "Cantonese", "en": "English", "ja": "Japan
 LIVE_POST_LABEL = "OpenCC s2twp＋台灣用字修正"
 
 
+def _log(msg: str) -> None:
+    """訊息一律寫 stderr：高精度稿子行程的 stdout 是給主行程讀的 JSON 行 (12-07 .229：載入訊息被主行程當成「unexpected child output」)。"""
+    print(msg, file=sys.stderr, flush=True)
+
+
 def is_qwen(engine: Optional[str]) -> bool:
     return engine in MODELS
 
@@ -97,7 +102,7 @@ def no_speech(audio: Any) -> bool:
         try:
             from hailo_whisper.engine import speech_seconds
         except ImportError as e:
-            print(f"[QwenWorker] VAD unavailable: {e}")
+            _log(f"[QwenWorker] VAD unavailable: {e}")
             return False
     arr = np.asarray(audio)
     if arr.dtype.kind in "iu":
@@ -158,7 +163,7 @@ class QwenWorker:
             for raw in proc.stdout:   # type: ignore[union-attr]
                 out.put(raw.decode("utf-8", errors="replace"))
         except (OSError, ValueError) as e:
-            print(f"[QwenWorker] reader: {e}")
+            _log(f"[QwenWorker] reader: {e}")
         out.put(None)   # EOF：常駐程式結束了
 
     def _watch_idle(self, proc: subprocess.Popen) -> None:
@@ -166,7 +171,7 @@ class QwenWorker:
             time.sleep(5.0)
             with self._lock:
                 if self._proc is proc and time.monotonic() - self._last_used > IDLE_EXIT_SEC:
-                    print(f"[QwenWorker] idle {IDLE_EXIT_SEC:.0f} s, exiting {self._engine}")
+                    _log(f"[QwenWorker] idle {IDLE_EXIT_SEC:.0f} s, exiting {self._engine}")
                     self._stop()
                     return
 
@@ -193,13 +198,13 @@ class QwenWorker:
                 proc.kill()
                 proc.wait(timeout=5)
             except (OSError, subprocess.TimeoutExpired) as e:
-                print(f"[QwenWorker] kill: {e}")
+                _log(f"[QwenWorker] kill: {e}")
         try:
             os.remove(self._wav)
         except FileNotFoundError:
             pass
         except OSError as e:
-            print(f"[QwenWorker] remove {self._wav}: {e}")
+            _log(f"[QwenWorker] remove {self._wav}: {e}")
 
     def _ensure(self, engine: str) -> float:
         """這個模型的常駐程式在跑就沿用，否則（換模型也是）重啟並等 READY；回載入毫秒（沿用回 0）。"""
@@ -225,7 +230,7 @@ class QwenWorker:
         self._last_used = time.monotonic()
         threading.Thread(target=self._watch_idle, args=(proc,), daemon=True, name="qwen-asr-idle").start()
         load_ms = float(parts[1]) if len(parts) > 1 and parts[1].replace(".", "", 1).isdigit() else 0.0
-        print(f"[QwenWorker] {NAMES[engine]} loaded ({load_ms:.0f} ms, pid {proc.pid})")
+        _log(f"[QwenWorker] {NAMES[engine]} loaded ({load_ms:.0f} ms, pid {proc.pid})")
         return load_ms
 
     # ---- 對外
@@ -236,7 +241,7 @@ class QwenWorker:
             try:
                 self._ensure(engine)
             except (RuntimeError, OSError) as e:
-                print(f"[QwenWorker] warm up failed: {e}")
+                _log(f"[QwenWorker] warm up failed: {e}")
 
     def transcribe(self, audio: Any, engine: str, language: str = "auto") -> Dict[str, Any]:
         """audio：16 kHz 單聲道 (float32 −1～1 或 int16)；language：語音語系 (auto／zh／yue／en／ja／ko／fr／es／ms／ar)。

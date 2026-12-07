@@ -243,7 +243,7 @@ LIVE_WHISPER_SUFFIX = ".live_whisper.json"
 # 高精度稿的辨識引擎 (2026-12-07 Andrew：即時稿、高精度稿都要四種可選)。存在 DATA_DIR/refine_asr.json，下一次做高精度稿生效。
 #   sensevoice：SenseVoice 從母帶重新辨識 (預設；即時稿也是 SenseVoice 時沿用即時稿結果)。
 #   qwen06／qwen17：Qwen3-ASR-0.6B／1.7B (CPU，qwen_worker)；即時稿是同一個模型時整份沿用即時稿文字，否則一片一片重新辨識
-#     (12-07 .229：0.6B 耗時約音檔長 0.9 倍、1.7B 約 1.9 倍)。
+#     (12-07 .229：0.6B 耗時約音檔長 0.9 倍、1.7B 約 1.9–2.1 倍)。
 #   whisper：Hailo Whisper 即時稿的文字 (NPU 錄完要讓給 LLM，不重跑)；這場即時稿不是 Whisper 時改用 SenseVoice。
 # 選的引擎不支援這場的語系 (SenseVoice＋法／西／馬來／阿拉伯文)、或這台不能用時改用即時稿文字或 SenseVoice，結果的 asr 欄位會寫實際用的。
 # 分句、分說話人一律照舊 (VAD＋CAM++)。Qwen3-ASR、Whisper 沒有逐字時間：SenseVoice 認得的語系 (自動／中／粵／英／日／韓) 照常用
@@ -361,11 +361,12 @@ def retime_tokens(text: str, start: float, end: float,
                   ref: Sequence[Tuple[float, str]]) -> Tuple[List[str], List[float]]:
     """沒有逐字時間的文字 (Qwen3-ASR、Whisper 即時稿) 借參考辨識 (SenseVoice) 的逐字時間。
     ref：[(時間, 字)]，時間跟 start／end 同一個基準、已排序。text 的字跟 ref 的字逐字比對 (difflib；去標點空白、不分大小寫)：
-    對得上的字拿參考的時間；中間對不上的 (同音字、數字寫法不同、參考漏字) 在前後對上的字之間平均分，
+    對得上的字拿參考的時間；等長的替換 (同音字：請李↔情禮) 也一對一拿參考的時間；
+    其他對不上的 (數字寫法不同、參考漏字) 在前後對上的字之間平均分，
     但前後隔著停頓 (≥ RETIME_PAUSE_S) 而且這串裡有標點時，停頓多半就在標點處：最後一個標點 (含) 之前的貼著前一個對上的字、
     之後的貼著下一個對上的字 (「…百分之九十。請理協理…」參考聽成「情禮協力」：平均分時「請理」落在停頓前、分給前一個說話人)；
     開頭／結尾對不上的貼著最近對上的字排 (不往切片邊緣的靜音裡散)。
-    對得上的 token 不到 RETIME_MIN_ANCHOR_RATIO 就照 spread_tokens 平均分。回 (tokens, times)，times 不遞減、落在 [start, end]。"""
+    完全相同的字涵蓋的 token 不到 RETIME_MIN_ANCHOR_RATIO 就照 spread_tokens 平均分。回 (tokens, times)，times 不遞減、落在 [start, end]。"""
     toks = alt_tokens(text)
     if not toks:
         return [], []
@@ -382,12 +383,16 @@ def retime_tokens(text: str, start: float, end: float,
             ref_chars.append(ch)
             ref_times.append(float(t))
     anchors: Dict[int, float] = {}
+    exact: set = set()               # 有完全相同的字的 token (判斷兩份文字是不是同一段話用)
     if hyp_chars and ref_chars:
         matcher = difflib.SequenceMatcher(None, hyp_chars, ref_chars, autojunk=False)
-        for a, b, size in matcher.get_matching_blocks():
-            for d in range(size):
-                anchors.setdefault(owner[a + d], ref_times[b + d])   # token 第一個對上的字的時間
-    if len(anchors) < RETIME_MIN_ANCHOR_RATIO * len(toks):
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag == "equal" or (tag == "replace" and i2 - i1 == j2 - j1):
+                for d in range(i2 - i1):
+                    anchors.setdefault(owner[i1 + d], ref_times[j1 + d])   # token 第一個對上的字的時間
+                    if tag == "equal":
+                        exact.add(owner[i1 + d])
+    if len(exact) < RETIME_MIN_ANCHOR_RATIO * len(toks):
         return spread_tokens(text, start, end)
     clamp = lambda t: min(max(t, start), end)   # noqa: E731
     known = sorted(anchors)

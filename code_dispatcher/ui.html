@@ -1784,7 +1784,7 @@ function renderLiveAsr(cfg) {
   else if (refineAsr === 'whisper') rnote = used === 'whisper' ? '直接用 Hailo Whisper 即時稿的文字' : '即時稿不是 Hailo Whisper 的場次改用 SenseVoice（錄完 NPU 要讓給 LLM，不重跑 Whisper）';
   else if (ropt && !ropt.npu && refineAsr !== 'sensevoice') {
     rnote = used === refineAsr ? '即時稿是同一個模型：直接沿用，不必重新辨識'
-      : (ropt.slow ? '⚠️ 錄完從頭重新辨識，約要音檔長度的 2 倍時間（30 分鐘會議約 55 分鐘）' : '錄完從頭重新辨識，約要音檔長度的 0.9 倍時間（30 分鐘會議約 27 分鐘）');
+      : (ropt.slow ? '⚠️ 錄完從頭重新辨識，約要音檔長度的 2 倍時間（30 分鐘會議約 1 小時）' : '錄完從頭重新辨識，約要音檔長度的 0.9 倍時間（30 分鐘會議約 27 分鐘）');
   } else if (refineAsr === 'sensevoice' && !asrEngineSupportsLang(ropt, lang)) rnote = 'SenseVoice 不支援這個語音語系：改用即時稿的文字';
   setAsrNote('refineAsrNote', rnote);
   renderNpuInfo(cfg.npu, {
