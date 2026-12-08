@@ -79,7 +79,7 @@ ssh pi@<盒子> 'MODELS="small large" bash /home/pi/setup_qwenasr.sh'     # smal
 | .229 | SenseVoice | 2.26% | — | 1.7B 重新辨識 411 s | 2.42% | 68 °C |
 | .229 | 1.7B | 1.62% | 14.1／232 s | 1.7B 沿用即時稿 | — | 68 °C |
 
-英文 en_short（語系自動，.228）：即時稿 0.6B cer_num 0.35%；數字寫成英文字（thirty），事實比對只有 0.74（SenseVoice 寫阿拉伯數字 1.0）。
+英文 en_short（語系自動，.228）：即時稿 0.6B cer_num 0.35%；數字寫成英文字（thirty seats、six percent），當時事實比對只有 0.74。12-08 查明是評分沒認英文數字寫法（5 個沒抓到的都聽對），`scoring.fact_hits` 改成也比英文數字統一後的版本，重算 1.0（SenseVoice 寫阿拉伯數字，本來就 1.0）。
 記憶體尖峰：0.6B 2.3–2.6 GB、1.7B 4.3 GB（整台，含服務）。全部場次沒有降頻、EXT5V 最低 5.02 V。
 長會議、藍牙、8 GB（12-07 晚 .228，`night1207.sh`，全程沒有降頻、EXT5V 最低 4.99 V、CPU 最高 68.6 °C）：
 
