@@ -322,3 +322,54 @@ def test_refine_uses_own_language_and_drops_live_results(tmp_path, monkeypatch):
     monkeypatch.setenv(rt.REFINE_LANG_ENV, "fr")
     out = rt.refine("x.ogg")
     assert seen["engine"] == "sensevoice" and seen["language"] == "fr" and seen["whisper_live"] is not None
+
+
+def test_refine_can_be_switched_off(monkeypatch, tmp_path):
+    """12-08 Andrew：高精度逐字稿的選項多一個「關閉」(只用即時逐字稿)。off 不是引擎：另存 enabled，引擎留著上次選的。"""
+    monkeypatch.setattr(rt, "refine_asr_path", lambda: str(tmp_path / "data" / "refine_asr.json"))
+    monkeypatch.delenv(rt.REFINE_ASR_ENV, raising=False)
+    monkeypatch.delenv(rt.REFINE_LANG_ENV, raising=False)
+    assert rt.load_refine_enabled() and rt.load_refine_asr_setting() == "sensevoice"          # 沒存過＝開
+    assert rt.save_refine_asr_preference("qwen06") == "qwen06"
+    assert rt.save_refine_asr_preference(rt.REFINE_ASR_OFF) == "off"
+    assert not rt.load_refine_enabled() and rt.load_refine_asr_setting() == "off"
+    assert rt.load_refine_asr_preference() == "qwen06"                                        # 引擎還是引擎，子行程看不到 off
+    assert rt.save_refine_asr_preference(language="en") == "off"                              # 只改語系：照舊關著
+    assert not rt.load_refine_enabled() and rt.load_refine_asr_language() == "en"
+    assert rt.save_refine_asr_preference("sensevoice") == "sensevoice"                        # 選引擎＝打開
+    assert rt.load_refine_enabled() and rt.load_refine_asr_setting() == "sensevoice" and rt.load_refine_asr_language() == "en"
+    with pytest.raises(ValueError):
+        rt.save_refine_asr_preference("nope")
+
+
+def test_refine_enabled_defaults_on_for_old_or_broken_settings(monkeypatch, tmp_path):
+    """舊設定檔 (沒有 enabled)、壞檔、子行程 import 不到 config：都當成開 (原本的行為)。"""
+    p = tmp_path / "data" / "refine_asr.json"
+    p.parent.mkdir(parents=True)
+    monkeypatch.setattr(rt, "refine_asr_path", lambda: str(p))
+    monkeypatch.delenv(rt.REFINE_ASR_ENV, raising=False)
+    p.write_text('{"engine": "qwen17", "language": "follow"}', encoding="utf-8")
+    assert rt.load_refine_enabled() and rt.load_refine_asr_setting() == "qwen17"
+    p.write_text("{not json", encoding="utf-8")
+    assert rt.load_refine_enabled()
+
+    def no_config():
+        raise ModuleNotFoundError("No module named 'config'")
+    monkeypatch.setattr(rt, "refine_asr_path", no_config)
+    assert rt.load_refine_enabled()
+
+
+def test_main_and_ui_honour_refine_off():
+    """看原始碼：關閉時不自動啟動、手動啟動回 409、狀態帶 disabled；網頁只有高精度逐字稿那個選單有「關閉」。"""
+    root = os.path.join(os.path.dirname(__file__), "..", "code_dispatcher")
+    main_src = open(os.path.join(root, "main.py"), encoding="utf-8").read()
+    assert main_src.count("if not AUTO_REFINE or _refine_off():") == 1                        # 紀要整理中提早開始
+    flat = " ".join(main_src.split())                                                         # 會議整理完
+    assert 'if _refine_off(): print(f"[AutoRefine] 略過 {job_id}：高精度逐字稿已關閉' in flat
+    assert "raise HTTPException(status_code=409, detail=REFINE_OFF_DETAIL)" in main_src       # POST /api/refine
+    assert 'snap["disabled"] = not await asyncio.to_thread(refine_transcript.load_refine_enabled)' in main_src
+    assert '"refine_engine": refine_transcript.load_refine_asr_setting()' in main_src
+    ui = open(os.path.join(root, "ui.html"), encoding="utf-8").read()
+    assert "fillAsrEngineSelect(rsel, cfg, refineAsr, REFINE_OFF_OPTION)" in ui
+    assert "fillAsrEngineSelect(sel, cfg, liveAsr);" in ui                                    # 即時逐字稿選單沒有「關閉」
+    assert "關閉（只用即時逐字稿）" in ui and "|| refineOff;" in ui

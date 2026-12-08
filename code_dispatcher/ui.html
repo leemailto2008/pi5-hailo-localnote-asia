@@ -1743,8 +1743,11 @@ function asrEngineName(cfg, value) {
 function asrEngineSupportsLang(opt, lang) {
   return !opt || !opt.langs || lang === null || opt.langs.includes(lang);
 }
-function fillAsrEngineSelect(sel, cfg, value) {
-  const want = (cfg.engines || []).map(e => e.value + (e.unavailable ? '!' : '') + e.label).join('|');
+// 高精度逐字稿選單多一個「關閉」(12-08 Andrew：不使用高精度逐字稿，只用即時逐字稿)；即時逐字稿選單沒有
+const REFINE_OFF = 'off';
+const REFINE_OFF_OPTION = [{ value: REFINE_OFF, label: '關閉（只用即時逐字稿）' }];
+function fillAsrEngineSelect(sel, cfg, value, extra) {
+  const want = (cfg.engines || []).map(e => e.value + (e.unavailable ? '!' : '') + e.label).concat((extra || []).map(e => e.value + e.label)).join('|');
   if (sel.dataset.sig !== want) {   // 選項有變才重畫 (選單正在操作時不打斷)
     sel.innerHTML = '';
     for (const e of (cfg.engines || [])) {
@@ -1753,6 +1756,12 @@ function fillAsrEngineSelect(sel, cfg, value) {
       o.textContent = e.label + (e.unavailable ? '（這台沒裝）' : '');
       o.disabled = !!e.unavailable;
       if (e.unavailable) o.title = e.unavailable;
+      sel.appendChild(o);
+    }
+    for (const e of (extra || [])) {
+      const o = document.createElement('option');
+      o.value = e.value;
+      o.textContent = e.label;
       sel.appendChild(o);
     }
     sel.dataset.sig = want;
@@ -1775,9 +1784,10 @@ function renderLiveAsr(cfg) {
   refineAsr = cfg.refine_engine || 'sensevoice';
   refineLang = cfg.refine_language || 'follow';
   fillAsrEngineSelect(sel, cfg, liveAsr);
-  if (rsel) fillAsrEngineSelect(rsel, cfg, refineAsr);
+  if (rsel) fillAsrEngineSelect(rsel, cfg, refineAsr, REFINE_OFF_OPTION);
   const rlsel = $('refineLangSel');
   if (rlsel && document.activeElement !== rlsel) rlsel.value = refineLang;
+  if (rlsel) rlsel.disabled = refineAsr === REFINE_OFF;   // 關閉時語系用不到
   const lang = asrLangSetting;
   // 高精度逐字稿實際用的語系；跟即時稿不同＝另外指定 → 錄完從頭重新辨識，不沿用即時稿的辨識結果
   const rlang = refineLang === 'follow' ? lang : refineLang;
@@ -1799,7 +1809,8 @@ function renderLiveAsr(cfg) {
   // 高精度逐字稿：實際用的引擎由後端決定 (refine_transcript.resolve_refine_engine)，這裡只提示
   const ropt = asrEngineOpt(cfg, refineAsr);
   let rnote = '';
-  if (ropt && ropt.unavailable) rnote = `這台不能用 ${asrEngineName(cfg, refineAsr)}，改用 SenseVoice`;
+  if (refineAsr === REFINE_OFF) rnote = '已關閉：錄完不做高精度逐字稿（不分說話人、不自動修同音字），只用即時逐字稿';
+  else if (ropt && ropt.unavailable) rnote = `這台不能用 ${asrEngineName(cfg, refineAsr)}，改用 SenseVoice`;
   else if (refineAsr === 'whisper') {
     rnote = rlangOwn ? '語系跟即時稿不同：Whisper 即時稿的文字不能用，改用 SenseVoice 重新辨識'
       : (used === 'whisper' ? '直接用 Hailo Whisper 即時稿的文字' : '即時稿不是 Hailo Whisper 的場次改用 SenseVoice（錄完 NPU 要讓給 LLM，不重跑 Whisper）');
@@ -1809,6 +1820,7 @@ function renderLiveAsr(cfg) {
   } else if (refineAsr === 'sensevoice' && !asrEngineSupportsLang(ropt, rlang)) rnote = 'SenseVoice 不支援這個語音語系：改用即時稿的文字';
   else if (refineAsr === 'sensevoice' && rlangOwn) rnote = '語系跟即時稿不同：錄完從頭重新辨識';
   setAsrNote('refineAsrNote', rnote);
+  document.dispatchEvent(new CustomEvent('ln-refine-setting'));   // 「高精度逐字稿」區塊的按鈕跟著開關 (syncRefineBox)
   renderNpuInfo(cfg.npu, {
     cpu: !!usedOpt && !usedOpt.npu,                       // 即時稿在 CPU 上跑 (SenseVoice／Qwen3-ASR)
     probe: used === 'sensevoice' && lang === 'auto',      // SenseVoice＋語系自動：錄音中用 Whisper 比對是不是外語
@@ -1911,7 +1923,7 @@ async function saveAsrEngine(sel, url, what) {
     if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
     sel.blur();   // 讓重讀的設定能把選單改回來
     renderLiveAsr(data);
-    toast(what + '改用 ' + asrEngineName(data, next));
+    toast(next === REFINE_OFF ? what + '已關閉：只用即時逐字稿' : what + '改用 ' + asrEngineName(data, next));
   } catch (e) {
     sel.blur();
     renderLiveAsr();
@@ -2897,11 +2909,18 @@ const REFINE_PHASE = { load: '解碼錄音', asr: 'SenseVoice 辨識', diarize: 
 function syncRefineBox() {
   const has = !!transcriptPlainText();
   el.refineBox.hidden = !has;
-  el.refineBtn.disabled = !has || refineBusy || !!refineUnavailable || !!meetingBusyHint();
+  const refineOff = refineAsr === REFINE_OFF;   // 設定把高精度逐字稿關了 (12-08)：不自動做，按鈕也不能按
+  el.refineBtn.disabled = !has || refineBusy || !!refineUnavailable || !!meetingBusyHint() || refineOff;
+  el.refineBtn.title = refineOff ? '高精度逐字稿已在設定關閉；要用請先在「📄 高精度逐字稿」選一個辨識引擎' : '';
   if (!has && !refineBusy) {
     el.refineText.textContent = '';
     el.refineInfo.innerHTML = '';
     el.refineStatus.textContent = refineUnavailable ? '這台裝置無法使用：' + refineUnavailable : '';
+  }
+  if (refineOff && !refineBusy && !el.refineText.textContent) {
+    el.refineStatus.textContent = '已在設定關閉：這場只有即時逐字稿（沒有分說話人、沒有自動修同音字）。要用請先在設定的「📄 高精度逐字稿」選一個辨識引擎';
+  } else if (!refineOff && el.refineStatus.textContent.startsWith('已在設定關閉')) {
+    el.refineStatus.textContent = '';
   }
   if (has && pendingRefine) {
     const job = pendingRefine;
@@ -2913,6 +2932,7 @@ function syncRefineBox() {
   syncPolishSource();
 }
 document.addEventListener('ln-state', syncRefineBox);
+document.addEventListener('ln-refine-setting', syncRefineBox);
 // 後端會自動跑高精度逐字稿 (AUTO_REFINE；紀要只用 Hailo 時整理中就開始)：狀態變成 done 時看一下，
 // 在跑就接著顯示進度；整理中已經跑完 (同一場會議) 就直接顯示結果。
 document.addEventListener('ln-state', ev => {

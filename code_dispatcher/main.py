@@ -1508,7 +1508,7 @@ def _live_asr_config() -> Dict[str, Any]:
     from npu_share import npu_models
     return {"engine": load_live_asr_preference(), "sensevoice_unavailable": refine_transcript.check_available(),
             "sensevoice_on_bluetooth": LIVE_SV_ON_BT, "npu": npu_models(),
-            "engines": _asr_engine_options(), "refine_engine": refine_transcript.load_refine_asr_preference(),
+            "engines": _asr_engine_options(), "refine_engine": refine_transcript.load_refine_asr_setting(),   # 關閉時 "off"
             "refine_language": refine_transcript.load_refine_asr_language()}
 
 
@@ -1542,13 +1542,15 @@ async def set_live_asr_config(req: LiveAsrRequest) -> Dict[str, Any]:
 
 
 class RefineAsrRequest(BaseModel):
-    engine: Optional[str] = Field(None, description="高精度逐字稿的辨識引擎：sensevoice (預設)／qwen06／qwen17 (Qwen3-ASR，CPU)／whisper (Hailo Whisper 即時稿文字)")
+    engine: Optional[str] = Field(None, description="高精度逐字稿的辨識引擎：sensevoice (預設)／qwen06／qwen17 (Qwen3-ASR，CPU)／whisper (Hailo Whisper 即時稿文字)；"
+                                                    "off＝關閉高精度逐字稿 (只用即時逐字稿：不分說話人、不自動修同音字)")
     language: Optional[str] = Field(None, description="高精度逐字稿的語系：follow (預設，照這場錄音時的語音語系)／auto／zh／yue／en／ja／ko／fr／es／ms／ar")
 
 
 @app.get("/api/config/refine_asr", tags=["Demo UI"])
 async def get_refine_asr_config() -> Dict[str, Any]:
-    """高精度逐字稿的辨識引擎 (下一次做高精度稿生效)；回傳同 /api/config/live_asr (refine_engine＝目前設定、engines＝四種引擎)。"""
+    """高精度逐字稿的辨識引擎 (下一次做高精度稿生效)；回傳同 /api/config/live_asr (refine_engine＝目前設定、engines＝四種引擎)。
+    refine_engine 是 off＝高精度逐字稿已關閉 (12-08)：會議整理完不自動做，POST /api/refine 回 409。"""
     return await asyncio.to_thread(_live_asr_config)
 
 
@@ -1609,7 +1611,7 @@ def _feedback_snapshot() -> Dict[str, Any]:
     try:
         import refine_transcript
         snap["settings"] = {"asr_language": load_asr_language(), "live_asr": load_live_asr_preference(),
-                            "refine_asr": refine_transcript.load_refine_asr_preference(),
+                            "refine_asr": refine_transcript.load_refine_asr_setting(),
                             "refine_language": refine_transcript.load_refine_asr_language(),
                             "live_translate": load_live_translate_preference(), "mic": load_mic_preference(),
                             "glossary_terms": len(meeting_glossary.terms())}
@@ -2387,6 +2389,8 @@ def _start_refine(job_id: str, during_summary: bool = False) -> Dict[str, Any]:
         raise HTTPException(status_code=409, detail=busy)
     if _refine_job.running:
         raise HTTPException(status_code=409, detail="高精度逐字稿正在處理中，請稍候")
+    if not refine_transcript.load_refine_enabled():
+        raise HTTPException(status_code=409, detail=REFINE_OFF_DETAIL)
     reason = refine_transcript.check_available()
     if reason:
         raise HTTPException(status_code=503, detail=f"高精度逐字稿無法使用：{reason}")
@@ -2430,10 +2434,19 @@ def _start_refine(job_id: str, during_summary: bool = False) -> Dict[str, Any]:
     return _refine_job.start(runner, job=job_id, phase="load", progress=0)
 
 
+REFINE_OFF_DETAIL = "高精度逐字稿已關閉（設定選了「關閉」，只用即時逐字稿）；要用請先在設定選一個辨識引擎"
+
+
+def _refine_off() -> bool:
+    """設定把高精度逐字稿關了 (12-08 Andrew)：會議整理完不自動做。"""
+    import refine_transcript
+    return not refine_transcript.load_refine_enabled()
+
+
 def _auto_refine_early(job_id: str) -> None:
     """minutes_manager.on_transcript_ready：紀要只用 Hailo 時，逐字稿一收尾就開始高精度逐字稿 (CPU 閒著，不必等紀要做完)。
     不能啟動只記 log，紀要做完時 _auto_refine 會再試。"""
-    if not AUTO_REFINE:
+    if not AUTO_REFINE or _refine_off():
         return
     try:
         _start_refine(job_id, during_summary=True)
@@ -2446,6 +2459,9 @@ def _auto_refine(job_id: str) -> None:
     """minutes_manager.on_meeting_done：會議整理完自動啟動高精度逐字稿；不能啟動 (已在跑、沒裝模型…) 只記 log。
     這場已經提早跑了 (還在跑或已完成) 就不再跑。"""
     if not AUTO_REFINE:
+        return
+    if _refine_off():
+        print(f"[AutoRefine] 略過 {job_id}：高精度逐字稿已關閉 (設定)，只用即時逐字稿")
         return
     if job_started_or_done(_refine_job.snapshot(), job_id):
         print(f"[AutoRefine] {job_id} 的高精度逐字稿已在紀要整理時開始")
@@ -2474,6 +2490,7 @@ async def get_refine() -> Dict[str, Any]:
     import refine_transcript
     snap = _refine_job.snapshot()
     snap["unavailable"] = refine_transcript.check_available()
+    snap["disabled"] = not await asyncio.to_thread(refine_transcript.load_refine_enabled)   # 設定選了「關閉」(12-08)
     return snap
 
 

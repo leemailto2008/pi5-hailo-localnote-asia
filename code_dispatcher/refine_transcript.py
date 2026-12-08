@@ -253,6 +253,10 @@ LIVE_WHISPER_SUFFIX = ".live_whisper.json"
 REFINE_ASR_CHOICES = ("sensevoice", "qwen06", "qwen17", "whisper")
 REFINE_ASR_DEFAULT = "sensevoice"
 REFINE_ASR_ENV = "PI5_REFINE_ASR_ENGINE"     # run_in_subprocess 用它把設定帶進子行程
+# 高精度逐字稿可以關閉 (2026-12-08 Andrew：「選項多一個關閉，不使用高精度逐字稿，只用即時逐字稿」)。"off" 是網頁選單／API 的值，
+# 不是引擎：設定檔另存 enabled (引擎欄位留著上次選的)，load_refine_asr_preference 照舊只回引擎，子行程與 resolve_refine_engine 看不到 "off"。
+# 關閉時 main 不自動啟動高精度稿、POST /api/refine 回 409；少掉的是分說話人與會後自動修同音字 (會議詞彙＋MacBERT)。
+REFINE_ASR_OFF = "off"
 # 高精度稿的語系 (12-07 Andrew：即時稿、高精度稿的語系要能分別指定)：follow＝照這場錄音時的語音語系 (預設，原本的行為)；
 # 也可以另外指定 auto／zh／yue／en／ja／ko／fr／es／ms／ar。跟錄音時不同時，即時稿的辨識結果是照錄音時的語系出的，不沿用，從母帶重新辨識
 # (Hailo Whisper 錄完不重跑 → 改用 SenseVoice)。同一個設定檔 refine_asr.json 的 language 欄位。
@@ -286,6 +290,23 @@ def load_refine_asr_preference() -> str:
     return pref if pref in REFINE_ASR_CHOICES else REFINE_ASR_DEFAULT
 
 
+def load_refine_enabled() -> bool:
+    """高精度逐字稿開不開 (REFINE_ASR_OFF)。沒存過、舊設定檔沒有這一欄、讀不到＝開 (原本的行為)。"""
+    try:
+        with open(refine_asr_path(), encoding="utf-8") as f:
+            return json.load(f).get("enabled", True) is not False
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError, AttributeError, ImportError) as e:
+        logger.warning("[refine] enabled flag unreadable (%s); treating as enabled", e)
+        return True
+
+
+def load_refine_asr_setting() -> str:
+    """網頁選單／API 的值：關閉時 "off"，否則是引擎 (load_refine_asr_preference)。"""
+    return load_refine_asr_preference() if load_refine_enabled() else REFINE_ASR_OFF
+
+
 def load_refine_asr_language() -> str:
     """高精度稿的語系設定：follow (照錄音時的語系) 或指定的語系。環境變數 PI5_REFINE_ASR_LANGUAGE 優先 (子行程、測試)，其次設定檔。"""
     env = os.environ.get(REFINE_LANG_ENV, "").strip()
@@ -303,9 +324,10 @@ def load_refine_asr_language() -> str:
 
 
 def save_refine_asr_preference(engine: Optional[str] = None, language: Optional[str] = None) -> str:
-    """存高精度稿的引擎／語系 (給哪個改哪個，另一個照舊)。回傳存檔後的引擎。"""
-    if engine is not None and engine not in REFINE_ASR_CHOICES:
-        raise ValueError(f"engine 必須是 {'/'.join(REFINE_ASR_CHOICES)}")
+    """存高精度稿的引擎／語系 (給哪個改哪個，另一個照舊)。engine 給 "off"＝關閉高精度逐字稿 (引擎留著上次選的)；
+    給引擎＝打開並改用它；只改語系時開關照舊。回傳存檔後選單的值 (關閉時 "off"，否則引擎)。"""
+    if engine is not None and engine != REFINE_ASR_OFF and engine not in REFINE_ASR_CHOICES:
+        raise ValueError(f"engine 必須是 {'/'.join(REFINE_ASR_CHOICES + (REFINE_ASR_OFF,))}")
     if language is not None and language not in REFINE_LANG_CHOICES:
         raise ValueError(f"language 必須是 {'/'.join(REFINE_LANG_CHOICES)}")
     path = refine_asr_path()
@@ -318,12 +340,14 @@ def save_refine_asr_preference(engine: Optional[str] = None, language: Optional[
             cur = loaded
     except (OSError, ValueError):
         cur = {}   # 沒存過或壞檔：從預設開始
-    data = {"engine": engine if engine is not None else (cur.get("engine") if cur.get("engine") in REFINE_ASR_CHOICES else REFINE_ASR_DEFAULT),
+    saved_engine = cur.get("engine") if cur.get("engine") in REFINE_ASR_CHOICES else REFINE_ASR_DEFAULT
+    data = {"engine": engine if engine in REFINE_ASR_CHOICES else saved_engine,
             "language": language if language is not None else (cur.get("language") if cur.get("language") in REFINE_LANG_CHOICES
-                                                               else REFINE_LANG_FOLLOW)}
+                                                               else REFINE_LANG_FOLLOW),
+            "enabled": (engine != REFINE_ASR_OFF) if engine is not None else cur.get("enabled", True) is not False}
     from atomic_file import write_atomic
     write_atomic(path, lambda f: json.dump(data, f))
-    return data["engine"]
+    return data["engine"] if data["enabled"] else REFINE_ASR_OFF
 
 
 def refine_language(recorded: str, pref: str) -> str:
