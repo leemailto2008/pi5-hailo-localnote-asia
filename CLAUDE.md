@@ -225,6 +225,13 @@
   預設 `follow`＝同錄音時）。不同時高精度稿不沿用即時稿、從母帶重新辨識。網頁上兩個語系選單各在「即時逐字稿」「高精度逐字稿」那一列的引擎左邊。
 - **Qwen3-ASR 模型要完整才算可用**（`qwen_worker.safetensors_problem`）：antirez 的 `download_model.sh` 不續傳、斷線不報錯；
   .228 Wi-Fi 弱時 4.4 GB 下到一半就停，改用 `curl -C - --retry`（`.cc_scratch/qwenasr/resume_large_228.sh`）。
+- **Qwen3-ASR 英文把數字寫成字（thirty seats、Twenty-two、six percent）**（12-08）：評分的事實比對要兩邊做 `en_num_norm`（`scoring.fact_hits`）；
+  翻譯的「譯文多編數字」檢查要認連著的數字詞（`transcript_translate.en_compound_numbers`：twenty-two → 22、eight hundred thousand → 800000），
+  不然「Twenty-two people」→「22 人」被當成多編、保留原文（.228 英→中 23 段保留 7 段；修正後其中譯對的 3 段通過，4B 把 80 萬譯成 800 萬的照樣攔）。
+- **在 Pi 上離線打 LLM 的腳本要帶服務的環境變數**（12-08 兩次量錯）：`PI5_HAILO_MODEL=qwen3:4b PI5_HAILO_PROMPT_ESCAPE=0 PI5_HAILO_KEEP_ALIVE=1800`
+  （`systemctl show pi5-dispatcher-api -p Environment` 看現行值）。沒帶會用預設的 qwen3:1.7b：量到的不是 4B，還會把 NPU 上的 4B 換掉，
+  下一場錄音第一個 LLM 請求要重載 40–70 s。量完用 `journalctl -u hailo-ollama | grep "Got model"` 確認模型。
+  連續測試之間也要等上一場的 LLM 工作做完（紀要後還會續翻尾端的即時翻譯）：12-07 一場英→中被前一場留下的請求占住 LLM 210 s，數字全部作廢。
 - **改檔注意（Windows）：** Git Bash 的 `sed -i` 會把 CRLF 檔整份改成 LF、`grep $'\r$'` 的計數也不可靠；改工作區的檔一律用 Python 二進位讀寫。
 
 ---
