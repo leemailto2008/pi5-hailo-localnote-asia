@@ -181,16 +181,29 @@ def _fact_num_variant(text: str) -> str:
     return _cn_digits(t)
 
 
+def _in_whole_number(needle: str, hay: str) -> bool:
+    """needle 出現在 hay，而且頭尾的數字不是更長一串數字的一部分 (「2000000」不算出現在「200000000」裡、「6percent」不算出現在「16percent」裡)。"""
+    if not needle:
+        return False
+    pat = ("(?<![0-9])" if needle[0] in "0123456789" else "") + re.escape(needle) + ("(?![0-9])" if needle[-1] in "0123456789" else "")
+    return re.search(pat, hay) is not None
+
+
 def fact_hits(text: str, facts: dict) -> dict:
     """事實是否出現在 text。另比一份國字數字轉阿拉伯數字的版本 (12-02 日文測試會議：SenseVoice 寫「九月二日」「三十名」，
-    事實是「9月2日」「30名」，原本全算沒抓到)；只會多算命中，不會少。"""
+    事實是「9月2日」「30名」，原本全算沒抓到)；只會多算命中，不會少。
+    英文數字也另比一份 (12-08)：兩邊都做 en_num_norm 再比——Qwen3-ASR 英文寫「thirty seats」「Twenty-two」「six percent」
+    「September second」，事實是「30 seats」「22」「6%」「September 2」(.228 en_short 0.6B：19 個事實 5 個因為寫法算沒抓到)。
+    這一份的數字要整串對上 (_in_whole_number)：Whisper 翻譯稿「200 million yuan」統一成 200000000，不能算有「2,000,000」。"""
     hays = [_fact_norm(text)]
     if cn2an is not None:
         try:
             hays += [_fact_norm(_cn_digits(text or "")), _fact_norm(_fact_num_variant(text))]
         except Exception as e:
             _log.debug("fact_hits 國字數字轉換略過：%s", e)
-    return {k: any(_fact_norm(v) in t for v in vs for t in hays) for k, vs in facts.items()}
+    en_hay = _fact_norm(en_num_norm(text))
+    return {k: any(_fact_norm(v) in t for v in vs for t in hays) or any(_in_whole_number(_fact_norm(en_num_norm(v)), en_hay) for v in vs)
+            for k, vs in facts.items()}
 
 
 def recall(hits: dict) -> float:

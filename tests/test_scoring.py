@@ -165,3 +165,20 @@ def test_transcript_checks_english_cer_num_ignores_number_writing():
     assert c["cer_num"] == 0 and c["cer"] > 0
     zh = {"lines": [["A", "十月十一日上線"]]}
     assert scoring.transcript_checks("10月11日上線", zh)["cer_num"] == 0     # 中文照舊 (cn2an)
+
+
+def test_fact_hits_english_number_words():
+    """12-08：Qwen3-ASR 英文把數字寫成字，事實寫阿拉伯數字，原本算沒抓到 (.228 en_short 0.6B fact_recall 0.74，其實都聽對)。
+    兩邊做同一套 en_num_norm 再比；數字本身不同照樣算沒抓到。"""
+    tr = ("There is a course on September second with thirty seats. Twenty-two people have signed up. "
+          "They asked for a six percent discount. We agreed on a thirty-unit trial order.")
+    facts = {"date": ["September 2", "Sept 2"], "seats": ["30 seats"], "signed": ["22"], "discount": ["6 percent", "6%"],
+             "trial": ["30-unit", "30 units"], "wrong_seats": ["40 seats"], "wrong_pct": ["8%"]}
+    assert scoring.fact_hits(tr, facts) == {"date": True, "seats": True, "signed": True, "discount": True, "trial": True,
+                                            "wrong_seats": False, "wrong_pct": False}
+    assert scoring.fact_hits("We sold 1,500 units.", {"n": ["1500 units"]}) == {"n": True}
+    # 數字要整串對上：.228 重算時「200 million yuan」(200000000) 被算成有「2,000,000」；16 percent 也不是 6%
+    assert scoring.fact_hits("The budget will be 200 million yuan, a 16 percent increase.",
+                             {"budget": ["2,000,000", "2000000"], "pct": ["6%"], "ok": ["200,000,000"]}) == \
+        {"budget": False, "pct": False, "ok": True}
+    assert scoring.fact_hits("降價百分之八", {"p": ["8%"]}) == scoring.fact_hits("降價百分之八", {"p": ["8%", "8％"]})   # 中文照舊
