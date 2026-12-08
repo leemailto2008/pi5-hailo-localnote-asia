@@ -157,3 +157,43 @@ def test_english_compound_does_not_hide_a_wrong_number():
     src = "Twenty-two people have signed up so far."
     assert tt.invented_in_translation(src, "目前已有32人報名。", "zh") == ["32"]
     assert tt.invented_in_translation(src, "目前已有23人報名。", "zh") == ["23"]
+
+
+@pytest.mark.parametrize("src,want", [
+    # 12-08 .228 qwen3:4b：數字寫成字 6/18 次譯對、寫成阿拉伯數字 18/18 → 英翻中送模型前先換
+    ("Twenty-two people have signed up so far.", "22 people have signed up so far."),
+    ("Next year's production budget is eight hundred thousand dollars, of which hardware takes five hundred thousand.",
+     "Next year's production budget is 800,000 dollars, of which hardware takes 500,000."),
+    ("its yield is ninety-two percent", "its yield is 92 percent"),
+    ("the cutover is set for April twenty eighth at night", "the cutover is set for April 28th at night"),
+    ("We need two hundred and fifty units and one thousand five hundred boxes.", "We need 250 units and 1,500 boxes."),
+    ("on the twenty-first floor", "on the 21st floor"), ("May the twenty second", "May the 22nd"),
+    # 不換：單一個詞、合不成一個數、小數、不是日期的 second
+    ("There is a course on September second with thirty seats.", "There is a course on September second with thirty seats."),
+    ("We keep a two-way channel and my two cents.", "We keep a two-way channel and my two cents."),
+    ("items one two three", "items one two three"), ("the Seven Eleven store", "the Seven Eleven store"),
+    ("at two twenty", "at two twenty"), ("in twenty twenty-four", "in twenty twenty-four"),
+    ("about twenty two point five percent", "about twenty two point five percent"),
+    ("a thirty second timeout", "a thirty second timeout"),
+    ("between ten and twenty people", "between ten and twenty people"),
+    ("a hundred units", "a hundred units"),
+])
+def test_en_number_words_to_digits(src, want):
+    assert tt.en_number_words_to_digits(src) == want
+    assert tt.prepare_source(src, "zh") == want
+
+
+def test_prepare_source_en_compound_only_for_english_to_chinese():
+    """只在英翻中、看得出是英文時換；翻成英文、法文原文不動。"""
+    assert tt.prepare_source("Twenty-two people", "en") == "Twenty-two people"
+    fr = "Il y a vingt-deux personnes et le four est à quatre-vingt-dix degrés, twenty-two."
+    assert tt.prepare_source(fr, "zh") == fr
+
+
+def test_compound_digits_make_the_number_check_strict():
+    """原文換成 22 之後，譯文寫錯 (25) 連 numbers_ok 也擋，寫對的通過。"""
+    src = "Twenty-two people have signed up so far."
+    assert tt.unit_ok(src, "目前已有22人報名。", "zh")
+    assert tt.unit_ok(src, tt.postfix(src, "目前已有二十二人報名。", "zh"), "zh")
+    assert not tt.unit_ok(src, tt.postfix(src, "目前已有二十五人報名。", "zh"), "zh")
+    assert not tt.numbers_ok(tt.prepare_source(src, "zh"), "目前已有25人報名。")

@@ -391,6 +391,8 @@ def prepare_source(text: str, target: str) -> str:
         v = Decimal(re.sub(r"[,   ]", "", m.group(1))) * _EN_SCALE[m.group(2).lower()]
         unit, div = ("億", 10 ** 8) if v >= 10 ** 8 else ("萬", 10 ** 4)
         return format((v / div).normalize(), "f") + unit
+    if _judgeable_source(text):            # 看得出是英文 (或中文) 才換：法文「le four」、西文「ten cuidado」不是數字
+        text = en_number_words_to_digits(text)
     return _EN_SCALED_RE.sub(repl_zh, text)
 
 
@@ -961,28 +963,62 @@ def en_compound_numbers(text: str) -> List[float]:
     one hundred and fifty thousand → 150000；另收「a hundred／a thousand」。合不成一個數的整串不回傳。"""
     out = [float(_EN_SCALE_WORDS[m.group(1).lower()]) for m in _EN_A_SCALE_RE.finditer(text or "")]
     for m in _EN_NUM_RUN_RE.finditer(text or ""):
-        total = cur = 0
-        for w in (x for x in re.split(r"[\s-]+", m.group(0).lower()) if x != "and"):
-            low = cur % 100
-            if w in _EN_SCALE_WORDS:
-                if cur == 0 or (w == "hundred" and cur > 99):
-                    break
-                if w == "hundred":
-                    cur *= 100
-                else:
-                    total, cur = total + cur * _EN_SCALE_WORDS[w], 0
-            elif w in _EN_TENS_WORDS:
-                if low:
-                    break
-                cur += _EN_TENS_WORDS[w]
-            else:
-                v = _EN_UNIT_WORDS[w] if w in _EN_UNIT_WORDS else _EN_ORDINAL_UNITS[w]
-                if low and not (low >= 20 and low % 10 == 0 and 1 <= v <= 9):   # 個位數只能接在 twenty…ninety 後面
-                    break
-                cur += v
-        else:
-            out.append(float(total + cur))
+        v = _en_run_value([x for x in re.split(r"[\s-]+", m.group(0).lower()) if x != "and"])
+        if v is not None:
+            out.append(float(v))
     return out
+
+
+def _en_run_value(words: Sequence[str]) -> Optional[int]:
+    """一串英文數字詞合成的數；合不成一個數回傳 None (one two three、two twenty、twenty twenty-four)。"""
+    total = cur = 0
+    for w in words:
+        low = cur % 100
+        if w in _EN_SCALE_WORDS:
+            if cur == 0 or (w == "hundred" and cur > 99):
+                return None
+            if w == "hundred":
+                cur *= 100
+            else:
+                total, cur = total + cur * _EN_SCALE_WORDS[w], 0
+        elif w in _EN_TENS_WORDS:
+            if low:
+                return None
+            cur += _EN_TENS_WORDS[w]
+        else:
+            v = _EN_UNIT_WORDS[w] if w in _EN_UNIT_WORDS else _EN_ORDINAL_UNITS[w]
+            if low and not (low >= 20 and low % 10 == 0 and 1 <= v <= 9):   # 個位數只能接在 twenty…ninety 後面
+                return None
+            cur += v
+    return total + cur
+
+
+_EN_MONTH_BEFORE_RE = re.compile(r"\b(?:january|february|march|april|may|june|july|august|september|october|november|december)"
+                                 r"\s+(?:the\s+)?$", re.IGNORECASE)
+
+
+def en_number_words_to_digits(text: str) -> str:
+    """英文連著兩個以上的數字詞改寫成阿拉伯數字 (送模型前，prepare_source 英翻中)：Twenty-two → 22、
+    eight hundred thousand → 800,000、April twenty eighth → April 28th。Qwen3-ASR 英文把數字寫成字，
+    .228 qwen3:4b 同 6 句各 3 次：寫成字只有 6/18 次數值譯對 (八十萬 → 八百萬、22 人 → 25 人)，寫成阿拉伯數字 18/18。
+    只換合得成一個數的一串；單一個詞不換 (thirty seats 模型譯得對；換了「two-way」「two cents」這類說法會被數值檢查要求譯文有 2)。
+    不換：合不成一個數的 (one two three、Seven Eleven、two twenty)、小數 (two point five)、
+    前面不是月份的「… second」(thirty second timeout 是 30 秒，不是第 32)。"""
+    def repl(m: "re.Match") -> str:
+        raw, before, after = m.group(0), m.string[:m.start()], m.string[m.end():]
+        if re.search(r"\bpoint\s*$", before, re.IGNORECASE) or re.match(r"\s*point\b", after, re.IGNORECASE):
+            return raw
+        words = [w for w in re.split(r"[\s-]+", raw.lower()) if w != "and"]
+        if words[-1] == "second" and not _EN_MONTH_BEFORE_RE.search(before):
+            return raw
+        v = _en_run_value(words)
+        if v is None:
+            return raw
+        suffix = ""
+        if words[-1] in _EN_ORDINAL_UNITS:
+            suffix = "th" if 10 <= v % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(v % 10, "th")
+        return f"{v:,}{suffix}"
+    return _EN_NUM_RUN_RE.sub(repl, text)
 
 
 def _source_number_forms(src: str, target: str) -> set:
