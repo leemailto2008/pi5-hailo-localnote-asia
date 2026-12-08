@@ -1876,7 +1876,7 @@ function applyNpuModeToLiveTr() {
   sel.disabled = trBlocked;
   sel.title = trBlocked ? '輪流使用 NPU 時錄音中不能即時翻譯（Whisper 獨占 NPU）；即時稿改用 SenseVoice（固定語系）或 Qwen3-ASR 就能選'
     : (alt && npuTrWhisper ? '即時翻譯用錄音中的 Whisper（一律翻成英文；語系選英文時照抄原文）'
-      : (alt ? '輪流模式：即時稿在 CPU 上跑、LLM 留在 NPU，可以邊錄邊翻，但用的是寫紀要的大模型、翻得比講話慢，會越錄越落後、沒翻完的錄完才補上（12-08 實測：英文→中文 5.6 分鐘錄完時 27 段只翻完 11 段、落後 2–3 分鐘；中文→英文 3 分鐘內落後從 12 秒增加到 77 秒；紀要時間不受影響）。要跟得上請用共用 NPU 模式；這個模式預設關'
+      : (alt ? '輪流模式：即時稿在 CPU 上跑、LLM 留在 NPU，可以邊錄邊翻，但用的是寫紀要的大模型、翻得比講話慢，會越錄越落後、沒翻完的錄完才補上（12-08 實測：英文→中文 5.6 分鐘錄完時 28 段只翻完 16 段、落後從 17 秒增加到約 2.5 分鐘；中文→英文 3 分鐘內落後從 12 秒增加到 77 秒；紀要時間不受影響）。要跟得上請用共用 NPU 模式；這個模式預設關'
         : sel.dataset.title));
   const note = $('liveTrAltNote');
   if (note) note.style.display = trBlocked ? '' : 'none';
