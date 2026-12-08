@@ -942,6 +942,49 @@ _SRC_ANY_CLOCK_RE = re.compile(r"\d\s*[點点時时](?!間)|[零〇一二兩两�
 _TR_CLOCK_RE = re.compile(r"\b(\d{1,2}:\d{2}\s*(?:[AaPp]\.?[Mm]\.?)?|\d{1,2}\s*[AaPp]\.?[Mm]\.?)(?![\w:])(?!\s*(?:hours?|hrs?|minutes?|mins?)\b)")
 
 
+# 英文原文連著的數字詞合成一個數 (12-08)：Qwen3-ASR 英文把數字寫成字，「Twenty-two people have signed up」譯成「22人」時
+# number_values(words=True) 只認得 twenty (20)、two (2)，22 被當成多編的數字 → 保留原文、還多一次重翻
+# (.228 英→中 en_long：23 段保留 7 段)。只加到「原文允許的寫法」(_source_number_forms)，所以只會少攔、不會多攔。
+# 合不成一個數的不算：one two three、two twenty (兩點二十)、年份 twenty twenty-four。
+_EN_UNIT_WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+                                             "fourteen fifteen sixteen seventeen eighteen nineteen".split())}
+_EN_TENS_WORDS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+_EN_ORDINAL_UNITS = {w: i for i, w in enumerate("first second third fourth fifth sixth seventh eighth ninth".split(), 1)}
+_EN_SCALE_WORDS = {"hundred": 100, "thousand": 1000, "million": 10 ** 6, "billion": 10 ** 9}
+_EN_NUM_TOKEN = "|".join(sorted([*_EN_UNIT_WORDS, *_EN_TENS_WORDS, *_EN_ORDINAL_UNITS, *_EN_SCALE_WORDS], key=len, reverse=True))
+_EN_NUM_RUN_RE = re.compile(rf"\b(?:{_EN_NUM_TOKEN})(?:(?:[\s-]+and)?[\s-]+(?:{_EN_NUM_TOKEN}))+\b", re.IGNORECASE)
+_EN_A_SCALE_RE = re.compile(r"\ban?\s+(hundred|thousand|million|billion)\b", re.IGNORECASE)
+
+
+def en_compound_numbers(text: str) -> List[float]:
+    """英文連著兩個以上的數字詞合成的數值：twenty-two → 22、twenty second → 22、two hundred → 200、
+    one hundred and fifty thousand → 150000；另收「a hundred／a thousand」。合不成一個數的整串不回傳。"""
+    out = [float(_EN_SCALE_WORDS[m.group(1).lower()]) for m in _EN_A_SCALE_RE.finditer(text or "")]
+    for m in _EN_NUM_RUN_RE.finditer(text or ""):
+        total = cur = 0
+        for w in (x for x in re.split(r"[\s-]+", m.group(0).lower()) if x != "and"):
+            low = cur % 100
+            if w in _EN_SCALE_WORDS:
+                if cur == 0 or (w == "hundred" and cur > 99):
+                    break
+                if w == "hundred":
+                    cur *= 100
+                else:
+                    total, cur = total + cur * _EN_SCALE_WORDS[w], 0
+            elif w in _EN_TENS_WORDS:
+                if low:
+                    break
+                cur += _EN_TENS_WORDS[w]
+            else:
+                v = _EN_UNIT_WORDS[w] if w in _EN_UNIT_WORDS else _EN_ORDINAL_UNITS[w]
+                if low and not (low >= 20 and low % 10 == 0 and 1 <= v <= 9):   # 個位數只能接在 twenty…ninety 後面
+                    break
+                cur += v
+        else:
+            out.append(float(total + cur))
+    return out
+
+
 def _source_number_forms(src: str, target: str) -> set:
     """原文裡數字的各種合法寫法 (譯文寫這些不算多編)：阿拉伯／國字／萬億換算 (number_values＋prepare_source＋
     cn_numerals_to_digits＋_cn_to_int「兩千零二十四」)、英文數字詞、月份 (number_values 不收「9月」)、鐘點的 12／24 小時制、半點。"""
@@ -950,6 +993,7 @@ def _source_number_forms(src: str, target: str) -> set:
     texts |= {prepare_source(cn_numerals_to_digits(src), target), cn_numerals_to_digits(prepare_source(src, target))}
     for t in texts:
         forms.update(number_values(t, words=True))     # 原文是英文時「the third floor」「eight lights」→ 3、8
+        forms.update(en_compound_numbers(t))           # 「Twenty-two people」「two hundred units」→ 22、200 (12-08)
         forms.update(float(v) for v in map(_cn_to_int, re.findall(r"[零〇一二兩两三四五六七八九十百千]{2,}", t)) if v is not None)
         forms.update(float(m) for m in _SRC_MONTH_RE.findall(t))
         forms.update(float(_CN_SINGLE[m.group(0)]) for m in _LONE_CN_DIGIT_RE.finditer(t))

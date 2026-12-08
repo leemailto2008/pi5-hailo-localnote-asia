@@ -123,3 +123,37 @@ def test_default_mode_is_keep(monkeypatch):
     assert importlib.reload(tt).INVENTED_NUMBERS_MODE == "off"
     monkeypatch.delenv("PI5_TRANSLATE_INVENTED_NUMBERS", raising=False)
     importlib.reload(tt)
+
+
+@pytest.mark.parametrize("text,want", [
+    ("Twenty-two people have signed up so far.", [22.0]),
+    ("on the twenty second of May", [22.0]),
+    ("We need two hundred sample units and one hundred and fifty thousand dollars.", [200.0, 150000.0]),
+    ("about a hundred units, maybe a thousand", [100.0, 1000.0]),
+    ("thirty seats", []),                                  # 單一個詞 number_values(words=True) 已經收
+    ("items one two three", []), ("at two twenty", []),    # 合不成一個數
+    ("in twenty twenty-four", []),                         # 年份不處理
+    ("會議有二十二人", []),
+])
+def test_en_compound_numbers(text, want):
+    assert tt.en_compound_numbers(text) == want
+
+
+@pytest.mark.parametrize("src,tr", [
+    # 12-08 .228：Qwen3-ASR 英文把數字寫成字，英→中譯文寫阿拉伯數字被當成多編 (保留原文)
+    ("There is a presentation skills course on September second with thirty seats. Twenty-two people have signed up so far.",
+     "9月2日有一場簡報技巧課程，共30個名額。目前已有22人報名。"),
+    ("There is a presentation skills course on September second with thirty seats. Twenty-two people have signed up so far.",
+     "有於九月二日舉辦的演講技巧課程，共設有三十個座位。目前已有二十二人報名。"),
+    ("The customer wants two hundred sample units by Friday.", "客戶希望在週五前拿到200台樣品。"),
+])
+def test_english_compound_number_words_are_not_invented(src, tr):
+    assert tt.invented_in_translation(src, tr, "zh") == []
+    assert tt.unit_ok(src, tt.postfix(src, tr, "zh"), "zh")
+
+
+def test_english_compound_does_not_hide_a_wrong_number():
+    """原文是 twenty-two，譯文寫 32／23 照樣攔。"""
+    src = "Twenty-two people have signed up so far."
+    assert tt.invented_in_translation(src, "目前已有32人報名。", "zh") == ["32"]
+    assert tt.invented_in_translation(src, "目前已有23人報名。", "zh") == ["23"]
