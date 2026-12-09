@@ -950,6 +950,15 @@ def capture_command(source_node: str, duration_sec: Any) -> List[str]:
     return head + ["-thread_queue_size", "16384", "-f", "pulse", "-ar", "16000", "-ac", "1", "-i", source_node] + tail
 
 
+def make_zero_splicer(source_node: Any) -> "Any":
+    """收音用的 ZeroSplicer。測試讀檔 (file:) 不剪零段 (12-09)：ZeroSplicer 剪的是藍牙／PipeWire 插入的數位零，
+    測試音檔自己的停頓可能是整段 0 (en_long 394 段、共 110 s)，剪掉等於把停頓拿掉；數位直送時停頓經過重取樣不是整段 0、不會被剪。"""
+    from audio_splice import ZeroSplicer
+    if forced_file_input(source_node):
+        return ZeroSplicer(sr=16000, min_ms=1e9)        # 門檻大到永遠達不到：一段都不剪
+    return ZeroSplicer(sr=16000)
+
+
 async def ensure_bluetooth_recording_ready() -> str:
     """
     Ensure PipeWire/WirePlumber and Bluetooth process affinities are isolated to CPU 0,1.
@@ -1183,7 +1192,7 @@ async def record_audio_from_mic(
     slice_min_s, slice_max_s = slice_bounds(chunk_sec)
     first_min_s, first_max_s = slice_bounds(chunk_sec, first=True)
     first_slice_pending = True
-    splicer = ZeroSplicer(sr=16000)
+    splicer = make_zero_splicer(source_node)
     # 只有藍牙來源才量 SCO 到達率 (USB 麥克風等不會有 SCO 封包，不能顯示成掉包 100%)
     arrival = ArrivalMeter(window_s=10.0, interval_s=1.0,
                            reader=sco_rx_packets if "bluez" in str(source_node) else (lambda: None))

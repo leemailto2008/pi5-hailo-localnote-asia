@@ -114,3 +114,15 @@ def test_capture_command_reads_forced_file_at_real_time():
     cmd = vp.capture_command("file:/home/pi/ln_e2e/data/meeting_10min.wav", 629)
     assert cmd[cmd.index("-i") - 1] == "-re" and cmd[cmd.index("-i") + 1] == "/home/pi/ln_e2e/data/meeting_10min.wav"
     assert "pulse" not in cmd and cmd[-9:] == ["-t", "629", "-f", "s16le", "-ac", "1", "-ar", "16000", "pipe:1"]
+
+
+def test_forced_file_input_keeps_digital_silence():
+    """檔案直送不剪零段 (12-09 en_long 的停頓是整段 0，原本被剪掉 110 s)；一般收音照舊剪。"""
+    import numpy as np
+    pcm = np.concatenate([np.full(1600, 500, "<i2"), np.zeros(8000, "<i2"), np.full(1600, -500, "<i2")]).tobytes()
+    kept = vp.make_zero_splicer("file:/home/pi/ln_e2e/data/meeting_en_long.wav")
+    out = kept.feed(pcm) + kept.flush()
+    assert len(out) == len(pcm) and kept.runs == 0 and kept.removed_samples == 0
+    cut = vp.make_zero_splicer("bluez_input.A0_D1.0")
+    out = cut.feed(pcm) + cut.flush()
+    assert cut.runs == 1 and cut.removed_samples == 8000 and len(out) <= len(pcm) - 16000   # 接縫交叉淡化另外吃掉幾十個樣本
