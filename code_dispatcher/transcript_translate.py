@@ -482,9 +482,17 @@ def _cn_numerals_for_missing(src_prepared: str, translation: str) -> str:
         return translation
 
     def repl(m: "re.Match") -> str:
+        # P141a：要有十／百／千才算一個數。逐字排的「一零」「一一」不收 (hypothesis fuzz：原文 10 rounds、譯文「萬一零售」
+        # 被換成「萬10售」——「萬一」的一接「零售」的零)；逐字唸的號碼 (二〇二六、一零一) cn_numerals_to_digits 已經處理
+        if not any(c in _CN_UNIT for c in m.group(0)):
+            return m.group(0)
         v = _cn_to_int(m.group(0))
         return str(v) if v is not None and float(v) in need else m.group(0)
     return _CN_NUM_ANY_UNIT_RE.sub(repl, translation)
+
+
+# 單獨的「一」(前後不是數字)，後面不是月／日／號 (fix_numerals 用；和下面 _LONE_YI_RE 同一個前後條件)
+_LONE_YI_KEEP_RE = re.compile(r"(?<![0-9零〇一二兩两三四五六七八九十百千萬万億亿.])一(?![0-9零〇一二兩两三四五六七八九十百千萬万億亿月日號号])")
 
 
 def fix_numerals(src: str, translation: Optional[str], target: str) -> Optional[str]:
@@ -497,11 +505,21 @@ def fix_numerals(src: str, translation: Optional[str], target: str) -> Optional[
     prepared = prepare_source(src, target)
     if numbers_ok(prepared, translation):
         return translation
-    fixed = cn_numerals_to_digits(translation)
-    if numbers_ok(prepared, fixed):
-        return fixed
+    # P141a：原文不缺 1 時，單獨的「一」先收起來不換 (「一個客戶」「第一場」「為期一年」原本跟著變成「1個」「第1場」「1年」)；
+    # 「一月」「一日」是日期，照換。原文缺 1 (寫成阿拉伯數字的 1) 時照舊整句換
+    need = set(number_values(prepared)) - set(number_values(translation, words=True))
+    work, shield = translation, None
+    if 1.0 not in need and _LONE_YI_KEEP_RE.search(translation):
+        shield = next(chr(c) for c in range(0xE000, 0xF900) if chr(c) not in translation)
+        work = _LONE_YI_KEEP_RE.sub(shield, translation)
+
+    def back(t: str) -> str:
+        return t.replace(shield, "一") if shield else t
+    fixed = cn_numerals_to_digits(work)
+    if numbers_ok(prepared, back(fixed)):
+        return back(fixed)
     wider = _cn_numerals_for_missing(prepared, fixed)
-    return wider if numbers_ok(prepared, wider) else translation
+    return back(wider) if numbers_ok(prepared, back(wider)) else translation
 
 
 # 中文職稱的英文：小模型把「組長」翻成 Captain（船長／隊長的意思），會議裡是 Team Lead
@@ -996,37 +1014,60 @@ _EN_A_SCALE_RE = re.compile(r"\ban?\s+(hundred|thousand|million|billion)\b", re.
 
 
 def en_compound_numbers(text: str) -> List[float]:
-    """英文連著兩個以上的數字詞合成的數值：twenty-two → 22、twenty second → 22、two hundred → 200、
+    """英文連著兩個以上的數字詞合成的數值：twenty-two → 22、on the twenty second of May → 22、two hundred → 200、
     one hundred and fifty thousand → 150000；另收「a hundred／a thousand」。合不成一個數的整串不回傳。
-    P125：a hundred and fifty → 150 (另外照舊有 100)。整串之外，裡面各自成數的段也收 (只會多認、不會少認)：
-    序數詞後面切開的各段 (April first two thousand twenty six → 2026，原本整串合不成、2026 被當成多編)；
-    合不成一個數、或看得出是範圍 (_en_run_is_range) 時 and 隔開的各段 (between two thousand and three thousand → 2000、3000)。"""
+    P125：a hundred and fifty → 150 (另外照舊有 100)；序數詞後面切開的各段 (April first two thousand twenty six → 2026)、
+    合不成一個數或看得出是範圍時 and 隔開的各段 (between two thousand and three thousand → 2000、3000) 也收。
+    P141a：en_number_words_to_digits 不換的整串，這裡也不收成一個數 (_en_run_numbers)。"""
     text = text or ""
     out = [float(_EN_SCALE_WORDS[m.group(1).lower()]) for m in _EN_A_SCALE_RE.finditer(text)]
-    seen: set = set()                                   # 同一串裡同一個數只收一次
+    for m in _EN_NUM_RUN_RE.finditer(text):
+        out += _en_run_numbers(m.group(0), text[:m.start()], text[m.end():])
+    return out
+
+
+_EN_SECOND_DATE_AFTER_RE = re.compile(r"\s+of\s+(?:(?:the|this|next|last)\s+month\b|(?:january|february|march|april|may|june|july|august"
+                                      r"|september|october|november|december)\b)", re.IGNORECASE)
+
+
+def _en_run_numbers(raw: str, before: str, after: str) -> List[float]:
+    """一串英文數字詞 (前後文 before／after) 讀得出的數，同一個數只收一次。
+    P141a：送模型前不換的整串 (en_number_words_to_digits)，這裡也不合成一個數，只收裡面各自成數的段——
+    原本整串的數留在「原文允許的寫法」裡，錯的譯文會通過：
+      a thirty second timeout → 32 (不是日期的 second；前面是月份、或後面接 of May／of this month 才是序數)；
+      twenty and five → 25、between five hundred and one thousand → 501000 (範圍，見 _en_run_is_range)；
+      twenty two-way radios → 22 (後面接「-字」的複合詞)；the second hundred → 200 (序數詞是一個數的結尾)。"""
+    out: List[float] = []
 
     def add(words: Sequence[str]) -> Optional[int]:
         v = _en_run_value(words) if len(words) >= 2 else None
-        if v is not None and float(v) not in seen:
-            seen.add(float(v))
+        if v is not None and float(v) not in out:
             out.append(float(v))
         return v
-    for m in _EN_NUM_RUN_RE.finditer(text):
-        seen.clear()
-        parts = _en_run_parts(m.group(0))
-        words = [x for x in parts if x != "and"]
-        v = add(words)
-        piece: List[str] = []
-        for i, w in enumerate(words):
-            piece.append(w)
-            if w in _EN_ORDINAL_UNITS or w in _EN_ORDINAL_TENS or i == len(words) - 1:
-                if len(piece) < len(words):
-                    add(piece)
-                piece = []
-        if "and" in parts and (v is None or _en_run_is_range(parts, text[:m.start()])):
-            sides = " ".join(parts).split(" and ")
-            for i in range(len(sides)):
-                for j in range(i, len(sides)):          # 連續幾段接起來 (one hundred and twenty｜and｜two hundred and fifty)
+    parts = _en_run_parts(raw)
+    words = [x for x in parts if x != "and"]
+    ordinal = lambda w: w in _EN_ORDINAL_UNITS or w in _EN_ORDINAL_TENS   # noqa: E731
+    is_range = _en_run_is_range(parts, before)
+    duration = words[-1] == "second" and not (_EN_MONTH_BEFORE_RE.search(before) or _EN_SECOND_DATE_AFTER_RE.match(after))
+    tail = bool(re.match(r"-[A-Za-z]", after)) and bool(re.search(r"\s", raw)) and words[-1] not in _EN_SCALE_WORDS
+    whole = None
+    if not (is_range or duration or tail or any(ordinal(w) for w in words[:-1])):
+        whole = add(words)
+    piece: List[str] = []
+    for i, w in enumerate(words):                       # 序數詞後面切開的各段
+        piece.append(w)
+        if ordinal(w) or i == len(words) - 1:
+            if len(piece) < len(words):
+                # 序數詞後面直接接 hundred／thousand (the first hundred、the second hundred) 是「那一百個」：當成 one hundred
+                add(["one"] + piece if piece[0] in _EN_SCALE_WORDS else piece)
+            piece = []
+    if duration or tail:                                # 最後一個詞不屬於這個數：one hundred twenty｜second、one hundred｜one-way
+        add(words[:-1])
+    if "and" in parts and (whole is None or is_range):
+        sides = " ".join(parts).split(" and ")
+        for i in range(len(sides)):
+            for j in range(i, len(sides)):              # 連續幾段接起來 (one hundred and twenty｜and｜two hundred and fifty)
+                if (i, j) != (0, len(sides) - 1):       # 全部接起來就是整串：上面已經決定收不收
                     add(" ".join(sides[i:j + 1]).split())
     return out
 
@@ -1183,7 +1224,24 @@ def _judgeable_source(src: str) -> bool:
     from summary_utils import english_share
     words = re.findall(r"[a-z]+", src.lower())
     foreign = sum(w in _FOREIGN_FUNCTION_WORDS for w in words)
+    # P141a：短句、或數字詞多的句子，英文功能詞的比例不夠 (數字詞不是功能詞)：「Twenty-two people have signed up.」原本不判，
+    # 送模型的是寫成字的數字、譯成 25 人也不擋。連著兩個以上、合得成一個數的英文數字詞本身就是英文的證據；
+    # 有外文功能詞、或整串都是英法／英西同形的詞 (six million、ten million) 時不算，照舊
+    if not foreign and _en_number_evidence(src):
+        return True
     return english_share(src) >= 0.5 and foreign * 5 <= len(words)
+
+
+_EN_SHARED_NUM_WORDS = frozenset(("six", "four", "ten", "second", "million", "billion"))   # 法文 six／four／second、西文 ten、德法 million
+
+
+def _en_number_evidence(text: str) -> bool:
+    """有一串連著的英文數字詞讀得出一個數，而且裡面至少有一個只有英文才有的詞 (twenty、hundred、thousand、eighth…)。"""
+    for m in _EN_NUM_RUN_RE.finditer(text):
+        words = [w for w in _en_run_parts(m.group(0)) if w != "and"]
+        if any(w not in _EN_SHARED_NUM_WORDS for w in words) and _en_run_numbers(m.group(0), text[:m.start()], text[m.end():]):
+            return True
+    return False
 
 
 # 中文譯文裡單獨的「一」(前後不是數字)：「下一個」「一次」「一些」「一直」幾乎都不是數量 (P59 audit：英翻中誤攔 100 段全是 1)

@@ -245,8 +245,8 @@ SHORT_SENTENCES = [
 ]
 
 
-@pytest.mark.xfail(strict=True, reason="P127 9591328 發現 2：只有 _judgeable_source 判得出是英文的句子才換、才檢查；數字詞不是功能詞，"
-                                       "短句或數字詞多的句子判不出來，照舊把寫成字的數字送給模型，譯錯也不擋")
+# P127 9591328 發現 2 (P141a 修掉，xfail 拿掉)：原本只有 _judgeable_source 判得出是英文的句子才換、才檢查；數字詞不是功能詞，
+# 短句或數字詞多的句子判不出來，照舊把寫成字的數字送給模型，譯錯也不擋
 @pytest.mark.parametrize("src,want,wrong", SHORT_SENTENCES, ids=[s[0][:28] for s in SHORT_SENTENCES])
 def test_short_english_sentence_is_converted_and_checked(src, want, wrong):
     assert tt.prepare_source(src, "zh") == want
@@ -254,15 +254,16 @@ def test_short_english_sentence_is_converted_and_checked(src, want, wrong):
 
 
 def test_same_sentence_with_two_more_words_is_converted_and_checked():
-    """對照：同一句多兩個功能詞 (so far) 就判得出是英文，有換、錯的有擋。"""
+    """對照：同一句多兩個功能詞 (so far) 就判得出是英文，有換、錯的有擋。
+    P141a：少了 so far 的那一句現在也判得出來 (連著的英文數字詞算證據)；原本這裡斷言它判不出來。"""
     src = "Twenty-two people have signed up so far."
-    assert tt._judgeable_source(src) and not tt._judgeable_source("Twenty-two people have signed up.")
+    assert tt._judgeable_source(src) and tt._judgeable_source("Twenty-two people have signed up.")
     assert tt.prepare_source(src, "zh") == "22 people have signed up so far."
     assert not tt.unit_ok(src, tt.postfix(src, "目前已有25人報名。", "zh"), "zh")
 
 
-@pytest.mark.xfail(strict=True, reason="P127 9591328 發現 3：譯文數值對不上時 fix_numerals 把整句的國字數字都換掉；9591328 之後寫成字的原文也走這條，"
-                                       "不相干的「一個」「第一場」跟著變成「1個」「第1場」(9591328 之前這兩句照模型寫的國字顯示)")
+# P127 9591328 發現 3 (P141a 修掉，xfail 拿掉)：譯文數值對不上時 fix_numerals 把整句的國字數字都換掉；9591328 之後寫成字的原文也走這條，
+# 不相干的「一個」「第一場」跟著變成「1個」「第1場」(9591328 之前這兩句照模型寫的國字顯示)
 @pytest.mark.parametrize("src,tr", [
     ("We sold twenty-two units to one customer in the north.", "我們賣了二十二台給北部的一個客戶。"),
     ("Twenty-two people joined the first session of the training.", "二十二人參加了第一場訓練。"),
@@ -274,8 +275,8 @@ def test_number_fix_does_not_touch_unrelated_words(src, tr):
 
 
 # ================= 76a668a：英文連著的數字詞不算多編 =================
-@pytest.mark.xfail(strict=True, reason="P127 76a668a 發現 1：en_compound_numbers 把「thirty second」(30 秒) 合成 32，譯文寫 32 不再被當成多編 "
-                                       "(76a668a 之前 invented 是 ['32'])")
+# P127 76a668a 發現 1 (P141a 修掉，xfail 拿掉)：en_compound_numbers 把「thirty second」(30 秒) 合成 32，譯文寫 32 不再被當成多編
+# (76a668a 之前 invented 是 ['32'])
 @pytest.mark.parametrize("src,wrong", [
     ("We set a thirty second timeout for the call with the vendor.", "我們為和供應商的通話設了32秒的逾時。"),
     ("We keep a ninety second window for the test on the line.", "我們在產線上的測試保留92秒的時間。"),
@@ -291,7 +292,7 @@ def test_duration_second_right_translation_passes():
     src = "We set a thirty second timeout for the call with the vendor."
     assert tt.prepare_source(src, "zh") == src
     assert tt.unit_ok(src, tt.postfix(src, "我們為和供應商的通話設了30秒的逾時。", "zh"), "zh")
-    assert 32.0 in tt.en_compound_numbers(src)                                   # 這個 32 就是放行的來源
+    assert 32.0 not in tt.en_compound_numbers(src)                               # P141a：原本這裡有 32，就是放行的來源
 
 
 def test_compound_numbers_only_add_allowed_forms():
