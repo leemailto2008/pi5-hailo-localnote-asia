@@ -1026,6 +1026,9 @@ def en_compound_numbers(text: str) -> List[float]:
     out = [float(_EN_SCALE_WORDS[m.group(1).lower()]) for m in _EN_A_SCALE_RE.finditer(text)]
     for m in _EN_NUM_RUN_RE.finditer(text):
         out += _en_run_numbers(m.group(0), text[:m.start()], text[m.end():])
+    for _a, _b, va, vb in _en_comma_pairs(text):        # P141b 補充：one thousand, two hundred and fifty 也可能是 1250
+        if float(va + vb) not in out:
+            out.append(float(va + vb))
     return out
 
 
@@ -1219,14 +1222,15 @@ def en_number_words_to_digits(text: str) -> str:
 _EN_NUM_WORD_RE = re.compile(rf"\b(?:{_EN_NUM_TOKEN})\b", re.IGNORECASE)
 
 
-def _en_comma_split_runs(text: str) -> set:
-    """P141b：「one thousand, two hundred and fifty」：逗號前面以 thousand／million／billion 結尾、逗號後面是比它小的數，
-    可能是一個數 (1,250) 被 ASR 加了逗號，也可能是兩個數。原本換成「1,000, 250」，模型看到的是兩個數；
-    兩串都不換 (回傳逗號前那一串的開頭位置)，照原文送。逗號後面是一樣大或更大的 (one thousand, two thousand) 是清單，照換。"""
-    keep = set()
+def _en_comma_pairs(text: str) -> List[Tuple[int, int, int, int]]:
+    """P141b：「one thousand, two hundred and fifty」這種：逗號前那一串以 thousand／million／billion 結尾、逗號後面是比它小的數。
+    可能是一個數 (1,250，ASR 加了逗號)，也可能是兩個數。回傳 [(前一串的開頭, 後一串的開頭, 前一串的數, 後一串的數)]。
+    逗號後面一樣大或更大的 (one thousand, two thousand) 是清單，不算。"""
+    pairs = []
     for a in _EN_NUM_RUN_RE.finditer(text):
         wa = [w for w in _en_run_parts(a.group(0)) if w != "and"]
-        if wa[-1] not in ("thousand", "million", "billion") or _en_run_value(wa) is None:
+        va = _en_run_value(wa) if wa[-1] in ("thousand", "million", "billion") else None
+        if va is None:
             continue
         c = re.match(r"\s*,\s*", text[a.end():])
         if not c:
@@ -1238,8 +1242,28 @@ def _en_comma_split_runs(text: str) -> set:
         wb = [w for w in _en_run_parts(b.group(0)) if w != "and"]
         vb = _en_run_value(wb) if len(wb) >= 2 else _EN_UNIT_WORDS.get(wb[0], _EN_TENS_WORDS.get(wb[0]))
         if vb is not None and 0 < vb < _EN_SCALE_WORDS[wa[-1]]:
-            keep |= {a.start(), b.start()}
-    return keep
+            pairs.append((a.start(), b.start(), va, vb))
+    return pairs
+
+
+def _en_comma_split_runs(text: str) -> set:
+    """P141b：_en_comma_pairs 的兩串都不換 (回傳開頭位置)：原本換成「1,000, 250」，模型看到的是兩個數；照原文送，
+    不替說的人決定是一個數還是兩個。譯文要有哪些數由 _comma_numbers_present 另外檢查。"""
+    return {x for a, b, _va, _vb in _en_comma_pairs(text) for x in (a, b)}
+
+
+def _comma_numbers_present(src: str, translation: Optional[str], target: str) -> bool:
+    """P141b 補充 (PC localnote 12-09)：_en_comma_pairs 的句子原文不換，所以數值比對不會要求譯文有這些數
+    (只做不換時「1000台」「250台」「很多台」都通過)。譯文要有 {前、後兩個數} 或 {兩個相加} 其中一組；
+    國字寫的 (一千兩百五十) 也算。其他句子 (沒有這種逗號、或判不出是英文、或翻成英文) 一律 True，行為不變。"""
+    if not translation or target == "en" or not _judgeable_source(src):
+        return True
+    pairs = _en_comma_pairs(src)
+    if not pairs:
+        return True
+    have = set(number_values(translation, words=True)) | set(number_values(cn_numerals_to_digits(translation)))
+    have |= {float(v) for v in map(_cn_to_int, re.findall(r"[零〇一二兩两三四五六七八九十百千]{2,}", translation)) if v is not None}
+    return all({float(va), float(vb)} <= have or float(va + vb) in have for _a, _b, va, vb in pairs)
 
 
 def _source_number_forms(src: str, target: str) -> set:
@@ -1391,7 +1415,8 @@ def postfix(src: str, translation: Optional[str], target: str) -> Optional[str]:
 def unit_ok(src: str, translation: Optional[str], target: str) -> bool:
     """這個單位的譯文可用：有內容、翻英文時沒夾中文字、數值都在。"""
     return bool(translation) and not untranslated_left(translation, target) \
-        and numbers_ok(prepare_source(src, target), translation) and not _invented_blocks(src, translation, target)
+        and numbers_ok(prepare_source(src, target), translation) and not _invented_blocks(src, translation, target) \
+        and _comma_numbers_present(src, translation, target)
 
 
 def _invented_blocks(src: str, translation: Optional[str], target: str) -> bool:
@@ -1635,7 +1660,7 @@ async def _translate_flat(flat: Sequence[str], target: str,
                     continue
             prepared = prepare_source(src, target)
             usable = [t for t in (got.get(n), single, other) if t and numbers_ok(prepared, t) and mostly_translated(t, target)
-                      and not _invented_blocks(src, t, target)]
+                      and not _invented_blocks(src, t, target) and _comma_numbers_present(src, t, target)]
             if usable:                          # 數值對、只是夾少數中文字：用夾最少的那個 (比原文好；11-21 W17「New竹」「报价」)
                 done[idx] = min(usable, key=lambda t: len(_CJK_RE.findall(t)))
             elif any(t and not numbers_ok(prepared, t) for t in (got.get(n), single, other)) and not any(
