@@ -469,16 +469,39 @@ def cn_numerals_to_digits(text: str) -> str:
     return _CN_DIGIT_RUN_RE.sub(_digit_run, out)
 
 
+# 兩個字以上的國字數字，後面接什麼都可以 (fix_numerals 的第二步用)；不從國字數字或阿拉伯數字中間開始
+_CN_NUM_ANY_UNIT_RE = re.compile(r"(?<![0-9零〇一二兩两三四五六七八九十百千])[零〇一二兩两三四五六七八九十百千]{2,}(?!(?<=百)分之)")
+
+
+def _cn_numerals_for_missing(src_prepared: str, translation: str) -> str:
+    """只把「數值正好是原文還缺的那個數」的國字數字 (兩個字以上) 換成阿拉伯數字，後面接什麼量詞都可以；其他的不動。
+    cn_numerals_to_digits 只認後面接清單裡量詞的 (人台個月日…)：「二十一樓」「二十五美元」「兩百五十箱」「四十二頁」換不到。
+    一個字的不放寬 (「一起」「一下」)：原文的英文數字詞要連著兩個以上才會換成阿拉伯數字，對應的國字至少兩個字。"""
+    need = set(number_values(src_prepared)) - set(number_values(translation, words=True))
+    if not need:
+        return translation
+
+    def repl(m: "re.Match") -> str:
+        v = _cn_to_int(m.group(0))
+        return str(v) if v is not None and float(v) in need else m.group(0)
+    return _CN_NUM_ANY_UNIT_RE.sub(repl, translation)
+
+
 def fix_numerals(src: str, translation: Optional[str], target: str) -> Optional[str]:
     """翻成中文的譯文數值對不上時，先把國字數字換成阿拉伯數字再比 (11-19 自測：模型照指示外常寫「九月二日」「十輪」，
-    數值比對失敗、整行被保留成英文)。換了才對得上才用換過的；本來就對得上的不動。"""
+    數值比對失敗、整行被保留成英文)。換了才對得上才用換過的；本來就對得上的不動。
+    12-09 (P127 審查)：整句換完還對不上時，再換量詞不在清單裡、數值正好是原文還缺的國字數字 (_cn_numerals_for_missing)。
+    9591328 把英文原文的數字詞換成阿拉伯數字後，「twenty-first floor → 二十一樓」這種對的譯文開始被擋 (23 句對的譯文只過 8 句)。"""
     if not translation or target != "zh":
         return translation
     prepared = prepare_source(src, target)
     if numbers_ok(prepared, translation):
         return translation
     fixed = cn_numerals_to_digits(translation)
-    return fixed if numbers_ok(prepared, fixed) else translation
+    if numbers_ok(prepared, fixed):
+        return fixed
+    wider = _cn_numerals_for_missing(prepared, fixed)
+    return wider if numbers_ok(prepared, wider) else translation
 
 
 # 中文職稱的英文：小模型把「組長」翻成 Captain（船長／隊長的意思），會議裡是 Team Lead

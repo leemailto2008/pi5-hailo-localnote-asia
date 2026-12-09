@@ -323,6 +323,11 @@ def load_refine_asr_language() -> str:
     return lang if lang in REFINE_LANG_CHOICES else REFINE_LANG_FOLLOW
 
 
+# 存檔是「讀 → 改 → 寫」：POST /api/config/refine_asr 用 asyncio.to_thread 跑，兩個請求交錯時後寫的會把前一個改的欄位蓋回去
+# (P127 審查：只改語系的請求夾到「關閉」，關閉被蓋回開)
+_REFINE_PREF_LOCK = threading.Lock()
+
+
 def save_refine_asr_preference(engine: Optional[str] = None, language: Optional[str] = None) -> str:
     """存高精度稿的引擎／語系 (給哪個改哪個，另一個照舊)。engine 給 "off"＝關閉高精度逐字稿 (引擎留著上次選的)；
     給引擎＝打開並改用它；只改語系時開關照舊。回傳存檔後選單的值 (關閉時 "off"，否則引擎)。"""
@@ -332,21 +337,22 @@ def save_refine_asr_preference(engine: Optional[str] = None, language: Optional[
         raise ValueError(f"language 必須是 {'/'.join(REFINE_LANG_CHOICES)}")
     path = refine_asr_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    cur: Dict[str, Any] = {}
-    try:
-        with open(path, encoding="utf-8") as f:
-            loaded = json.load(f)
-        if isinstance(loaded, dict):
-            cur = loaded
-    except (OSError, ValueError):
-        cur = {}   # 沒存過或壞檔：從預設開始
-    saved_engine = cur.get("engine") if cur.get("engine") in REFINE_ASR_CHOICES else REFINE_ASR_DEFAULT
-    data = {"engine": engine if engine in REFINE_ASR_CHOICES else saved_engine,
-            "language": language if language is not None else (cur.get("language") if cur.get("language") in REFINE_LANG_CHOICES
-                                                               else REFINE_LANG_FOLLOW),
-            "enabled": (engine != REFINE_ASR_OFF) if engine is not None else cur.get("enabled", True) is not False}
     from atomic_file import write_atomic
-    write_atomic(path, lambda f: json.dump(data, f))
+    with _REFINE_PREF_LOCK:
+        cur: Dict[str, Any] = {}
+        try:
+            with open(path, encoding="utf-8") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict):
+                cur = loaded
+        except (OSError, ValueError):
+            cur = {}   # 沒存過或壞檔：從預設開始
+        saved_engine = cur.get("engine") if cur.get("engine") in REFINE_ASR_CHOICES else REFINE_ASR_DEFAULT
+        data = {"engine": engine if engine in REFINE_ASR_CHOICES else saved_engine,
+                "language": language if language is not None else (cur.get("language") if cur.get("language") in REFINE_LANG_CHOICES
+                                                                   else REFINE_LANG_FOLLOW),
+                "enabled": (engine != REFINE_ASR_OFF) if engine is not None else cur.get("enabled", True) is not False}
+        write_atomic(path, lambda f: json.dump(data, f))
     return data["engine"] if data["enabled"] else REFINE_ASR_OFF
 
 

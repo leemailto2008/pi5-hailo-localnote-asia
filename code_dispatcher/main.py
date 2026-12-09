@@ -1636,7 +1636,10 @@ def _feedback_transcript() -> str:
     parts = [f"# job {st.job or (res.job if res else '')}", "", "## 即時稿", st.transcript_live or (res.transcript_live if res else "") or "",
              "", "## 即時翻譯", st.translation_live or ""]
     ref = _refine_job.snapshot()
-    if ref.get("result"):
+    job_now = st.job or (res.job if res else "")
+    # 只附這一場的：高精度逐字稿關閉 (12-08) 或這一場還沒做完時，留著的是上一場的結果 (refine_last.json 重啟後也還在)；
+    # P127 審查重現「# job m_BBB」底下附了 m_AAA 的高精度稿
+    if ref.get("result") and ref.get("job") == job_now:
         parts += ["", "## 高精度稿", (ref["result"] or {}).get("transcript") or ""]
     if res and res.markdown:
         parts += ["", "## 紀要", res.markdown]

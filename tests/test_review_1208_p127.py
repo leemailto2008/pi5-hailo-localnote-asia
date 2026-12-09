@@ -126,21 +126,33 @@ def test_refine_save_drops_unknown_fields(cfg):
     assert saved(cfg) == {"engine": "qwen06", "language": "zh", "enabled": False}
 
 
-@pytest.mark.xfail(strict=True, reason="P127 fa929cd 發現 2：存檔是「讀 → 改 → 寫」沒有鎖，另一個請求夾在中間時，後寫的把「關閉」蓋回「開」")
 def test_refine_off_survives_a_concurrent_language_save(cfg, monkeypatch):
-    """兩個請求幾乎同時到 (POST /api/config/refine_asr 是 asyncio.to_thread)：A 只改語系，讀完還沒寫的時候 B 存了「關閉」。
-    應該兩個都生效 (語系 en、關閉)。"""
+    """P127 fa929cd 發現 2 (12-09 PC 修掉：存檔加鎖)：兩個請求幾乎同時到 (POST /api/config/refine_asr 是 asyncio.to_thread)，
+    A 只改語系，讀完還沒寫的時候 B 要存「關閉」。應該兩個都生效 (語系 en、關閉)；沒有鎖時 B 先寫完、A 再把「開」寫回去。
+    原本的寫法是在 A 寫入前由同一條執行緒直接呼叫 B (加了鎖會卡住自己)，改成兩條執行緒。"""
+    import threading
+    import time
     import atomic_file
     rt.save_refine_asr_preference("qwen06")
-    real, state = atomic_file.write_atomic, {"nested": False}
+    real = atomic_file.write_atomic
+    a_reading_done, b_started = threading.Event(), threading.Event()
 
-    def racing(path, write, *a, **k):
-        if not state["nested"]:
-            state["nested"] = True
-            rt.save_refine_asr_preference("off")            # B：在 A 讀完、寫入之前完成
+    def slow_first(path, write, *a, **k):
+        if threading.current_thread().name == "save-A":
+            a_reading_done.set()                 # A 已經讀完、準備寫
+            b_started.wait(timeout=5)
+            time.sleep(0.2)                      # 讓 B 有時間 (沒有鎖的話) 搶在 A 前面寫完
         return real(path, write, *a, **k)
-    monkeypatch.setattr(atomic_file, "write_atomic", racing)
-    rt.save_refine_asr_preference(language="en")            # A
+    monkeypatch.setattr(atomic_file, "write_atomic", slow_first)
+
+    def save_b():
+        a_reading_done.wait(timeout=5)
+        b_started.set()
+        rt.save_refine_asr_preference("off")
+    ta = threading.Thread(target=lambda: rt.save_refine_asr_preference(language="en"), name="save-A")
+    tb = threading.Thread(target=save_b, name="save-B")
+    ta.start(); tb.start(); ta.join(timeout=10); tb.join(timeout=10)
+    assert not ta.is_alive() and not tb.is_alive()
     assert saved(cfg)["language"] == "en"
     assert not rt.load_refine_enabled()
 
@@ -183,12 +195,33 @@ def test_right_translation_with_listed_measure_word_passes(src, tr):
     assert tt.unit_ok(src, tt.postfix(src, tr, "zh"), "zh")
 
 
-@pytest.mark.xfail(strict=True, reason="P127 9591328 發現 1：原文換成阿拉伯數字後要求譯文有這個數；譯文用國字、量詞不在 _CN_NUM_RE 的清單裡時"
-                                       "換不成阿拉伯數字，對的譯文被擋 (9591328 之前通過)")
+# P127 9591328 發現 1 (12-09 PC 修掉，fix_numerals 第二步 _cn_numerals_for_missing)：原文換成阿拉伯數字後要求譯文有這個數；
+# 譯文用國字、量詞不在 _CN_NUM_RE 的清單裡時換不成阿拉伯數字，對的譯文被擋 (9591328 之前通過)
 @pytest.mark.parametrize("src,tr", ZH_NUMERAL_BLOCKED, ids=[t[1][-8:] for t in ZH_NUMERAL_BLOCKED])
 def test_right_translation_with_other_measure_word_passes(src, tr):
     assert tt._judgeable_source(src)
     assert tt.unit_ok(src, tt.postfix(src, tr, "zh"), "zh")
+
+
+@pytest.mark.parametrize("src,wrong", [
+    ("Our office is on the twenty-first floor of the building.", "我們的辦公室在這棟大樓的二十五樓。"),
+    ("The ticket for the event is twenty-five dollars per person.", "這場活動的門票是每人三十五美元。"),
+    ("We need two hundred and fifty boxes for the shipment to the customer.", "我們出貨給客戶需要兩百箱。"),
+    ("The report for the customer is forty-two pages long.", "給客戶的報告有二十四頁。"),
+])
+def test_wrong_cn_numeral_with_other_measure_word_still_blocked(src, wrong):
+    """放寬的只有「數值正好是原文缺的數」：寫錯的國字數字不換、照樣擋。"""
+    out = tt.postfix(src, wrong, "zh")
+    assert out == wrong and not tt.unit_ok(src, out, "zh")
+
+
+def test_cn_numerals_for_missing_only_touches_the_missing_value():
+    assert tt._cn_numerals_for_missing("on the 21st floor", "在二十一樓，三十五個人，一起去") == "在21樓，三十五個人，一起去"
+    assert tt._cn_numerals_for_missing("costs 150 dollars", "價格是一百五十美元") == "價格是150美元"
+    assert tt._cn_numerals_for_missing("makes 1,200 sets", "一天可以做一千兩百套") == "一天可以做1200套"
+    assert tt._cn_numerals_for_missing("has 64 GB", "有六十四GB") == "有64GB"
+    assert tt._cn_numerals_for_missing("on the 21st floor", "在21樓") == "在21樓"                    # 不缺就不動
+    assert tt._cn_numerals_for_missing("uses 100 units", "百分之百用了一百台") == "百分之百用了100台"   # 「百分之」的百不是 100
 
 
 def test_arabic_digits_in_translation_pass_for_any_measure_word():

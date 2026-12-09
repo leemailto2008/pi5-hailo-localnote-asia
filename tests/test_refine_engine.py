@@ -373,3 +373,14 @@ def test_main_and_ui_honour_refine_off():
     assert "fillAsrEngineSelect(rsel, cfg, refineAsr, REFINE_OFF_OPTION)" in ui
     assert "fillAsrEngineSelect(sel, cfg, liveAsr);" in ui                                    # 即時逐字稿選單沒有「關閉」
     assert "關閉（只用即時逐字稿）" in ui and "|| refineOff;" in ui
+
+
+def test_feedback_attaches_refined_transcript_only_for_this_job():
+    """P127 審查：高精度逐字稿關閉後 _refine_job 留著上一場的結果，Issue 回報「# job m_BBB」底下附了 m_AAA 的高精度稿。
+    main 不能在測試裡 import (會建資料夾)，看原始碼：要比對 job 才附。"""
+    import os
+    src = open(os.path.join(os.path.dirname(__file__), "..", "code_dispatcher", "main.py"), encoding="utf-8").read()
+    body = src[src.index("def _feedback_transcript()"):src.index("@app.post(\"/api/feedback\"")]
+    flat = " ".join(body.split())
+    assert 'if ref.get("result") and ref.get("job") == job_now:' in flat
+    assert 'job_now = st.job or (res.job if res else "")' in flat
