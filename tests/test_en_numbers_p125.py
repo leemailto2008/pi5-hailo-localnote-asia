@@ -479,10 +479,10 @@ def test_foreign_lookalikes_untouched(src):
 # ---------- 沒修、留給 PC 決定的 (報告「待決」)：現在的輸出寫在這裡，改了要一起更新 ----------
 @pytest.mark.parametrize("src,now", [
     ("in two thousand twenty four", "in 2,024"),                                    # 年份帶千分位
-    ("one thousand, two hundred and fifty", "1,000, 250"),                          # 逗號把一個數拆成兩個
+    ("one thousand, two hundred and fifty", "one thousand, two hundred and fifty"),   # P141b：原本「1,000, 250」(拆成兩個數)；現在兩串都不換
     ("the twenty second of May", "the twenty second of May"),                       # 月份在後面的 second 不換 (docstring)
     ("two hundred million dollars", "200,000,000 dollars"),                         # 「200 million」是 2億，寫成字的不換成萬／億
-    ("twenty‑two people", "twenty‑two people"),                           # U+2011 不斷行連字號不認
+    ("twenty‑two people", "22 people"),                                       # P141b：U+2011 原本不認；現在當成 hyphen
     ("April twenty eight two thousand twenty six", "April twenty eight two thousand twenty six"),   # 日用基數＋年份：整串合不成、不換
 ])
 def test_open_items_current_output(src, now):

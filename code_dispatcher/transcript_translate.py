@@ -1007,9 +1007,12 @@ _EN_NUM_TOKEN = "|".join(sorted([*_EN_UNIT_WORDS, *_EN_TENS_WORDS, *_EN_ORDINAL_
                                 key=len, reverse=True))
 # P125：最前面的 a／an 後面是 hundred／thousand／million／billion、而且後面還有數字詞時一起收 (a hundred and fifty、a hundred thousand)；
 # 單獨的「a hundred」不到兩個詞，照舊不算一串
+# P141b：U+2010 (hyphen)、U+2011 (不斷行連字號) 和 "-" 一樣 (twenty‑two 原本不認，譯成 22 人被當成多編)；
+# en dash (–) 常用來寫範圍 (pages twenty–thirty)，不當成 hyphen
+_HY = "\\-\u2010\u2011"
 _EN_NUM_RUN_RE = re.compile(rf"\b(?:an?\s+(?=(?:hundred|thousand|million|billion)\b))?(?:{_EN_NUM_TOKEN})"
-                            rf"(?:(?:[\s-]+and)?[\s-]+(?:{_EN_NUM_TOKEN}))+\b", re.IGNORECASE)
-_EN_SCALE_ORDINAL_AFTER_RE = re.compile(r"[\s-]+(?:hundredth|thousandth|millionth|billionth)s?\b", re.IGNORECASE)
+                            rf"(?:(?:[\s{_HY}]+and)?[\s{_HY}]+(?:{_EN_NUM_TOKEN}))+\b", re.IGNORECASE)
+_EN_SCALE_ORDINAL_AFTER_RE = re.compile(rf"[\s{_HY}]+(?:hundredth|thousandth|millionth|billionth)s?\b", re.IGNORECASE)
 _EN_A_SCALE_RE = re.compile(r"\ban?\s+(hundred|thousand|million|billion)\b", re.IGNORECASE)
 
 
@@ -1049,7 +1052,7 @@ def _en_run_numbers(raw: str, before: str, after: str) -> List[float]:
     ordinal = lambda w: w in _EN_ORDINAL_UNITS or w in _EN_ORDINAL_TENS   # noqa: E731
     is_range = _en_run_is_range(parts, before)
     duration = words[-1] == "second" and not (_EN_MONTH_BEFORE_RE.search(before) or _EN_SECOND_DATE_AFTER_RE.match(after))
-    tail = bool(re.match(r"-[A-Za-z]", after)) and bool(re.search(r"\s", raw)) and words[-1] not in _EN_SCALE_WORDS
+    tail = bool(re.match(rf"[{_HY}][A-Za-z]", after)) and bool(re.search(r"\s", raw)) and words[-1] not in _EN_SCALE_WORDS
     whole = None
     if not (is_range or duration or tail or any(ordinal(w) for w in words[:-1])):
         whole = add(words)
@@ -1063,6 +1066,10 @@ def _en_run_numbers(raw: str, before: str, after: str) -> List[float]:
             piece = []
     if duration or tail:                                # 最後一個詞不屬於這個數：one hundred twenty｜second、one hundred｜one-way
         add(words[:-1])
+    if whole is None and _EN_MONTH_BEFORE_RE.search(before):
+        for x in _en_day_and_year(words):               # P141b：April twenty eight two thousand twenty six → 28、2026
+            if float(x) not in out:
+                out.append(float(x))
     if "and" in parts and (whole is None or is_range):
         sides = " ".join(parts).split(" and ")
         for i in range(len(sides)):
@@ -1072,9 +1079,39 @@ def _en_run_numbers(raw: str, before: str, after: str) -> List[float]:
     return out
 
 
+def _en_small_value(words: Sequence[str]) -> Optional[int]:
+    """一個或兩個以上的英文數字詞合成的數 (一個詞時只認基數 zero…ninety)。"""
+    if len(words) == 1:
+        return _EN_UNIT_WORDS.get(words[0], _EN_TENS_WORDS.get(words[0]))
+    return _en_run_value(words)
+
+
+def _en_year_value(words: Sequence[str]) -> Optional[int]:
+    """年份：two thousand twenty six → 2026；兩段唸的 nineteen ninety nine → 1999 (前段 10–99、後段 10–99)。只收 1000–2999。"""
+    v = _en_run_value(words) if len(words) >= 2 else None
+    if v is None:
+        for k in range(1, len(words)):
+            a, b = _en_small_value(words[:k]), _en_small_value(words[k:])
+            if a is not None and b is not None and 10 <= a <= 99 and 10 <= b <= 99:
+                v = a * 100 + b
+                break
+    return v if v is not None and 1000 <= v <= 2999 else None
+
+
+def _en_day_and_year(words: Sequence[str]) -> List[int]:
+    """P141b：月份後面「日＋年份」連成一串、整串合不成一個數 (April twenty eight two thousand twenty six)：
+    日 1–31、年份 1000–2999 的切法剛好只有一種時回傳 [日, 年]；沒有或不只一種時回傳 [] (寧可不收)。"""
+    found = []
+    for k in range(1, len(words)):
+        day, year = _en_small_value(words[:k]), _en_year_value(words[k:])
+        if day is not None and 1 <= day <= 31 and year is not None:
+            found.append([day, year])
+    return found[0] if len(found) == 1 else []
+
+
 def _en_run_parts(raw: str) -> List[str]:
     """一串英文數字詞拆成小寫的詞 (and 留著)；最前面的 a／an (a hundred and fifty) 當成 one。"""
-    parts = re.split(r"[\s-]+", raw.lower())
+    parts = re.split(rf"[\s{_HY}]+", raw.lower())
     if parts[0] in ("a", "an"):
         parts[0] = "one"
     return parts
@@ -1149,7 +1186,7 @@ def en_number_words_to_digits(text: str) -> str:
         for wm in found[:-1]:                                   # 序數詞後面還有詞：在序數詞後面切開，兩段各自換
             if wm.group(0).lower() in _EN_ORDINAL_UNITS or wm.group(0).lower() in _EN_ORDINAL_TENS:
                 head, tail = raw[:wm.end()], raw[wm.end():]
-                lead = re.match(r"[\s-]+(?:and[\s-]+)?", tail, re.IGNORECASE).group(0)
+                lead = re.match(rf"[\s{_HY}]+(?:and[\s{_HY}]+)?", tail, re.IGNORECASE).group(0)
                 return convert(head, before, tail + after) + lead + convert(tail[len(lead):], before + head + lead, after)
         parts = _en_run_parts(raw)
         words = [w for w in parts if w != "and"]
@@ -1160,7 +1197,7 @@ def en_number_words_to_digits(text: str) -> str:
         if _en_run_is_range(parts, before) or "zero" in words:
             return raw
         # 後面接「-字」：最後一個詞是 hundred／thousand／million (five hundred-unit) 或整串都用 hyphen 連 (twenty-four-hour) 才是這個數的複合詞
-        if re.match(r"-[A-Za-z]", after) and re.search(r"\s", raw) and words[-1] not in _EN_SCALE_WORDS:
+        if re.match(rf"[{_HY}][A-Za-z]", after) and re.search(r"\s", raw) and words[-1] not in _EN_SCALE_WORDS:
             return raw
         if _EN_SCALE_ORDINAL_AFTER_RE.match(after):
             return raw
@@ -1175,7 +1212,34 @@ def en_number_words_to_digits(text: str) -> str:
         elif words[-1] in _EN_ORDINAL_UNITS:
             suffix = "th" if 10 <= v % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(v % 10, "th")
         return f"{v:,}{suffix}"
-    return _EN_NUM_RUN_RE.sub(repl, text)
+    keep = _en_comma_split_runs(text)
+    return _EN_NUM_RUN_RE.sub(lambda m: m.group(0) if m.start() in keep else repl(m), text)
+
+
+_EN_NUM_WORD_RE = re.compile(rf"\b(?:{_EN_NUM_TOKEN})\b", re.IGNORECASE)
+
+
+def _en_comma_split_runs(text: str) -> set:
+    """P141b：「one thousand, two hundred and fifty」：逗號前面以 thousand／million／billion 結尾、逗號後面是比它小的數，
+    可能是一個數 (1,250) 被 ASR 加了逗號，也可能是兩個數。原本換成「1,000, 250」，模型看到的是兩個數；
+    兩串都不換 (回傳逗號前那一串的開頭位置)，照原文送。逗號後面是一樣大或更大的 (one thousand, two thousand) 是清單，照換。"""
+    keep = set()
+    for a in _EN_NUM_RUN_RE.finditer(text):
+        wa = [w for w in _en_run_parts(a.group(0)) if w != "and"]
+        if wa[-1] not in ("thousand", "million", "billion") or _en_run_value(wa) is None:
+            continue
+        c = re.match(r"\s*,\s*", text[a.end():])
+        if not c:
+            continue
+        pos = a.end() + c.end()
+        b = _EN_NUM_RUN_RE.match(text, pos) or _EN_NUM_WORD_RE.match(text, pos)
+        if not b:
+            continue
+        wb = [w for w in _en_run_parts(b.group(0)) if w != "and"]
+        vb = _en_run_value(wb) if len(wb) >= 2 else _EN_UNIT_WORDS.get(wb[0], _EN_TENS_WORDS.get(wb[0]))
+        if vb is not None and 0 < vb < _EN_SCALE_WORDS[wa[-1]]:
+            keep |= {a.start(), b.start()}
+    return keep
 
 
 def _source_number_forms(src: str, target: str) -> set:
