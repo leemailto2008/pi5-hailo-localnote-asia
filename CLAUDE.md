@@ -236,6 +236,11 @@
   （`systemctl show pi5-dispatcher-api -p Environment` 看現行值）。沒帶會用預設的 qwen3:1.7b：量到的不是 4B，還會把 NPU 上的 4B 換掉，
   下一場錄音第一個 LLM 請求要重載 40–70 s。量完用 `journalctl -u hailo-ollama | grep "Got model"` 確認模型。
   連續測試之間也要等上一場的 LLM 工作做完（紀要後還會續翻尾端的即時翻譯）：12-07 一場英→中被前一場留下的請求占住 LLM 210 s，數字全部作廢。
+- **數位直送同一音檔每場輸出不同，是測試的播放與收音對齊（12-09）：** e2e 的數位直送是 ffmpeg 播 16 kHz 音檔 → PipeWire 48 kHz null sink（一個週期 2048 樣本）→ 服務收 16 kHz；播放與收音開始的時間差每場落在幾種固定對齊之一。同一種對齊收到的聲音逐樣本相同、輸出逐片相同，
+  不同種之間差不到一個樣本，模型輸出卻不同（.228 Whisper-Medium 10 分四種對齊 S0 4.53／4.58／5.04／5.04%、S3 1.46–1.76%；切點相同的片約 1/3 文字不同）。
+  連跑 7 場母帶位移 +5／+4／+8／+5／+4／+8／+4：和重開服務、清檔案快取、模型重載、「當天第一場」都無關。
+  要逐場比辨識結果（分階段報告）用**檔案直送** `run_suite.py --feed-file`（注入檔寫 `file:<wav>`，`voice_pipeline.capture_command` 用 ffmpeg -re 直接讀檔）：.228 Whisper-Medium 連跑兩場母帶逐樣本相同、93 片的切點與每片原始輸出全部相同。
+  數位直送的場次用 `.cc_scratch/stage_cer/align_class.py` 分對齊類別、只和同一種比；單場差 0.5 個百分點以內不要當成程式造成。
 - **改檔注意（Windows）：** Git Bash 的 `sed -i` 會把 CRLF 檔整份改成 LF、`grep $'\r$'` 的計數也不可靠；改工作區的檔一律用 Python 二進位讀寫。
 
 ---
