@@ -6,9 +6,12 @@
 → 輪詢狀態至 done/error → 以 scoring.py 評分；mon.py 1 Hz 取樣資源。結束一定清除注入檔與 null sink。
 
 聲學模式 (--play-sink + --source)：不建 null sink，從實體喇叭播、app 錄實體麥克風 (例：USB 音效卡 GS3 放在關門的小房間)。
+檔案直送 (--feed-file，2026-12-09)：注入檔寫「file:<wav>」，app 用 ffmpeg -re 直接讀音檔，不建 null sink、不播放。
+  null sink 那條路每場播放與收音開始的時間差落在幾種固定對齊之一，同一個音檔模型輸出不同 (voice_pipeline.capture_command)；
+  要逐場比對辨識結果 (分階段報告) 用這個，每場輸入逐樣本相同。
 
 usage:
-  e2e.py <wav> <fixture.json> [label] [--allow-bypass] [--out /tmp] [--play-sink SINK --source SOURCE]
+  e2e.py <wav> <fixture.json> [label] [--allow-bypass] [--out /tmp] [--play-sink SINK --source SOURCE | --feed-file]
 """
 import argparse
 import datetime
@@ -30,6 +33,7 @@ _log = logging.getLogger(__name__)
 
 API = "http://127.0.0.1"
 SINK = "ln_test_sink"
+FILE_PREFIX = "file:"          # 同 voice_pipeline.FORCED_FILE_PREFIX
 FORCE = "/dev/shm/ln_force_source"
 NOISE_RE = re.compile(r"HailoRT|Hailo-10H runtime initialization failed|Filtered hallucination")
 ERR_RE = re.compile(r"Traceback|Exception|Error|error|failed")
@@ -139,10 +143,15 @@ def someone_else_using(st, now=None):
     return job not in own and (now or time.time()) - int(m.group(1)) < USER_IDLE_S
 
 
-def routing(play_sink=None, source=None):
+def routing(play_sink=None, source=None, feed_file=None):
     """回傳 (app 要錄的來源, 播放的 sink, 是否建立 null sink)。
     預設數位直送：播進 null sink、app 錄它的 monitor。給 play_sink 與 source 時是聲學模式
-    (例：USB 音效卡喇叭播、同一張卡的麥克風收)，不建立 null sink。兩者必須一起給。"""
+    (例：USB 音效卡喇叭播、同一張卡的麥克風收)，不建立 null sink。兩者必須一起給。
+    feed_file 給音檔路徑＝檔案直送：app 直接讀這個檔 (來源寫成 file:<絕對路徑>)，不播放 (播放的 sink 是 None)。"""
+    if feed_file:
+        if play_sink is not None or source is not None:
+            raise ValueError("檔案直送不能和聲學模式 (play_sink／source) 一起用")
+        return FILE_PREFIX + os.path.abspath(feed_file), None, False
     if (play_sink is None) != (source is None):
         raise ValueError("聲學模式要同時指定 play_sink 與 source")
     if play_sink is None:
@@ -150,8 +159,8 @@ def routing(play_sink=None, source=None):
     return source, play_sink, False
 
 
-def run_case(wav, fixture_path, label, bypass_summary=False, out_dir="/tmp", play_sink=None, source=None):
-    force_source, play_device, use_null_sink = routing(play_sink, source)
+def run_case(wav, fixture_path, label, bypass_summary=False, out_dir="/tmp", play_sink=None, source=None, feed_file=False):
+    force_source, play_device, use_null_sink = routing(play_sink, source, wav if feed_file else None)
     fixture = json.load(open(fixture_path, encoding="utf-8"))
     dur = float(sh(f"ffprobe -v error -show_entries format=duration -of csv=p=0 '{wav}'").strip())
     st = api("/api/status")
@@ -180,7 +189,8 @@ def run_case(wav, fixture_path, label, bypass_summary=False, out_dir="/tmp", pla
         with open(OWN_JOBS, "a") as f:
             f.write(f"{job}\n")
         time.sleep(1.5)
-        play = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-re", "-i", wav, "-f", "pulse", "-device", play_device, "ln_e2e"])
+        if play_device:          # 檔案直送沒有播放端：app 自己讀檔
+            play = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-re", "-i", wav, "-f", "pulse", "-device", play_device, "ln_e2e"])
         last, last_ok, fail_since = None, time.time(), None
         while time.time() - t0 < dur + post_record_budget_s(dur):
             q0 = time.time()
@@ -233,7 +243,8 @@ def run_case(wav, fixture_path, label, bypass_summary=False, out_dir="/tmp", pla
     m = s.get("metrics") or {}
     res = {
         "label": label, "job": job, "state": s.get("state"), "msg": s.get("msg"), "bypass_summary": bool(bypass_summary),
-        "route": {"record": force_source, "play": play_device, "acoustic": not use_null_sink},
+        "route": {"record": force_source, "play": play_device, "acoustic": not use_null_sink and not feed_file,
+                  "feed": "file" if feed_file else "pipewire"},
         "minutes": fixture.get("minutes"), "audio_s": round(dur, 1), "total_s": total, "rec_end_s": rec_end, "phases_t": phases,
         "summary_latency_s": m.get("total_latency") if m.get("llm_status") == "done" else None,
         "metrics": {k: m.get(k) for k in ("first_chunk_time", "first_stt_latency", "stt_tail_wait", "stt_chars", "llm_status",
@@ -298,10 +309,11 @@ def main():
     ap.add_argument("--out", default="/tmp")
     ap.add_argument("--play-sink", default=None, help="聲學模式：播放用的 PipeWire sink (例 alsa_output.usb-…)")
     ap.add_argument("--source", default=None, help="聲學模式：app 錄音用的 PipeWire source (例 alsa_input.usb-…)")
+    ap.add_argument("--feed-file", action="store_true", help="檔案直送：app 直接讀 wav，不經 PipeWire (每場輸入逐樣本相同)")
     a = ap.parse_args()
     exit_on_sigterm()
     res = run_case(a.wav, a.fixture, a.label, bypass_summary=a.allow_bypass, out_dir=a.out,
-                   play_sink=a.play_sink, source=a.source)
+                   play_sink=a.play_sink, source=a.source, feed_file=a.feed_file)
     print(json.dumps({k: v for k, v in res.items() if k not in ("transcript", "summary")}, ensure_ascii=False))
 
 

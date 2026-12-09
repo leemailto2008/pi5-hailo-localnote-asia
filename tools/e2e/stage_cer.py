@@ -268,7 +268,8 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
     return {"label": result.get("label"), "job": result.get("job"), "minutes": result.get("minutes"),
             "engine": {qwen_stages: "Qwen3-ASR", whisper_stages: "Whisper"}.get(build, "SenseVoice"), "ref_chars": len(scoring.num_norm(ref)), "glossary_terms": len(glossary),
             "asr_language": asr.get("language") or "auto", "audio_lang": fixture.get("lang") or "zh",
-            "route": "USB／藍牙實體收音" if (result.get("route") or {}).get("acoustic") else "數位直送",
+            "route": ("USB／藍牙實體收音" if (result.get("route") or {}).get("acoustic")
+                      else "檔案直送" if (result.get("route") or {}).get("feed") == "file" else "數位直送"),
             "record_source": (result.get("route") or {}).get("record") or "",
             "slices_without_raw": missing, "replay_vs_saved_chars": Levenshtein.distance(texts["S3"], saved),
             "saved_cer_num": (result.get("transcript_eval") or {}).get("cer_num"), "polish_note": polish_note,

@@ -96,3 +96,21 @@ def test_pcm16_gate_matches_float_gate():
 def test_live_slicing_label_shows_current_gate():
     label = mm.live_slicing_label(8.0)
     assert f"峰值 < {mm.LIVE_SKIP_PEAK:g}" in label and f"RMS < {mm.LIVE_SKIP_RMS:g}" in label
+
+
+def test_capture_command_pulse_source_unchanged():
+    """一般收音的 ffmpeg 指令和抽出函式以前逐項相同 (12-09 只多了測試用的 file: 分支)。"""
+    assert vp.capture_command("bluez_input.A0_D1.0", 600) == [
+        "taskset", "-c", "0,1", "nice", "-n", "-18", "ffmpeg", "-nostdin", "-y",
+        "-thread_queue_size", "16384", "-f", "pulse", "-ar", "16000", "-ac", "1", "-i", "bluez_input.A0_D1.0",
+        "-t", "600", "-f", "s16le", "-ac", "1", "-ar", "16000", "pipe:1"]
+    assert vp.forced_file_input("ln_test_sink.monitor") is None and vp.forced_file_input("default") is None
+    assert vp.forced_file_input("file:") is None and vp.forced_file_input(None) is None
+
+
+def test_capture_command_reads_forced_file_at_real_time():
+    """測試注入「file:<路徑>」：ffmpeg -re 直接讀音檔 (不經 PipeWire)，輸出格式相同。"""
+    assert vp.forced_file_input("file:/home/pi/ln_e2e/data/meeting_10min.wav") == "/home/pi/ln_e2e/data/meeting_10min.wav"
+    cmd = vp.capture_command("file:/home/pi/ln_e2e/data/meeting_10min.wav", 629)
+    assert cmd[cmd.index("-i") - 1] == "-re" and cmd[cmd.index("-i") + 1] == "/home/pi/ln_e2e/data/meeting_10min.wav"
+    assert "pulse" not in cmd and cmd[-9:] == ["-t", "629", "-f", "s16le", "-ac", "1", "-ar", "16000", "pipe:1"]

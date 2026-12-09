@@ -920,6 +920,30 @@ def describe_bt_codec(codec: str) -> str:
     return name or "未知"
 
 
+FORCED_FILE_PREFIX = "file:"
+
+
+def forced_file_input(source_node: Any) -> Optional[str]:
+    """🧪 E2E：/dev/shm/ln_force_source 寫「file:<音檔路徑>」時回傳路徑 (收音改成直接讀這個音檔)；其他來源回傳 None。"""
+    s = str(source_node or "")
+    return s[len(FORCED_FILE_PREFIX):] if s.startswith(FORCED_FILE_PREFIX) and len(s) > len(FORCED_FILE_PREFIX) else None
+
+
+def capture_command(source_node: str, duration_sec: Any) -> List[str]:
+    """收音用的 ffmpeg 指令：輸出 16 kHz 單聲道 s16le 到 stdout。
+    測試用的「file:<路徑>」(2026-12-09)：ffmpeg -re 照實際速度直接讀音檔，不經 PipeWire。
+    數位直送 (ffmpeg 播進 null sink、收它的 monitor) 每次播放與收音開始的時間差落在幾種固定對齊之一
+    (16 kHz 音檔 → PipeWire 48 kHz、一個週期 2048 樣本 → 收 16 kHz)：同一種對齊收到的聲音逐樣本相同，不同種之間差不到
+    一個 16 kHz 樣本，模型輸出卻不同 (.228 Whisper-Medium 同一個 10 分音檔四種對齊四種輸出：S0 CER 4.53–5.04%、S3 1.46–1.76%；同狀態連跑三場就三種)。
+    直接讀檔每場逐樣本相同，分階段報告才分得出程式改動和量測起伏。"""
+    head = ["taskset", "-c", "0,1", "nice", "-n", "-18", "ffmpeg", "-nostdin", "-y"]
+    tail = ["-t", str(duration_sec), "-f", "s16le", "-ac", "1", "-ar", "16000", "pipe:1"]
+    path = forced_file_input(source_node)
+    if path:
+        return head + ["-re", "-i", path] + tail
+    return head + ["-thread_queue_size", "16384", "-f", "pulse", "-ar", "16000", "-ac", "1", "-i", source_node] + tail
+
+
 async def ensure_bluetooth_recording_ready() -> str:
     """
     Ensure PipeWire/WirePlumber and Bluetooth process affinities are isolated to CPU 0,1.
@@ -1125,21 +1149,7 @@ async def record_audio_from_mic(
         stats_out["chunk_sec"] = chunk_sec   # 和 source 同時設好，meeting_minutes 看到 source 時就有
         stats_out["source"] = source_node   # 即時逐字稿引擎依收音來源決定 (live_asr_engine)
 
-    cap_cmd = [
-        "taskset", "-c", "0,1",
-        "nice", "-n", "-18",
-        "ffmpeg", "-nostdin", "-y",
-        "-thread_queue_size", "16384",
-        "-f", "pulse",
-        "-ar", "16000",
-        "-ac", "1",
-        "-i", source_node,
-        "-t", str(duration_sec),
-        "-f", "s16le",
-        "-ac", "1",
-        "-ar", "16000",
-        "pipe:1"
-    ]
+    cap_cmd = capture_command(source_node, duration_sec)
     enc_cmd = [
         "ffmpeg", "-y",
         "-f", "s16le",
@@ -1356,7 +1366,7 @@ async def record_audio_from_mic(
             return True
 
         # Fallback to default if explicit node failed
-        if source_node != "default":
+        if source_node != "default" and not forced_file_input(source_node):   # 測試讀檔失敗不改錄預設麥克風
             fb_cmd = [
                 "ffmpeg", "-y",
                 "-thread_queue_size", "4096",

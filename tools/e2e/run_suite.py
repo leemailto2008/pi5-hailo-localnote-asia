@@ -115,10 +115,11 @@ def main():
     ap.add_argument("--gap", type=float, default=15.0, help="案例間等待秒數 (讓 NPU 釋放)")
     ap.add_argument("--play-sink", default=None, help="聲學模式：播放用的 PipeWire sink (與 --source 一起給)")
     ap.add_argument("--source", default=None, help="聲學模式：app 錄音用的 PipeWire source")
+    ap.add_argument("--feed-file", action="store_true", help="檔案直送：app 直接讀 wav，不經 PipeWire (每場輸入逐樣本相同；見 e2e.py)")
     a = ap.parse_args()
     e2e.exit_on_sigterm()
     try:
-        e2e.routing(a.play_sink, a.source)
+        e2e.routing(a.play_sink, a.source, "x.wav" if a.feed_file else None)
     except ValueError as e:
         ap.error(str(e))
     started = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -148,7 +149,7 @@ def main():
                 raise RuntimeError("app 一直處於 recording/processing")
             print(f"[suite] {label} ({meta_fx.get('audio', {}).get('duration_s')} s) ...", flush=True)
             res = e2e.run_case(wav, fx, label, bypass_summary=a.allow_bypass, out_dir=out,
-                               play_sink=a.play_sink, source=a.source)
+                               play_sink=a.play_sink, source=a.source, feed_file=a.feed_file)
             case["result"], case["total_s"] = res, res.get("total_s", 0)
             case["checks"] = scoring.evaluate(res, th)
         except Exception as e:

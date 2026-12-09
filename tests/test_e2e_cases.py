@@ -56,6 +56,16 @@ def test_routing_acoustic_records_given_source_and_plays_given_sink():
     assert (rec, play, null_sink) == ("alsa_input.usb-GS3", "alsa_output.usb-GS3", False)
 
 
+def test_routing_feed_file_reads_the_wav_directly(tmp_path):
+    """檔案直送 (12-09)：來源是 file:<絕對路徑>，沒有播放端、不建 null sink；不能和聲學模式混用。"""
+    wav = tmp_path / "meeting_10min.wav"
+    rec, play, null_sink = e2e.routing(feed_file=str(wav))
+    assert rec == "file:" + os.path.abspath(str(wav)) and play is None and null_sink is False
+    assert e2e.routing(feed_file=None) == e2e.routing()
+    with pytest.raises(ValueError):
+        e2e.routing("alsa_output.usb-GS3", "alsa_input.usb-GS3", feed_file=str(wav))
+
+
 @pytest.mark.parametrize("play_sink, source", [("alsa_output.usb-GS3", None), (None, "alsa_input.usb-GS3")])
 def test_routing_rejects_half_acoustic(play_sink, source):
     with pytest.raises(ValueError):
