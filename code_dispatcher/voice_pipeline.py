@@ -97,6 +97,12 @@ def live_split_override(source: str, engine: str, whisper_model: str, language: 
     return None
 
 
+def slice_window_bytes(max_s: float) -> int:
+    """切片窗口的 bytes 數 (16 kHz、16-bit)：整數個樣本。P141c：原本 int(max_s * 32000)，設定值讓它是奇數時
+    (PI5_FIRST_SLICE_MAX_S=7.0001 → 224003) np.frombuffer(…, "<i2") 丟 ValueError、切片迴圈停掉；原本是偶數的值結果相同。"""
+    return int(max_s * 16000) * 2
+
+
 def slice_bounds(chunk_sec: float, first: bool = False) -> Tuple[float, float]:
     """即時 STT 切片長度範圍 (秒)：在這個範圍內找能量最低處下刀 (Whisper 輸入窗口 10 s)。
     first=True：錄音的第一片，或前一片是靜音片 (live_slice_is_quiet)。"""
@@ -1217,7 +1223,7 @@ async def record_audio_from_mic(
             chunk_buffer.extend(clean)
             while True:
                 lo_s, hi_s = (first_min_s, first_max_s) if first_slice_pending else (slice_min_s, slice_max_s)
-                max_bytes = int(hi_s * 32000)
+                max_bytes = slice_window_bytes(hi_s)
                 if len(chunk_buffer) < max_bytes:
                     break
                 window = np.frombuffer(bytes(chunk_buffer[:max_bytes]), dtype="<i2")

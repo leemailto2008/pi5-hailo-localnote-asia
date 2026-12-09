@@ -146,6 +146,8 @@ class ZeroSplicer:
 def pause_cut_index(samples: np.ndarray, sr: int = 16000, min_s: float = 4.0, max_s: float = 9.5,
                     win_ms: float = 200.0, hop_ms: float = 20.0) -> int:
     """在 [min_s, max_s] 範圍內找能量最低的 win_ms 視窗，回傳其中心的樣本索引，作為 STT 切片切點。
+    輸入比 min_s 加一個視窗還短時回傳 min(max_s × sr, 長度)，可能小於 min_s (P141c 補文件；兩個呼叫端的窗口都至少 max_s，走不到)。
+    能量相同的視窗取最前面那個；改成累加和會讓週期訊號 (220 Hz 正弦波) 選到別的視窗 (P141c 比對)，所以照舊用 np.convolve。
 
     2026-10-22 e2e 實測 (raspi678, Hailo-10H Whisper-Small)：固定每 8 秒硬切常落在句中，Whisper 從半句開始解碼時
     容易提早輸出 EOT，整段只剩一兩個字 (例：8 秒內容只轉出「第一」)。改為停頓處切點後，轉出字數 243→271/277。
