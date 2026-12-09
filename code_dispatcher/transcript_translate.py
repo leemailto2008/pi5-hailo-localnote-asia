@@ -197,6 +197,9 @@ _EN_NUM_WORDS.update({w: i + 1 for i, w in enumerate(
     "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth "
     "sixteenth seventeenth eighteenth nineteenth twentieth".split())})
 _EN_NUM_WORDS.update({"half": 2, "halves": 2, "thirds": 3, "quarter": 4, "quarters": 4, "fifths": 5})
+# P125：單獨的 thirtieth…ninetieth 也是數 (「June thirtieth」→「6月30日」原本 30 被當成多編、保留原文)
+_EN_NUM_WORDS.update({"thirtieth": 30, "fortieth": 40, "fiftieth": 50, "sixtieth": 60, "seventieth": 70, "eightieth": 80,
+                      "ninetieth": 90})
 
 
 def number_values(text: str, words: bool = False) -> List[float]:
@@ -952,27 +955,82 @@ _EN_UNIT_WORDS = {w: i for i, w in enumerate("zero one two three four five six s
                                              "fourteen fifteen sixteen seventeen eighteen nineteen".split())}
 _EN_TENS_WORDS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
 _EN_ORDINAL_UNITS = {w: i for i, w in enumerate("first second third fourth fifth sixth seventh eighth ninth".split(), 1)}
+# P125：tenth…nineteenth、twentieth…ninetieth 只能是一串的最後一個詞 (one hundred twentieth → 120th；
+# 原本不認這些詞，只換前半「the 100 twentieth anniversary」)。hundredth／thousandth 不收 (one hundredth 是分數)
+_EN_ORDINAL_TENS = {w: i for i, w in enumerate("tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth "
+                                               "eighteenth nineteenth".split(), 10)}
+_EN_ORDINAL_TENS.update({"twentieth": 20, "thirtieth": 30, "fortieth": 40, "fiftieth": 50, "sixtieth": 60, "seventieth": 70,
+                         "eightieth": 80, "ninetieth": 90})
 _EN_SCALE_WORDS = {"hundred": 100, "thousand": 1000, "million": 10 ** 6, "billion": 10 ** 9}
-_EN_NUM_TOKEN = "|".join(sorted([*_EN_UNIT_WORDS, *_EN_TENS_WORDS, *_EN_ORDINAL_UNITS, *_EN_SCALE_WORDS], key=len, reverse=True))
-_EN_NUM_RUN_RE = re.compile(rf"\b(?:{_EN_NUM_TOKEN})(?:(?:[\s-]+and)?[\s-]+(?:{_EN_NUM_TOKEN}))+\b", re.IGNORECASE)
+_EN_NUM_TOKEN = "|".join(sorted([*_EN_UNIT_WORDS, *_EN_TENS_WORDS, *_EN_ORDINAL_UNITS, *_EN_ORDINAL_TENS, *_EN_SCALE_WORDS],
+                                key=len, reverse=True))
+# P125：最前面的 a／an 後面是 hundred／thousand／million／billion、而且後面還有數字詞時一起收 (a hundred and fifty、a hundred thousand)；
+# 單獨的「a hundred」不到兩個詞，照舊不算一串
+_EN_NUM_RUN_RE = re.compile(rf"\b(?:an?\s+(?=(?:hundred|thousand|million|billion)\b))?(?:{_EN_NUM_TOKEN})"
+                            rf"(?:(?:[\s-]+and)?[\s-]+(?:{_EN_NUM_TOKEN}))+\b", re.IGNORECASE)
+_EN_SCALE_ORDINAL_AFTER_RE = re.compile(r"[\s-]+(?:hundredth|thousandth|millionth|billionth)s?\b", re.IGNORECASE)
 _EN_A_SCALE_RE = re.compile(r"\ban?\s+(hundred|thousand|million|billion)\b", re.IGNORECASE)
 
 
 def en_compound_numbers(text: str) -> List[float]:
     """英文連著兩個以上的數字詞合成的數值：twenty-two → 22、twenty second → 22、two hundred → 200、
-    one hundred and fifty thousand → 150000；另收「a hundred／a thousand」。合不成一個數的整串不回傳。"""
-    out = [float(_EN_SCALE_WORDS[m.group(1).lower()]) for m in _EN_A_SCALE_RE.finditer(text or "")]
-    for m in _EN_NUM_RUN_RE.finditer(text or ""):
-        v = _en_run_value([x for x in re.split(r"[\s-]+", m.group(0).lower()) if x != "and"])
-        if v is not None:
+    one hundred and fifty thousand → 150000；另收「a hundred／a thousand」。合不成一個數的整串不回傳。
+    P125：a hundred and fifty → 150 (另外照舊有 100)。整串之外，裡面各自成數的段也收 (只會多認、不會少認)：
+    序數詞後面切開的各段 (April first two thousand twenty six → 2026，原本整串合不成、2026 被當成多編)；
+    合不成一個數、或看得出是範圍 (_en_run_is_range) 時 and 隔開的各段 (between two thousand and three thousand → 2000、3000)。"""
+    text = text or ""
+    out = [float(_EN_SCALE_WORDS[m.group(1).lower()]) for m in _EN_A_SCALE_RE.finditer(text)]
+    seen: set = set()                                   # 同一串裡同一個數只收一次
+
+    def add(words: Sequence[str]) -> Optional[int]:
+        v = _en_run_value(words) if len(words) >= 2 else None
+        if v is not None and float(v) not in seen:
+            seen.add(float(v))
             out.append(float(v))
+        return v
+    for m in _EN_NUM_RUN_RE.finditer(text):
+        seen.clear()
+        parts = _en_run_parts(m.group(0))
+        words = [x for x in parts if x != "and"]
+        v = add(words)
+        piece: List[str] = []
+        for i, w in enumerate(words):
+            piece.append(w)
+            if w in _EN_ORDINAL_UNITS or w in _EN_ORDINAL_TENS or i == len(words) - 1:
+                if len(piece) < len(words):
+                    add(piece)
+                piece = []
+        if "and" in parts and (v is None or _en_run_is_range(parts, text[:m.start()])):
+            sides = " ".join(parts).split(" and ")
+            for i in range(len(sides)):
+                for j in range(i, len(sides)):          # 連續幾段接起來 (one hundred and twenty｜and｜two hundred and fifty)
+                    add(" ".join(sides[i:j + 1]).split())
     return out
 
 
+def _en_run_parts(raw: str) -> List[str]:
+    """一串英文數字詞拆成小寫的詞 (and 留著)；最前面的 a／an (a hundred and fifty) 當成 one。"""
+    parts = re.split(r"[\s-]+", raw.lower())
+    if parts[0] in ("a", "an"):
+        parts[0] = "one"
+    return parts
+
+
+def _en_run_is_range(parts: Sequence[str], before: str) -> bool:
+    """這一串的 and 不是一個數裡面的 and (P125)：前面是 between (between five hundred and one thousand 原本換成 501,000)，
+    或 and 接在十位／個位後面 (between fifty and one hundred 原本換成 5,100；一個數裡面的 and 只接在 hundred／thousand／million 後面)。"""
+    if "and" not in parts:
+        return False
+    if re.search(r"\bbetween\s+$", before, re.IGNORECASE):
+        return True
+    return any(p == "and" and parts[i - 1] not in _EN_SCALE_WORDS for i, p in enumerate(parts))
+
+
 def _en_run_value(words: Sequence[str]) -> Optional[int]:
-    """一串英文數字詞合成的數；合不成一個數回傳 None (one two three、two twenty、twenty twenty-four)。"""
-    total = cur = 0
-    for w in words:
+    """一串英文數字詞合成的數；合不成一個數回傳 None (one two three、two twenty、twenty twenty-four)。
+    P125：thousand／million／billion 要由大到小 (two thousand three thousand 原本算成 5000)。"""
+    total = cur = last_scale = 0
+    for i, w in enumerate(words):
         low = cur % 100
         if w in _EN_SCALE_WORDS:
             if cur == 0 or (w == "hundred" and cur > 99):
@@ -980,11 +1038,18 @@ def _en_run_value(words: Sequence[str]) -> Optional[int]:
             if w == "hundred":
                 cur *= 100
             else:
+                if last_scale and _EN_SCALE_WORDS[w] >= last_scale:
+                    return None
+                last_scale = _EN_SCALE_WORDS[w]
                 total, cur = total + cur * _EN_SCALE_WORDS[w], 0
         elif w in _EN_TENS_WORDS:
             if low:
                 return None
             cur += _EN_TENS_WORDS[w]
+        elif w in _EN_ORDINAL_TENS:
+            if low or i != len(words) - 1:
+                return None
+            cur += _EN_ORDINAL_TENS[w]
         else:
             v = _EN_UNIT_WORDS[w] if w in _EN_UNIT_WORDS else _EN_ORDINAL_UNITS[w]
             if low and not (low >= 20 and low % 10 == 0 and 1 <= v <= 9):   # 個位數只能接在 twenty…ninety 後面
@@ -1003,19 +1068,47 @@ def en_number_words_to_digits(text: str) -> str:
     .228 qwen3:4b 同 6 句各 3 次：寫成字只有 6/18 次數值譯對 (八十萬 → 八百萬、22 人 → 25 人)，寫成阿拉伯數字 18/18。
     只換合得成一個數的一串；單一個詞不換 (thirty seats 模型譯得對；換了「two-way」「two cents」這類說法會被數值檢查要求譯文有 2)。
     不換：合不成一個數的 (one two three、Seven Eleven、two twenty)、小數 (two point five)、
-    前面不是月份的「… second」(thirty second timeout 是 30 秒，不是第 32)。"""
+    前面不是月份的「… second」(thirty second timeout 是 30 秒，不是第 32)。
+    P125 fuzz 另外不換 (原本會換錯)：範圍 (between five hundred and one thousand、fifty and one hundred，見 _en_run_is_range)、
+    有 zero (press zero five)、後面接複合詞 (twenty two-way radios；整串都用 hyphen 連的 twenty-four-hour、最後是
+    hundred／thousand 的 five hundred-unit 照換)、後面接 hundredth／thousandth (twenty five hundredths)、half a million and …。
+    序數詞是一個數的結尾，後面的另外算 (the first hundred units 不換；April first two thousand twenty six → April first 2,026)。
+    a hundred and fifty → 150 (單獨的 a hundred 照舊不換)；one hundred twentieth → 120th。"""
     def repl(m: "re.Match") -> str:
         raw, before, after = m.group(0), m.string[:m.start()], m.string[m.end():]
         if re.search(r"\bpoint\s*$", before, re.IGNORECASE) or re.match(r"\s*point\b", after, re.IGNORECASE):
             return raw
-        words = [w for w in re.split(r"[\s-]+", raw.lower()) if w != "and"]
+        return convert(raw, before, after)
+
+    def convert(raw: str, before: str, after: str) -> str:
+        found = list(re.finditer(r"[A-Za-z]+", raw))
+        for wm in found[:-1]:                                   # 序數詞後面還有詞：在序數詞後面切開，兩段各自換
+            if wm.group(0).lower() in _EN_ORDINAL_UNITS or wm.group(0).lower() in _EN_ORDINAL_TENS:
+                head, tail = raw[:wm.end()], raw[wm.end():]
+                lead = re.match(r"[\s-]+(?:and[\s-]+)?", tail, re.IGNORECASE).group(0)
+                return convert(head, before, tail + after) + lead + convert(tail[len(lead):], before + head + lead, after)
+        parts = _en_run_parts(raw)
+        words = [w for w in parts if w != "and"]
+        if len(words) < 2:
+            return raw
         if words[-1] == "second" and not _EN_MONTH_BEFORE_RE.search(before):
+            return raw
+        if _en_run_is_range(parts, before) or "zero" in words:
+            return raw
+        # 後面接「-字」：最後一個詞是 hundred／thousand／million (five hundred-unit) 或整串都用 hyphen 連 (twenty-four-hour) 才是這個數的複合詞
+        if re.match(r"-[A-Za-z]", after) and re.search(r"\s", raw) and words[-1] not in _EN_SCALE_WORDS:
+            return raw
+        if _EN_SCALE_ORDINAL_AFTER_RE.match(after):
+            return raw
+        if re.match(r"an?\s", raw, re.IGNORECASE) and re.search(r"\bhalf\s+$", before, re.IGNORECASE):   # half a million and …
             return raw
         v = _en_run_value(words)
         if v is None:
             return raw
         suffix = ""
-        if words[-1] in _EN_ORDINAL_UNITS:
+        if words[-1] in _EN_ORDINAL_TENS:
+            suffix = "th"
+        elif words[-1] in _EN_ORDINAL_UNITS:
             suffix = "th" if 10 <= v % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(v % 10, "th")
         return f"{v:,}{suffix}"
     return _EN_NUM_RUN_RE.sub(repl, text)
