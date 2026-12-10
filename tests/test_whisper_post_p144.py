@@ -206,11 +206,49 @@ def test_zh_outro_before_comma_kept(t):
     assert "字幕" in eg.postprocess_transcript(t)
 
 
-@pytest.mark.xfail(strict=True, reason="P144 反例 5：「字幕提供 by 名字」的名字固定吃 2–3 個漢字；切兩半的中日韓結果直接接起來 (engine.py:1320)，"
-                                       "前半的片尾字樣後面緊接後半的第一個字，兩字的名字會連後半的第一個字一起刪")
-def test_zh_outro_by_name_does_not_eat_next_piece():
-    out = eg.postprocess_transcript("韌體更新字幕提供 by 沈玥第二個議題是新版ERP系統上線")
-    assert "第二個議題" in out
+class _FakeS2T:
+    def __init__(self, replies):
+        self.replies, self.calls = list(replies), []
+
+    def generate_all_text(self, **kw):
+        self.calls.append(kw)
+        return self.replies.pop(0)
+
+
+def _split_engine(monkeypatch, replies):
+    """假的 Hailo Whisper-Medium：切兩半時每一半依序回 replies (同 test_whisper_engine 的 fake_engine)。"""
+    import enum
+    import sys
+    import types
+    genai = types.ModuleType("hailo_platform.genai")
+    genai.Speech2TextTask = enum.Enum("Speech2TextTask", {"TRANSCRIBE": "transcribe", "TRANSLATE": "translate"})
+    monkeypatch.setitem(sys.modules, "hailo_platform", types.ModuleType("hailo_platform"))
+    monkeypatch.setitem(sys.modules, "hailo_platform.genai", genai)
+    e = object.__new__(eg.HailoWhisperEngine)
+    e.hef_path, e.group_id, e._vdevice, e._initialized = "Whisper-Medium.hef", None, None, True
+    e._s2t = _FakeS2T(replies)
+    return e
+
+
+def _speech9():
+    t = np.arange(SR * 9) / SR
+    return (0.2 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+
+
+@pytest.mark.parametrize("first,second,gone,kept", [
+    ("韌體更新字幕提供 by 沈玥", "第二個議題是新版ERP系統上線", "字幕", "第二個議題"),          # 兩字名不吃後半的第一個字
+    ("韌體更新字幕提供 by 余天宇", "第二個議題是新版ERP系統上線", "字幕", "第二個議題"),
+    ("韌體更新字幕製作", "第二個議題是新版ERP系統上線", "字幕", "韌體更新第二個議題"),         # 沒有 by 也刪得到
+    ("The harbor was closed. Thanks for watching!", "The next topic is the budget.", "watching", "next topic"),
+], ids=["by-2", "by-3", "no-by", "en"])
+def test_outro_at_end_of_first_half_removed_without_eating_second(monkeypatch, first, second, gone, kept):
+    """P144 反例 5 (P148 修)：切兩半時前半結尾的片尾字樣先各自去掉再接 (中日韓直接接，原本「沈玥第」被當成三字名一起刪)。
+    raw_text 照舊是模型原始輸出接起來。"""
+    e = _split_engine(monkeypatch, [first, second])
+    r = e.transcribe(_speech9(), language="zh" if "議題" in second else "en", repetition_penalty=1.1)
+    assert len(e._s2t.calls) == 2
+    assert gone not in r["text"].lower() and kept in r["text"], r["text"]
+    assert first in r["raw_text"]
 
 
 @pytest.mark.xfail(strict=True, reason="P144 附帶反例 6：英文短句 (英文字母 < 20) 的「, 」被停頓雜訊規則換成全形「，」，"

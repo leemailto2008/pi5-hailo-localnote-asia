@@ -930,6 +930,14 @@ _OUTRO_ZH_RE = re.compile(r"字幕君|字幕提供者(?:\s*by\s*[一-鿿]{2,3})?
                           r"|字幕(?:提供|製作|制作)(?:\s*by\s*[一-鿿]{2,3}|\s+[一-鿿]{2,3}(?=\s*$)|(?=\s*(?:$|[，。,.!！?？])))")
 
 
+def strip_outro(text: str) -> str:
+    """拿掉影片片尾字樣 (_OUTRO_EN_RE、_OUTRO_ZH_RE)；有拿掉時壓多餘空白。postprocess_transcript 與切兩半的每一半共用。"""
+    stripped = _OUTRO_ZH_RE.sub("", _OUTRO_EN_RE.sub(" ", text))
+    if stripped == text:
+        return text
+    return re.sub(r"[ \t]{2,}", " ", stripped).strip()
+
+
 def postprocess_transcript(raw_text: str, language: Optional[str] = None) -> str:
     """模型原始輸出 → 引擎交出的文字 (提示詞外漏、停頓雜訊、重複字、OpenCC 台灣繁體、fix_meeting_terms)。
     獨立成函式讓 tools/e2e/stage_cer.py 用同一份程式重放存下的原始輸出 (2026-11-30)。
@@ -941,9 +949,7 @@ def postprocess_transcript(raw_text: str, language: Optional[str] = None) -> str
         if filter_word in final_text:
             final_text = final_text.replace(filter_word, "").strip()
     # 影片片尾幻覺 (FLEURS en split 9.5：WER 11.30 → 10.88%；小聲原音 11.73 → 10.89%)
-    stripped = _OUTRO_ZH_RE.sub("", _OUTRO_EN_RE.sub(" ", final_text))
-    if stripped != final_text:   # 只在真的拿掉時壓空白 (下面「2 個以上空白 → ，」照舊處理其他輸出)
-        final_text = re.sub(r"[ \t]{2,}", " ", stripped).strip()
+    final_text = strip_outro(final_text)   # 只在真的拿掉時壓空白 (下面「2 個以上空白 → ，」照舊處理其他輸出)
 
     # Clean Unicode replacement character (\ufffd) and repeated pause noise artifacts
     final_text = final_text.replace("\ufffd", "").replace("\uFFFD", "")
@@ -1319,10 +1325,15 @@ class HailoWhisperEngine(WhisperEngineInterface):
                 joined = "".join(texts)
                 sep = "" if re.search(r"[぀-ヿ一-鿿가-힯]", joined) else " "   # 中日韓直接接、其他語言空一格
                 raw_text = sep.join(t.strip() for t in texts if t.strip())
+                # 片尾字樣 (多半冒在前半結尾) 每一半先各自拿掉再接 (P148，P144 反例 5)：中日韓直接接起來時「字幕提供 by 沈玥」
+                # 後面緊接後半的字，名字 [一-鿿]{2,3} 會連「第二個議題」的「第」一起吃；沒有 by 的「字幕製作」後面接字又不算句尾、刪不到。
+                # raw_text 照舊是模型原始輸出接起來 (stage_cer 的 S0)。
+                pp_input = sep.join(p for p in (strip_outro(t).strip() for t in texts) if p)
             else:
                 raw_text, lang_code = generate(audio_data, lang_code)
+                pp_input = raw_text
 
-            final_text = postprocess_transcript(raw_text or "", "en" if translate else lang_code)
+            final_text = postprocess_transcript(pp_input or "", "en" if translate else lang_code)
 
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             return {
