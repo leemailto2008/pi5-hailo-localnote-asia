@@ -107,7 +107,7 @@
 - **嚴格禁忌 1 (禁止錄音中執行推論):** 
   - 錄音進行中（`is_recording == True`），**絕對禁止**在背景啟動 faster-whisper 或 CTranslate2 等 CPU/矩陣計算密集模型。OpenMP 多核心運算會引起記憶體匯流排與 CPU 爭搶，導致 `wireplumber` 錯過 7.5ms 時間窗口，噴發大量 `spa.bluez5.source.sco: decode failed: -3` 造成嚴重視訊碎裂與斷流。
   - **解決方案:** 錄音期間將 CPU 0/1 與記憶體頻寬 100% 獨占保留給音訊守護行程；待錄音結束退出 ffmpeg 後，再釋放全 4 核心（`cpu_threads=4`）進行高精度全軌 STT。
-  - **2026-11-13 例外（實測）：** 即時稿 SenseVoice（`sv_worker`，綁 CPU 2、3、nice 10、2 執行緒）錄音中跑，藍牙 CVSD 10 分封包到達 99.9%、補靜音 0.1%（Whisper 100.0%／0.0%），沒變差，所以放行。其他 CPU 推論（faster-whisper、高精度稿、MacBERT、評估）錄音中仍禁止。
+  - **2026-11-13 例外（實測）：** 即時稿 SenseVoice（`sv_worker`，綁 CPU 2、3、nice 10、2 執行緒）錄音中跑，藍牙 CVSD 10 分封包到達 99.9%、補靜音 0.1%（Whisper 100.0%／0.0%），沒變差，所以放行。**12-07 起 Qwen3-ASR 即時稿 (qwen_worker，同樣綁 CPU 2、3、nice 10、2 執行緒) 也是錄音中的 CPU 推論**：0.6B 藍牙 10 分封包到達 99.9%、decode failed 0 (`tools/qwen_asr/README.md`)；1.7B 當即時稿在藍牙沒量過，也沒有像 `PI5_LIVE_SV_ON_BT` 的開關 (12-10 P145 文件 #5)。其他 CPU 推論（faster-whisper、高精度稿、MacBERT、評估）錄音中仍禁止。
 - **嚴格禁忌 2 (禁止錄音中執行 HCI 指令):**
   - 錄音期間**絕對禁止**呼叫 `hcitool lq`、`hcitool rssi` 或高頻 `bluetoothctl info` 輪詢。HCI 控制指令會直接阻塞 UART 佇列，導致 SCO 封包丟失引發斷流與 DC 偏移跳變暴音 (Transient Click Artifact)。
   - **解決方案:** 在 `voice_streaming.py` 實裝 `is_any_recording_active()` 全域守衛；API 端點若處於錄音中直接回傳記憶體快取。

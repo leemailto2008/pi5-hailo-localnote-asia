@@ -7,10 +7,11 @@ asr_language.py — 語音語系設定（2026-11-20 使用者要求可選）。
   - 引擎：whisper (Hailo Whisper，NPU)、sensevoice (SenseVoiceSmall，CPU)、qwen06／qwen17 (Qwen3-ASR-0.6B／1.7B，CPU，見 qwen_worker)。
   - 每個語系都照網頁選的引擎；唯一的例外是引擎不支援那個語系 (SenseVoiceSmall 只認得中／英／粵／日／韓，選 fr／es／ms／ar 會出亂碼)
     → 那一場改用 Hailo Whisper (engine_supports／live_engine_for)，網頁會標出來。
-  - Hailo Whisper 即時稿＋SenseVoice 高精度稿＋SenseVoice 不支援的語系：高精度稿整份用 Whisper 即時稿的文字
-    (refine_transcript.apply_whisper_live，force=True)，分說話人照舊。
+  - Hailo Whisper 或 Qwen3-ASR 即時稿＋SenseVoice 高精度稿＋SenseVoice 不支援的語系：高精度稿整份用即時稿的文字
+    (.live_whisper.json 的片；refine_transcript.apply_whisper_live，force=True)，分說話人照舊。(12-10 P145 文件 #4：Qwen 也走這條)
   - auto 且即時稿是 SenseVoice 才做外語比對 (sv_lang_guard；Qwen3-ASR、Whisper 自己會判斷語言)；選定語系時即時稿、高精度稿固定這個語言。
-    yue／ja／ko 的高精度稿照用 SenseVoice，ja／ko 不做簡轉繁。
+    ja／ko 不做簡轉繁。高精度稿的引擎照網頁「📄 高精度逐字稿」的選擇 (refine_transcript.resolve_refine_engine，12-07 起可選)，
+    不再固定 SenseVoice (12-10 P145 文件 #3 更正 11-30 的說法)。
   - 翻譯：即時翻譯選「自動」時，語系 zh 翻英文、其他語系翻中文 (live_translate.target_for)。
 """
 
