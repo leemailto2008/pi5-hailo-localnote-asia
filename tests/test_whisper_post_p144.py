@@ -200,9 +200,9 @@ def test_en_outro_before_capitalized_word_mid_sentence_kept(t):
     assert "for watching" in eg.postprocess_transcript(t).lower()
 
 
-@pytest.mark.xfail(strict=True, reason="P144 反例 4：「字幕製作／提供」後面接逗號就刪 (逗號不是句末)")
 @pytest.mark.parametrize("t", ["我們負責字幕製作，配音由外包。", "這部影片的字幕提供，交給小王。"], ids=["zhizuo", "tigong"])
 def test_zh_outro_before_comma_kept(t):
+    """P144 反例 4 (P148 修)：逗號不是句末，「字幕製作，配音由外包」是真的講話。"""
     assert "字幕" in eg.postprocess_transcript(t)
 
 
