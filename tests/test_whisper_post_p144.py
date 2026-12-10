@@ -193,10 +193,10 @@ def test_zh_outro_word_mid_sentence_kept(a, word, nxt):
     assert word in out
 
 
-@pytest.mark.xfail(strict=True, reason="P144 反例 3：Thanks for watching 後面接大寫開頭的字 (人名、專有名詞) 就當成下一句，句中也刪")
 @pytest.mark.parametrize("t", ["I want to say thanks for watching Netflix with me last night.",
                                "We should thank you for watching Kevin's demo this morning."], ids=["netflix", "kevin"])
 def test_en_outro_before_capitalized_word_mid_sentence_kept(t):
+    """P144 反例 3 (P148 修)：片尾字樣要自己是一句的開頭才刪；「say thanks for watching Netflix」是句中。"""
     assert "for watching" in eg.postprocess_transcript(t).lower()
 
 

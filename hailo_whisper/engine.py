@@ -924,7 +924,12 @@ _SPECIAL_TOKEN_RE = re.compile(r"<\|[0-9A-Za-z_.]{1,20}\|>")
 # 「訂閱」不收：粵語 podcast 真的說「記得要訂閱我嘅 channel」，「訂閱18個議題」是「第18個議題」聽錯。
 # P65 (Mac 審查)：只在一句的結尾才拿——後面是句末標點、大寫開頭的下一句或結尾；「Thanks for watching the demo」
 # 「字幕製作的費用」「完成字幕製作和配音」是真的講話，不拿 (原本整段挖掉)
-_OUTRO_EN_RE = re.compile(r"\s*\b(?:thanks|thank you)(?: so much| very much)? for watching\b(?:[!.。]|(?=\s+(?-i:[A-Z]))|(?=\s*$))", re.I)
+# P148 (P144 反例 3)：「後面接大寫開頭的字」原本當成下一句開始，人名、專有名詞也是大寫 (「I want to say thanks for watching Netflix」
+# 被刪成「I want to say Netflix」) → 這一支要片尾字樣自己是一句的開頭 (字串開頭或句末標點後面) 才拿。
+# 自己帶句末標點 (「The reported problem is Thanks for watching! Bluetooth…」12-04 實例) 或在結尾的照舊拿。
+_OUTRO_EN_PHRASE = r"\s*\b(?:thanks|thank you)(?: so much| very much)? for watching\b"
+_OUTRO_EN_RE = re.compile(_OUTRO_EN_PHRASE + r"(?:[!.。]|(?=\s*$))"
+                          r"|(?:^|(?<=[.!?。！？]))" + _OUTRO_EN_PHRASE + r"(?=\s+(?-i:[A-Z]))", re.I)
 # 「字幕提供者」「字幕君」不是會議用語，句中也拿 (FLEURS「並在白俄字幕提供者的支持」)
 # P148 (P144 反例 4)：沒有 by 的「字幕製作／提供」只在句末標點或結尾前才拿；逗號不是句末 (「我們負責字幕製作，配音由外包」是真話)
 _OUTRO_ZH_RE = re.compile(r"字幕君|字幕提供者(?:\s*by\s*[一-鿿]{2,3})?"
@@ -949,11 +954,13 @@ def postprocess_transcript(raw_text: str, language: Optional[str] = None) -> str
     for filter_word in ("No Hallucination.", "Verbatim speech transcription", "no hallucination", "繁體中文逐字稿", "無幻覺"):
         if filter_word in final_text:
             final_text = final_text.replace(filter_word, "").strip()
+    # Unicode replacement character (\ufffd) 先清掉 (P148：片尾字樣「要在句首」的判斷看前一個字，「meeting.� Thanks」
+    # 原本第一次不算句首、清掉 � 後第二次才拿，做兩次結果不同)
+    final_text = final_text.replace("\ufffd", "").replace("\uFFFD", "")
     # 影片片尾幻覺 (FLEURS en split 9.5：WER 11.30 → 10.88%；小聲原音 11.73 → 10.89%)
     final_text = strip_outro(final_text)   # 只在真的拿掉時壓空白 (下面「2 個以上空白 → ，」照舊處理其他輸出)
 
-    # Clean Unicode replacement character (\ufffd) and repeated pause noise artifacts
-    final_text = final_text.replace("\ufffd", "").replace("\uFFFD", "")
+    # repeated pause noise artifacts
     # 數字範圍「3 - 5」先收成「3-5」，不被下一行當成停頓雜訊改成「3，5」(2026-11-23 修正：範圍變兩個數)
     final_text = re.sub(r"(?<=\d)\s*-\s*(?=\d)", "-", final_text)
     final_text = re.sub(r"([,\-\s]{2,})+", "，", final_text)
