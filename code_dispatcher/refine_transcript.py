@@ -538,7 +538,7 @@ def decode_alt_engine(samples, engine: str, live_text: Optional[Sequence[Dict[st
       - 即時稿是同一個引擎 (片上的 eng；沒有 eng＝whisper) → 沿用即時稿文字；
       - 引擎是 Qwen3-ASR 而這片沒有可沿用的文字 → 重新辨識 (能量快篩判定的靜音片不送，同即時稿)；
         比 ALT_SLICE_SPLIT_S 長的片 (尾端逾時沒轉完、load_live_asr 補的 tail 片可能好幾分鐘) 先照停頓切成 4–9.5 s 一段一段送；
-      - 引擎是 whisper 而這片沒有文字 → 留空 (NPU 不重跑)。
+      - 引擎是 whisper 而這片沒有文字 → 留空 (NPU 不重跑)；Qwen3-ASR 這台不能用而沿用同一個模型的即時稿 (resolve_refine_engine) 時也留空。
     transcribe_fn(音訊, 引擎, 語系) → 文字：只給測試替換 Qwen3-ASR 用。"""
     from audio_splice import live_slice_is_quiet
     slices = ([(int(s["s"]), int(s["s"]) + int(s["n"])) for s in live_text] if live_text else pause_slices(samples))
@@ -548,8 +548,15 @@ def decode_alt_engine(samples, engine: str, live_text: Optional[Sequence[Dict[st
     worker = None
     if transcribe_fn is None and is_qwen:
         import qwen_worker as _qw
-        worker = _qw.qwen_worker
-        transcribe_fn = lambda audio, eng, lang: worker.transcribe(audio, eng, lang).get("text", "")   # noqa: E731
+        unavailable = _qw.check_available(engine) if same_engine else None
+        if unavailable:
+            # P148 (P145 矛盾 2)：resolve_refine_engine 在這台的 Qwen3-ASR 不能用、但即時稿是同一個模型時選「整份沿用」；
+            # 即時稿沒有文字的片 (尾端逾時沒轉完等) 留空，同 Whisper 沿用 (原本照樣叫 qwen_worker → RuntimeError，整份高精度稿失敗)
+            logger.info("[refine] %s unavailable (%s): reuse live text only, slices without text stay empty", engine, unavailable)
+            is_qwen = False
+        else:
+            worker = _qw.qwen_worker
+            transcribe_fn = lambda audio, eng, lang: worker.transcribe(audio, eng, lang).get("text", "")   # noqa: E731
     decoded: List[Tuple[int, int, str, str, List[str], List[float]]] = []
     reused = 0
     try:

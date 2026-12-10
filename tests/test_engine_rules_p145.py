@@ -339,13 +339,14 @@ def test_main_start_refine_checks_enabled_before_running():
 
 
 # ======================= 沿用即時稿、但這台的 Qwen3-ASR 不能用 =======================
-@pytest.mark.xfail(strict=True, reason="P145 矛盾 2：resolve_refine_engine 在 Qwen3-ASR 不能用、但即時稿是同一個模型時回「整份沿用」(refine_transcript.py:380–384)；"
-                                       "decode_alt_engine 碰到即時稿沒有文字的片 (尾端逾時沒轉完等) 還是叫 qwen_worker → RuntimeError，整份高精度稿失敗")
 def test_refine_reuse_when_qwen_unavailable_does_not_call_worker(monkeypatch):
+    """P145 矛盾 2 (P148 修)：resolve_refine_engine 在 Qwen3-ASR 不能用、即時稿是同一個模型時回「整份沿用」；
+    即時稿沒有文字的片 (尾端逾時沒轉完等) 留空，不叫 qwen_worker (原本 RuntimeError、整份高精度稿失敗)。"""
     import numpy as np
     monkeypatch.setattr(qw, "check_available", lambda engine: "測試：這台沒裝")      # 也保證不會真的啟動常駐程式
     engine, note = rt.resolve_refine_engine("qwen06", [{"s": 0, "n": 16000, "wtext": "x", "eng": "qwen06"}], "測試：這台沒裝")
     assert (engine, note) == ("qwen06", "")
     samples = (0.1 * np.random.default_rng(0).standard_normal(16000 * 3)).astype(np.float32)
     live = [{"s": 0, "n": 16000, "wtext": "第一片", "eng": "qwen06"}, {"s": 16000, "n": 32000, "eng": "qwen06"}]   # 第二片沒有文字
-    rt.decode_alt_engine(samples, engine, live, "zh")
+    out = rt.decode_alt_engine(samples, engine, live, "zh")
+    assert [t for _a, _b, t, *_ in out] == ["第一片"]                                 # 沒文字的片留空 (同 Whisper 沿用，P148 修)
