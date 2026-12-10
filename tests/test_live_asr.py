@@ -125,6 +125,23 @@ def test_bt_chunk_follows_engine_actually_used_on_bluetooth():
     assert vp.live_chunk_sec_bt("sensevoice", "Whisper-Small.hef", "zh", sv_on_bt=False) == 8.0
 
 
+def test_usb_chunk_follows_engine_actually_used_on_usb():
+    """12-11：USB 收音＋Whisper-Medium＋中文也用 3–7 s (三份 USB 母帶重放 S0 3–7 s 7.80／7.25／8.71% vs 4–9.5 s＋切兩半 8.96／10.17／11.13%)；
+    只量過中文，外語照舊 4–9.5 s；SenseVoice／Qwen3-ASR 在 USB 照常可用 (藍牙的 sv_on_bt 不影響 USB)。"""
+    M = "Whisper-Medium.hef"
+    assert vp.is_usb_source("alsa_input.usb-GS3_GS3_20180508-00.analog-stereo")
+    assert vp.is_usb_source("alsa_input.usb-GeneralPlus_USB_Audio_Device-00.mono-fallback")
+    assert not vp.is_usb_source("bluez_input.A0_D1_2A_42_12_34.0") and not vp.is_usb_source("ln_null_sink.monitor")
+    assert not vp.is_usb_source("file:/tmp/usb.wav") and not vp.is_usb_source("alsa_input.platform-sound.analog-stereo")
+    assert not vp.is_usb_source("") and not vp.is_usb_source(None)
+    assert vp.live_chunk_sec_usb("whisper", M, "zh") == 5.5 and vp.live_chunk_sec_usb("whisper", M, "auto") == 5.5
+    assert vp.live_chunk_sec_usb("whisper", M, "en") == 8.0 and vp.live_chunk_sec_usb("whisper", M, "ja") == 8.0
+    assert vp.live_chunk_sec_usb("sensevoice", M, "zh") == 8.0                      # USB 照樣用 SenseVoice
+    assert vp.live_chunk_sec_usb("sensevoice", M, "zh", sv_available=False) == 5.5  # 用不了 → Whisper-Medium＋中文
+    assert vp.live_chunk_sec_usb("qwen06", M, "zh", qwen_available=False) == 5.5
+    assert vp.live_chunk_sec_usb("whisper", "Whisper-Small.hef", "zh") == 8.0
+
+
 def test_meeting_uses_bt_chunk_of_actual_engine():
     """meeting_minutes 的藍牙切片長度和決定引擎用同一份「這台能不能用」(check_engine_ok)，不再看網頁選的引擎。"""
     import inspect

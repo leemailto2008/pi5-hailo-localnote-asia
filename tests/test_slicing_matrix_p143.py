@@ -41,13 +41,17 @@ def _g(x):
 
 
 def cell(pref, lang, src, model, sv_on_bt=True, sv_available=True, qwen_available=True):
-    """meeting_minutes 的流程：live_expected → live_asr_engine → chunk_sec (只有 bluez 用 chunk_sec_bt；12-10 起看藍牙時實際會用的引擎，
-    live_chunk_sec_bt) → slice_bounds → split。"""
+    """meeting_minutes 的流程：live_expected → live_asr_engine → chunk_sec (bluez 用 chunk_sec_bt、USB 用 chunk_sec_usb；看那種收音時實際會用的引擎，
+    live_chunk_sec_bt (12-10)／live_chunk_sec_usb (12-11)) → slice_bounds → split。"""
     from hailo_whisper import engine as he
     expected = al.live_engine_for(pref, lang)
     eng = vp.live_asr_engine(expected, src, sv_on_bt=sv_on_bt, sv_available=sv_available, qwen_available=qwen_available)
-    chunk = (vp.live_chunk_sec_bt(expected, model, lang, sv_on_bt=sv_on_bt, sv_available=sv_available, qwen_available=qwen_available)
-             if src.startswith("bluez") else 8.0)
+    if src.startswith("bluez"):
+        chunk = vp.live_chunk_sec_bt(expected, model, lang, sv_on_bt=sv_on_bt, sv_available=sv_available, qwen_available=qwen_available)
+    elif vp.is_usb_source(src):   # 12-11 起 USB 也看實際會用的引擎 (live_chunk_sec_usb；Whisper-Medium＋中文 3–7 s)
+        chunk = vp.live_chunk_sec_usb(expected, model, lang, sv_available=sv_available, qwen_available=qwen_available)
+    else:
+        chunk = 8.0
     (lo, hi), (flo, fhi) = vp.slice_bounds(chunk), vp.slice_bounds(chunk, first=True)
     split = "-"
     if eng == "whisper":
@@ -58,8 +62,8 @@ def cell(pref, lang, src, model, sv_on_bt=True, sv_available=True, qwen_availabl
 
 
 MATRIX = {
-    ("M", "whisper", "auto"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7'),
-    ("M", "whisper", "zh"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7'),
+    ("M", "whisper", "auto"): ('whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7'),
+    ("M", "whisper", "zh"): ('whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7'),
     ("M", "whisper", "yue"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
     ("M", "whisper", "en"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
     ("M", "whisper", "ja"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
@@ -163,7 +167,7 @@ FALLBACK = {
     # 12-10 (P143 #2／#12，Andrew「切法結果論、取最佳」)：回退到 Whisper-Medium＋中文＋藍牙也拿 3–7 s (同直接選 Whisper；12-03 藍牙 10 分 10.83 → 8.56%)
     ("sensevoice", "zh", "bt", "sv_on_bt=False"): "whisper:3-7/3-7:7",
     ("sensevoice", "auto", "bt", "sv_on_bt=False"): "whisper:3-7/3-7:7",
-    ("sensevoice", "zh", "usb", "sv_available=False"): "whisper:5-7/4-9.5:7",
+    ("sensevoice", "zh", "usb", "sv_available=False"): "whisper:3-7/3-7:7",   # 12-11：USB＋Medium＋中文 3–7 s (三份 USB 母帶重放)
     ("sensevoice", "en", "bt", "sv_on_bt=False"): "whisper:5-7/4-9.5:no",
     ("qwen06", "zh", "bt", "qwen_available=False"): "whisper:3-7/3-7:7",
     ("qwen17", "en", "null", "qwen_available=False"): "whisper:5-7/4-9.5:no",
@@ -235,7 +239,8 @@ def test_whisper_decode_language_table():
 # ---- 原始碼裡寫死的規則 (切片迴圈在 async 的錄音函式裡，沒辦法單獨呼叫，改用原始碼檢查) ----
 def test_recording_loop_rules_in_source():
     vsrc = _read("code_dispatcher/voice_pipeline.py")
-    assert 'if chunk_sec_bt and str(source_node).startswith("bluez"):' in vsrc          # 只有藍牙用 chunk_sec_bt
+    assert 'if chunk_sec_bt and str(source_node).startswith("bluez"):' in vsrc          # 藍牙用 chunk_sec_bt
+    assert "elif chunk_sec_usb and is_usb_source(source_node):" in vsrc                 # USB 用 chunk_sec_usb (12-11)
     assert "first_slice_pending = pcm16_is_quiet(slice_data)" in vsrc                     # 前一片是靜音片 → 下一片也用短切片
     assert "if pcm_chunk_callback and len(chunk_buffer) >= 16000:" in vsrc                # 片尾：剩 ≥ 16000 bytes (0.5 s) 才送 (is_final)，不到丟掉
     assert "slice_min_s, slice_max_s = slice_bounds(chunk_sec)" in vsrc
@@ -243,5 +248,7 @@ def test_recording_loop_rules_in_source():
     msrc = _read("code_dispatcher/meeting_minutes.py")
     assert ("chunk_sec_bt = live_chunk_sec_bt(live_expected, whisper_model, asr_lang, sv_available=ok[\"sv\"], qwen_available=ok[\"qwen\"])"
             in msrc)   # 12-10 起看藍牙時實際會用的引擎 (P143 #2／#12)
+    assert ("chunk_sec_usb = live_chunk_sec_usb(live_expected, whisper_model, asr_lang, sv_available=ok[\"sv\"], qwen_available=ok[\"qwen\"])"
+            in msrc and "chunk_sec_usb=chunk_sec_usb," in msrc)   # 12-11 USB
     assert "chunk_sec=8.0," in msrc and 'live_split[0] = live_split_override(rec_stats["source"], live_engine, whisper_model, asr_lang)' in msrc
     assert "if live_slice_is_quiet(pcm_np):" in msrc and "len(pcm_bytes) >= 16000" in msrc

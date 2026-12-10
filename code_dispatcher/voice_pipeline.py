@@ -94,6 +94,25 @@ def live_chunk_sec_bt(expected: str, whisper_model: str, language: str = "auto",
     return live_chunk_sec(engine, whisper_model, language)
 
 
+# USB 收音 (12-11)：Whisper-Medium＋中文也用 3–7 s。.228 12-10 晚上 USB 麥克風 (GS3) 錄的三份 10 分中文母帶，同母帶離線重放 S0：
+#   3–7 s 7.80／7.25／8.71%、4–9.5 s＋切兩半 (原本，同數位) 8.96／10.17／11.13%、4–9.5 s 不切 8.11／9.37／—。
+# 只量過中文 → 一樣只給 LIVE_CHUNK_LANGS (zh／auto)；數位直送／檔案直送照舊 4–9.5 s。
+USB_SOURCE_PROBE = "alsa_input.usb"
+
+
+def is_usb_source(node: Any) -> bool:
+    """PipeWire 的 USB 收音節點 (alsa_input.usb-…)。"""
+    s = str(node or "")
+    return s.startswith("alsa_input.") and "usb" in s.lower()
+
+
+def live_chunk_sec_usb(expected: str, whisper_model: str, language: str = "auto",
+                       sv_available: bool = True, qwen_available: bool = True) -> float:
+    """USB 收音的切片長度 (chunk_sec_usb)：和藍牙一樣看 USB 收音時實際會用的引擎 (選的引擎這台用不了會退回 Whisper)。"""
+    engine = live_asr_engine(expected, USB_SOURCE_PROBE, sv_available=sv_available, qwen_available=qwen_available)
+    return live_chunk_sec(engine, whisper_model, language)
+
+
 def live_split_override(source: str, engine: str, whisper_model: str, language: str = "auto") -> Optional[float]:
     """即時切片送 Hailo Whisper 時要不要切兩半：Medium＋藍牙收音＋非中文語系、或 Medium＋英文 (任何收音) → 0 (不切)；其他 None (引擎預設)。
     英文數位也不切 (12-04)：同母帶重放 en_long WER 6.75 → 6.20%、en_short 3.00 → 2.25% (CER 7.11／7.17、2.39／1.96)；
@@ -1139,7 +1158,8 @@ async def record_audio_from_mic(
     chunk_sec: float = 5.0,
     finish_early_event: Optional[asyncio.Event] = None,
     stats_out: Optional[Dict[str, Any]] = None,
-    chunk_sec_bt: Optional[float] = None
+    chunk_sec_bt: Optional[float] = None,
+    chunk_sec_usb: Optional[float] = None
 ) -> bool:
     """
     Record audio from Bluetooth headset mic using ffmpeg with explicit hardware source routing.
@@ -1167,9 +1187,11 @@ async def record_audio_from_mic(
     from bt_link_stats import ArrivalMeter, sco_rx_packets
 
     source_node = await ensure_bluetooth_recording_ready()
-    # chunk_sec_bt：藍牙收音另用的切片長度 (Whisper-Medium 3–7 s，見 live_chunk_sec)；其他收音照 chunk_sec
+    # chunk_sec_bt／chunk_sec_usb：藍牙、USB 收音另用的切片長度 (Whisper-Medium＋中文 3–7 s，見 live_chunk_sec)；其他收音照 chunk_sec
     if chunk_sec_bt and str(source_node).startswith("bluez"):
         chunk_sec = chunk_sec_bt
+    elif chunk_sec_usb and is_usb_source(source_node):
+        chunk_sec = chunk_sec_usb
     if stats_out is not None:
         stats_out["chunk_sec"] = chunk_sec   # 和 source 同時設好，meeting_minutes 看到 source 時就有
         stats_out["source"] = source_node   # 即時逐字稿引擎依收音來源決定 (live_asr_engine)

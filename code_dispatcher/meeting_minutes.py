@@ -34,7 +34,8 @@ if os.path.exists(_agent_dir) and _agent_dir not in sys.path:
 from voice_memory import get_in_memory_cache_dir
 from last_meeting import load_last_meeting, save_last_meeting
 from voice_pipeline import (LIVE_SKIP_PEAK, LIVE_SKIP_RMS, NoMicrophoneError, live_asr_engine, live_slice_is_quiet,
-                            live_chunk_sec_bt, live_split_override, live_uses_npu, load_live_asr_preference, record_audio_from_mic,
+                            live_chunk_sec_bt, live_chunk_sec_usb, live_split_override, live_uses_npu, load_live_asr_preference,
+                            record_audio_from_mic,
                             slice_bounds, source_kind,
                             speech_to_text,
                             speech_to_text_live)
@@ -1786,9 +1787,11 @@ class MeetingJobManager:
                     self.notify_status_update()
                 await chunk_queue.put((slice_data, is_final, time.time()))
 
-            # 藍牙收音的切片長度看「藍牙收音時實際會用的引擎」(Whisper-Medium＋中文 3–7 s；12-10 P143：回退到 Whisper 也一樣)；其他收音一律 8 (4–9.5 s)
+            # 藍牙／USB 收音的切片長度看「那種收音時實際會用的引擎」(Whisper-Medium＋中文 3–7 s；12-10 P143：回退到 Whisper 也一樣；
+            # USB 12-11 起)；其他收音 (數位直送、檔案直送) 一律 8 (4–9.5 s)
             ok = check_engine_ok()
             chunk_sec_bt = live_chunk_sec_bt(live_expected, whisper_model, asr_lang, sv_available=ok["sv"], qwen_available=ok["qwen"])
+            chunk_sec_usb = live_chunk_sec_usb(live_expected, whisper_model, asr_lang, sv_available=ok["sv"], qwen_available=ok["qwen"])
             self._record_task = asyncio.create_task(
                 record_audio_from_mic(
                     duration_sec,
@@ -1799,6 +1802,7 @@ class MeetingJobManager:
                     pcm_chunk_callback=_on_pcm_slice,
                     chunk_sec=8.0,
                     chunk_sec_bt=chunk_sec_bt,
+                    chunk_sec_usb=chunk_sec_usb,
                     finish_early_event=self._finish_early_event,
                     stats_out=rec_stats
                 )
