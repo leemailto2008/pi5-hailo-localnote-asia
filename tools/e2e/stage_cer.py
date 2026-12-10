@@ -138,13 +138,16 @@ def whisper_stages(slices, glossary):
 NO_SPACE_LANGS = ("zh", "ja", "ko", "yue")
 
 
-def words(text, spaced=False, numnorm=True):
+def words(text, spaced=False, numnorm=True, lang=None):
     """WER 的詞序列：數字正規化 (保留標點給斷詞用) → 台灣繁體 → 簡體 → jieba，丟掉沒有文字數字的詞。
-    spaced (英文等)：英文數字寫法統一、NFKC、轉小寫、取單字 (含 don't 這種縮寫)，不斷詞也不轉繁簡。"""
+    spaced (英文等)：英文數字寫法統一、NFKC、轉小寫、取單字 (含 don't 這種縮寫)，不斷詞也不轉繁簡。
+    lang (P153，預設 None＝照原本一律 en_num_norm)：給語系時用那個語系的數字寫法統一 (scoring.lang_num_norm：
+    fr／es／ms／ar 各自的，其他語系照 en_num_norm)。"""
     if spaced:
         import re
         # 數字寫法先統一 (scoring.en_num_norm：eight／8、15th／15、percent／%)，同中文 wer_num 用 cn2an 的用意
-        t = scoring.en_num_norm(text) if numnorm else unicodedata.normalize("NFKC", text or "").lower()
+        f = scoring.lang_num_norm(lang) if lang else scoring.en_num_norm
+        t = f(text) if numnorm else unicodedata.normalize("NFKC", text or "").lower()
         return re.findall(r"[^\W_]+(?:'[^\W_]+)*", t)
     import jieba
     import opencc
@@ -163,9 +166,9 @@ def words(text, spaced=False, numnorm=True):
 _T2S = None
 
 
-def wer_num(ref, hyp, spaced=False, numnorm=True):
+def wer_num(ref, hyp, spaced=False, numnorm=True, lang=None):
     from rapidfuzz.distance import Levenshtein
-    r, h = words(ref, spaced, numnorm), words(hyp, spaced, numnorm)
+    r, h = words(ref, spaced, numnorm, lang), words(hyp, spaced, numnorm, lang)
     return round(Levenshtein.distance(r, h) / max(1, len(r)), 4)
 
 
@@ -188,11 +191,13 @@ def align(ref, hyp):
     return ok, pos, inserted
 
 
-def compare(ref, before, after, n_examples=3, ctx=4, spaced=False):
+def compare(ref, before, after, n_examples=3, ctx=4, spaced=False, lang=None):
     """before → after 相對參考稿改對、改壞幾個字 (num_norm 後)。回傳 dict，含改壞／改對的例子。
     spaced (英文等)：先做 en_num_norm，和 CER 欄同一套正規化 (12-10：沒做時參考稿 eight、辨識稿 8 永遠對不上，
     刪掉別處一段字就讓數字附近的對齊換位置，en_long 每份都記「改壞 5」，數字統一後其實沒變差)。"""
-    n = (lambda t: scoring.num_norm(scoring.en_num_norm(t))) if spaced else scoring.num_norm
+    # lang (P153，預設 None＝照原本 en_num_norm)：給語系時用 scoring.lang_num_norm(lang)
+    sp_norm = scoring.lang_num_norm(lang) if lang else scoring.en_num_norm
+    n = (lambda t: scoring.num_norm(sp_norm(t))) if spaced else scoring.num_norm
     r, a, b = n(ref), n(before), n(after)
     ok_a, pos_a, ins_a = align(r, a)
     ok_b, pos_b, ins_b = align(r, b)
@@ -229,7 +234,9 @@ def generic_text(build, slices):
         engine.fix_meeting_terms = original
 
 
-def score_run(result_path, asr_path, fixture_path, polish=False):
+def score_run(result_path, asr_path, fixture_path, polish=False, lang_norm=False):
+    """lang_norm (P153，預設關＝和原本逐字相同)：英文以外的空白分字語言 (fr／es／ms／ar) 改用該語系的數字寫法統一
+    (scoring.lang_num_norm)；關的時候照原本一律 en_num_norm。"""
     with open(result_path, encoding="utf-8") as f:
         result = json.load(f)
     with open(asr_path, encoding="utf-8") as f:
@@ -238,6 +245,8 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
         fixture = json.load(f)
     lang = fixture.get("lang") or "zh"
     spaced = lang not in NO_SPACE_LANGS
+    norm_lang = lang if (lang_norm and spaced) else None
+    sp_norm = scoring.lang_num_norm(norm_lang) if norm_lang else scoring.en_num_norm
     ref = (" " if spaced else "").join(t for _, t in fixture["lines"])
     glossary = result.get("glossary_terms") or []
     build = stage_builder(asr["slices"])
@@ -257,13 +266,13 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
     for key, label in STAGES:
         if key not in texts:
             continue
-        cer = scoring.cer_num(scoring.en_num_norm(ref), scoring.en_num_norm(texts[key])) if spaced else scoring.cer_num(ref, texts[key])
+        cer = scoring.cer_num(sp_norm(ref), sp_norm(texts[key])) if spaced else scoring.cer_num(ref, texts[key])
         row = {"stage": key, "label": label, "cer_num": cer,
-               "wer_num": wer_num(ref, texts[key], spaced), "cer_raw": scoring.cer(ref, texts[key])}
+               "wer_num": wer_num(ref, texts[key], spaced, lang=norm_lang), "cer_raw": scoring.cer(ref, texts[key])}
         if spaced:   # 英文等：原始 WER (數字寫法不統一) 也記，和同事沒做正規化的量法比 (12-04)
             row["wer_raw"] = wer_num(ref, texts[key], spaced, numnorm=False)
         if prev is not None:
-            row.update(compare(ref, texts[prev], texts[key], spaced=spaced))
+            row.update(compare(ref, texts[prev], texts[key], spaced=spaced, lang=norm_lang))
         rows.append(row)
         prev = key
     from rapidfuzz.distance import Levenshtein
@@ -276,8 +285,9 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
             "record_source": (result.get("route") or {}).get("record") or "",
             "slices_without_raw": missing, "replay_vs_saved_chars": Levenshtein.distance(texts["S3"], saved),
             "saved_cer_num": (result.get("transcript_eval") or {}).get("cer_num"), "polish_note": polish_note,
-            "rows": rows, "generic": {"cer_num": scoring.cer_num(*((scoring.en_num_norm(ref), scoring.en_num_norm(plain)) if spaced else (ref, plain))),
-                        "wer_num": wer_num(ref, plain, spaced)}}
+            "rows": rows, "generic": {"cer_num": scoring.cer_num(*((sp_norm(ref), sp_norm(plain)) if spaced else (ref, plain))),
+                        "wer_num": wer_num(ref, plain, spaced, lang=norm_lang)},
+            **({"num_norm": sp_norm.__name__} if norm_lang else {})}
 
 
 def to_markdown(runs):
@@ -315,8 +325,10 @@ def main():
     ap.add_argument("--run", nargs=3, action="append", required=True, metavar=("E2E_JSON", "LIVE_ASR_JSON", "FIXTURE"))
     ap.add_argument("--polish", action="store_true", help="另算 MacBERT 快修 (套在 S3 上；Pi 閒置時才跑)")
     ap.add_argument("--out", default=None, help="寫出 <out>.json 與 <out>.md")
+    ap.add_argument("--lang-num-norm", action="store_true",
+                    help="(P153) fr／es／ms／ar 用該語系的數字寫法統一 (scoring.lang_num_norm)；預設照原本一律 en_num_norm")
     args = ap.parse_args()
-    runs = [score_run(*r, polish=args.polish) for r in args.run]
+    runs = [score_run(*r, polish=args.polish, lang_norm=args.lang_num_norm) for r in args.run]
     md = to_markdown(runs)
     print(md)
     if args.out:
