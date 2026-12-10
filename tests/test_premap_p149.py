@@ -325,10 +325,10 @@ _SEED_SCRIPT = ("import sys; sys.path[:0] = [sys.argv[1]]\n"
                 "print(apply_glossary('請張瑋下週交報告，王瑋負責品保。', ['張偉', '章偉'])[0])\n")
 
 
-@pytest.mark.xfail(strict=True, reason="P149 反例 2：兩個同音、同長度的詞彙 (張偉／章偉) 都能改同一處時，改成哪一個看 set 的順序 "
-                                       "(transcript_polish.apply_glossary 的 sorted(term_set, key=len))，每個行程的 PYTHONHASHSEED 不同結果就不同")
+# P149 反例 2 已修 (12-10 PC)：transcript_polish.apply_glossary 同字數照使用者填的順序
 def test_glossary_result_does_not_depend_on_hash_seed():
     env = {k: v for k, v in os.environ.items() if not k.startswith("PI5_")}
+    env["PYTHONIOENCODING"] = "utf-8"   # Windows 子行程預設用 cp950 印中文，父行程照 UTF-8 解會失敗 (12-10 PC)
     outs = set()
     for seed in range(8):
         env["PYTHONHASHSEED"] = str(seed)

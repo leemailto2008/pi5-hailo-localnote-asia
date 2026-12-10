@@ -208,7 +208,7 @@ def parse_glossary(raw: Any) -> List[str]:
 def apply_glossary(text: str, terms: Sequence[str],
                    protected: Sequence[Tuple[int, int]] = ()) -> Tuple[str, int]:
     """把逐字稿裡跟詞彙同音（每個字的拼音都相同，不計聲調；原文的字有破音也算）但字不同的地方換成詞彙。
-    長詞先比、不重疊；原文已經是某個詞彙的地方不動（兩個詞彙同音時不會互換）；protected（說話人標籤）不動。
+    長詞先比、不重疊；同字數照 terms 的順序 (先填的優先)；原文已經是某個詞彙的地方不動（兩個詞彙同音時不會互換）；protected（說話人標籤）不動。
     回傳 (新文字, 改了幾處)。"""
     if not text or not terms:
         return text, 0
@@ -229,7 +229,9 @@ def apply_glossary(text: str, terms: Sequence[str],
     term_set = set(terms)
     out = list(text)
     changed = 0
-    for term in sorted(term_set, key=len, reverse=True):
+    # 長詞先比；同字數照使用者填的順序 (sorted 穩定)。原本照 set 的順序，字串雜湊每個行程不同 → 兩個同音同字數的詞彙
+    # (張偉／章偉) 都能改同一處時，服務重啟前後、會後快修子行程結果會不一樣 (12-10 Mac P149 反例 2)。
+    for term in sorted(dict.fromkeys(terms), key=len, reverse=True):
         want = lazy_pinyin(term, style=Style.NORMAL)
         n = len(term)
         i = 0

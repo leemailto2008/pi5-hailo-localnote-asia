@@ -629,3 +629,13 @@ def test_polish_transcript_releases_memory_even_on_error(monkeypatch):
 
 def test_release_freed_memory_does_not_raise():
     tp.release_freed_memory("test")   # Linux 有 glibc 就真的 trim；開發機沒有 libc.so.6 就略過
+
+
+def test_apply_glossary_same_length_homophones_follow_user_order():
+    """12-10 Mac P149 反例 2：兩個同音、同字數的詞彙都能改同一處時，照使用者填的順序 (先填的優先)，
+    不再看 set 的順序 (每個行程的字串雜湊不同，服務重啟前後結果會不一樣)。"""
+    pytest.importorskip("pypinyin")
+    from transcript_polish import apply_glossary
+    assert apply_glossary("請張瑋下週交報告", ["張偉", "章偉"]) == ("請張偉下週交報告", 1)
+    assert apply_glossary("請張瑋下週交報告", ["章偉", "張偉"]) == ("請章偉下週交報告", 1)
+    assert apply_glossary("請張瑋和黃專元下週交報告", ["黃專員", "張偉", "章偉"])[0] == "請張偉和黃專員下週交報告"   # 長詞先比照舊
