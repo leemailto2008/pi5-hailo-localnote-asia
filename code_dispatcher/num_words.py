@@ -487,7 +487,7 @@ _JA_RUN_RE = re.compile(r"[0-9０-９〇零一二三四五六七八九十百千�
 
 def ja_num_norm(text: str, required: bool = False) -> str:
     """日文的數字換成阿拉伯數字 (翻譯的數字保護用)。有國字數字、或萬億的一串才換 (純阿拉伯數字照舊)：
-    三十二人 → 32人、1億2千万円 → 120000000円、3万円 → 30000円、二〇二六年 → 2026年。
+    三十二人 → 32人、1億2千万円 → 120000000円、3万円 → 30000円、二〇二六年 → 2026年、二割 → 20%、三割五分 → 35%。
     required=True (原文一定要出現在譯文的數)：後面要接量詞；單獨的「一」、「十分」(足夠) 不換。"""
     t = unicodedata.normalize("NFKC", text or "")
 
@@ -504,7 +504,9 @@ def ja_num_norm(text: str, required: bool = False) -> str:
                 return m.group(0)                                     # 十分 (足夠)
         v = mixed_cjk_int(run)
         return m.group(0) if v is None else f"{v}{tail}"
-    return _JA_RUN_RE.sub(repl, t)
+    t = _JA_RUN_RE.sub(repl, t)
+    # 比例 (P156b)：「2割」＝20%、「3割5分」＝35% (中文寫「二成」「三成五」或 20%、35%)
+    return re.sub(r"(\d+)割(?:(\d)分)?", lambda m: f"{int(m.group(1)) * 10 + int(m.group(2) or 0)}%", t)
 
 
 # 韓文：阿拉伯數字＋천 백 십 만 억 조 (3만、5천만、1억 2천만)；漢字數詞 (삼십이) 和固有數詞 (서른두) 後面接量詞才算

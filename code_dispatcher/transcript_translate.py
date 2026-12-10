@@ -506,11 +506,12 @@ def fix_numerals(src: str, translation: Optional[str], target: str) -> Optional[
     9591328 把英文原文的數字詞換成阿拉伯數字後，「twenty-first floor → 二十一樓」這種對的譯文開始被擋 (23 句對的譯文只過 8 句)。"""
     if not translation or target != "zh":
         return translation
-    prepared = check_source(src, target)
-    foreign = foreign_source_lang(src) is not None   # P156：外語原文時譯文也用整串讀法 (_numbers_ok_for 同一套)
+    # P156b：比對用的原文照舊是 prepare_source (外語原文也一樣)，postfix 的輸出和 P156 之前相同；外語原文的數字詞
+    # 不在這裡換譯文的寫法 (原本「兩週」→「2週」「下午三點」→「下午3點」)，改由 unit_ok 用譯文的另一種讀法比 (_zh_alt_readings)
+    prepared = prepare_source(src, target)
 
     def ok(t: str) -> bool:
-        return numbers_ok(prepared, t, alt=_cn_composite_reading(t) if foreign else None)
+        return numbers_ok(prepared, t)
     if ok(translation):
         return translation
     # P141a：原文不缺 1 時，單獨的「一」先收起來不換 (「一個客戶」「第一場」「為期一年」原本跟著變成「1個」「第1場」「1年」)；
@@ -1510,25 +1511,53 @@ def _expand_sci(text: str) -> str:
 
 
 _CN_APPROX_RE = re.compile(r"(?<![零〇一二兩两三四五六七八九十百千萬万億亿0-9])(一|二|兩|两|三|四|五|六|七|八)(二|兩|两|三|四|五|六|七|八|九)"
-                           r"(?=[個个人位名台臺天週周年次件項项場场輪轮組组家條条張张])")
+                           r"(?=[個个人位名台臺天週周年次件項项場场輪轮組组家條条張张種种類类])")
 _CN_APPROX_VAL = {"一": 1, "二": 2, "兩": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
 _PM_CLOCK_RE = re.compile(r"(?:下午|晚上|傍晚|晚間|晚间)\s*(\d{1,2})\s*[點点時时]")
+# 譯文的國字數字，量詞範圍比 cn_numerals_to_digits 寬 (只用在外語原文的比對，不改譯文)：「三種情況」「下午三時」「二樓」
+_ZH_NUM_CHARS = "零〇一二兩两三四五六七八九十百千萬万億亿"
+_ZH_WIDE_COUNTER_RE = re.compile(rf"(?<![{_ZH_NUM_CHARS}0-9])([{_ZH_NUM_CHARS}]+)(?=[種种類类時时樓楼層层級级期頁页章節节歲岁堂間间所座部本份篇隻只杯瓶箱盒包套批項项點点個个人位名台臺天週周年次場场輪轮件條条張张家組组倍款萬万億亿%％])")
+_ZH_RATIO_RE = re.compile(rf"([{_ZH_NUM_CHARS}0-9]+)\s*成\s*([一二三四五六七八九0-9])?(?![{_ZH_NUM_CHARS}0-9])")
 
 
-def _cn_composite_reading(translation: str) -> str:
-    """中文譯文的另一種讀法 (只多給讀法，不會讓原本對得上的變成對不上)：整串「1億2千萬」→ 120,000,000、「350萬」→ 3,500,000
-    (number_values 原本讀成 1億＋2千)、1e+07 → 10000000、概數「兩三個」→ 2 和 3 (deux ou trois)、「下午3點」→ 15 (15h、15시)。"""
+def _zh_int(run: str):
+    from num_words import mixed_cjk_int
+    v = mixed_cjk_int(run)
+    return None if v is None else v
+
+
+def _zh_alt_readings(translation: str, check_src: str = "") -> str:
+    """中文譯文的另一種讀法 (P156／P156b，只用在外語原文翻中文的比對；只多給讀法，不改譯文、不會讓原本對得上的變成對不上)：
+    - postfix 原本會做的國字換算 (cn_numerals_to_digits、缺的數 _cn_numerals_for_missing)，但不改顯示的譯文；
+    - 量詞範圍更寬的國字數字 (三種情況、下午三時、二樓)、比例「二成」「三成五」→ 20、35 (日文「二割」)；
+    - 整串「1億2千萬」→ 120,000,000、「350萬」→ 3,500,000、科學記號 1e+07、概數「兩三個」→ 2 和 3、「下午3點」「下午三時」→ 15、
+      「15:00」→ 3。"""
+    t = translation or ""
     extra = []
-    for m in _CN_APPROX_RE.finditer(translation or ""):
+    conv = cn_numerals_to_digits(t)
+    extra.append(conv)
+    if check_src:
+        extra.append(_cn_numerals_for_missing(check_src, conv))
+    for m in _ZH_WIDE_COUNTER_RE.finditer(t):
+        v = _zh_int(m.group(1))
+        if v is not None:
+            extra.append(str(v))
+    for m in _ZH_RATIO_RE.finditer(t):
+        a, b = _zh_int(m.group(1)), _zh_int(m.group(2)) if m.group(2) else 0
+        if a is not None and b is not None and a < 10:
+            extra.append(f"{a * 10 + b}%")
+    for m in _CN_APPROX_RE.finditer(t):
         a, b = _CN_APPROX_VAL[m.group(1)], _CN_APPROX_VAL[m.group(2)]
         if b == a + 1:
             extra += [str(a), str(b)]
-    extra += [str(int(h) + 12) for h in _PM_CLOCK_RE.findall(translation or "") if int(h) < 12]
+    for src_t in (t, conv, " ".join(extra)):
+        extra += [str(int(h) + 12) for h in _PM_CLOCK_RE.findall(src_t) if int(h) < 12]
+    extra += [str(int(h) - 12) for h in re.findall(r"(?<!\d)(1[3-9]|2[0-3])\s*[:：]\s*\d{2}", t)]   # 15:00 ↔ 午後三時
     try:
-        return prepare_source(_expand_sci(translation or ""), "en") + (" " + " ".join(extra) if extra else "")
+        extra.append(prepare_source(_expand_sci(t), "en"))
     except Exception:   # 整串讀法只是多給一種讀法，失敗就不給 (照原本的讀法比)
-        logger.warning("[translate] composite reading failed for %r", (translation or "")[:40])
-        return ""
+        logger.warning("[translate] composite reading failed for %r", t[:40])
+    return " ".join(extra)
 
 
 def _numbers_ok_for(src: str, translation: str, target: str) -> bool:
@@ -1536,7 +1565,7 @@ def _numbers_ok_for(src: str, translation: str, target: str) -> bool:
     f = _foreign_check(src, target)
     if f is None:
         return numbers_ok(prepare_source(src, target), translation)
-    return numbers_ok(f, translation, alt=_cn_composite_reading(translation))
+    return numbers_ok(f, translation, alt=_zh_alt_readings(translation, f))
 
 
 def _foreign_source_has_numbers(src: str, target: str) -> bool:
