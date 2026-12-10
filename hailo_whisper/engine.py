@@ -936,6 +936,16 @@ _OUTRO_ZH_RE = re.compile(r"字幕君|字幕提供者(?:\s*by\s*[一-鿿]{2,3})?
                           r"|字幕(?:提供|製作|制作)(?:\s*by\s*[一-鿿]{2,3}|\s+[一-鿿]{2,3}(?=\s*$)|(?=\s*(?:$|[。.!！?？])))")
 
 
+def _pause_noise(m: "re.Match") -> str:
+    """停頓雜訊 (逗號、連字號、空白連著兩個以上) → 「，」。P148 6(a) (P144 反例 6)：英數後面單獨一個「, 」是英文的逗號，不收
+    (原本「We met Kevin, then left.」→「Kevin，then」，_ascii_punct_if_english 要 ≥ 20 個英文字母才換回，短句留著全形)。"""
+    run = m.group(0)
+    k = m.start()
+    if run == ", " and k > 0 and m.string[k - 1].isascii() and m.string[k - 1].isalnum():
+        return run
+    return "，"
+
+
 def strip_outro(text: str) -> str:
     """拿掉影片片尾字樣 (_OUTRO_EN_RE、_OUTRO_ZH_RE)；有拿掉時壓多餘空白。postprocess_transcript 與切兩半的每一半共用。"""
     stripped = _OUTRO_ZH_RE.sub("", _OUTRO_EN_RE.sub(" ", text))
@@ -963,7 +973,7 @@ def postprocess_transcript(raw_text: str, language: Optional[str] = None) -> str
     # repeated pause noise artifacts
     # 數字範圍「3 - 5」先收成「3-5」，不被下一行當成停頓雜訊改成「3，5」(2026-11-23 修正：範圍變兩個數)
     final_text = re.sub(r"(?<=\d)\s*-\s*(?=\d)", "-", final_text)
-    final_text = re.sub(r"([,\-\s]{2,})+", "，", final_text)
+    final_text = re.sub(r"([,\-\s]{2,})+", _pause_noise, final_text)
     final_text = re.sub(r"(，\s*){2,}", "，", final_text)
     # 重複字幻覺只縮文字、不縮數字 (2026-11-23 修正：「分機 1111」被縮成「分機 1」)
     final_text = re.sub(r"\b([^\W\d])\1{3,}\b", r"\1", final_text)

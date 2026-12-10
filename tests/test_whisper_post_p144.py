@@ -251,10 +251,9 @@ def test_outro_at_end_of_first_half_removed_without_eating_second(monkeypatch, f
     assert first in r["raw_text"]
 
 
-@pytest.mark.xfail(strict=True, reason="P144 附帶反例 6：英文短句 (英文字母 < 20) 的「, 」被停頓雜訊規則換成全形「，」，"
-                                       "_ascii_punct_if_english 只在 ≥ 20 個字母時才換回")
 @pytest.mark.parametrize("t", ["We met Kevin, then left.", "Okay, let's start.", "Yes, next topic."], ids=["kevin", "okay", "yes"])
 def test_short_english_comma_stays_ascii(t):
+    """P144 反例 6 (P148 修)：英文短句 (英文字母 < 20) 的「, 」不變成全形「，」。"""
     assert "，" not in eg.postprocess_transcript(t)
 
 
