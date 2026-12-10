@@ -188,9 +188,12 @@ def align(ref, hyp):
     return ok, pos, inserted
 
 
-def compare(ref, before, after, n_examples=3, ctx=4):
-    """before → after 相對參考稿改對、改壞幾個字 (num_norm 後)。回傳 dict，含改壞／改對的例子。"""
-    r, a, b = scoring.num_norm(ref), scoring.num_norm(before), scoring.num_norm(after)
+def compare(ref, before, after, n_examples=3, ctx=4, spaced=False):
+    """before → after 相對參考稿改對、改壞幾個字 (num_norm 後)。回傳 dict，含改壞／改對的例子。
+    spaced (英文等)：先做 en_num_norm，和 CER 欄同一套正規化 (12-10：沒做時參考稿 eight、辨識稿 8 永遠對不上，
+    刪掉別處一段字就讓數字附近的對齊換位置，en_long 每份都記「改壞 5」，數字統一後其實沒變差)。"""
+    n = (lambda t: scoring.num_norm(scoring.en_num_norm(t))) if spaced else scoring.num_norm
+    r, a, b = n(ref), n(before), n(after)
     ok_a, pos_a, ins_a = align(r, a)
     ok_b, pos_b, ins_b = align(r, b)
     fixed = [i for i in range(len(r)) if not ok_a[i] and ok_b[i]]
@@ -260,7 +263,7 @@ def score_run(result_path, asr_path, fixture_path, polish=False):
         if spaced:   # 英文等：原始 WER (數字寫法不統一) 也記，和同事沒做正規化的量法比 (12-04)
             row["wer_raw"] = wer_num(ref, texts[key], spaced, numnorm=False)
         if prev is not None:
-            row.update(compare(ref, texts[prev], texts[key]))
+            row.update(compare(ref, texts[prev], texts[key], spaced=spaced))
         rows.append(row)
         prev = key
     from rapidfuzz.distance import Levenshtein

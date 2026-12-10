@@ -37,6 +37,19 @@ def test_net_change_matches_edit_distance():
     assert r["broken"] - r["fixed"] + r["ins_delta"] == Levenshtein.distance(n(ref), n(b)) - Levenshtein.distance(n(ref), n(a))
 
 
+def test_english_compare_uses_same_number_normalization_as_cer():
+    """12-10 .228 en_long：S1 刪掉句尾重複「We have installed 8 warning lights」，CER 1.01 → 0.07%，但改對／改壞用中文的
+    num_norm 對齊 (eight 對不上 8)，數字附近的對齊換位置，記成改壞 5。英文要先 en_num_norm，和 CER 欄同一套。"""
+    ref = "Nobody was hurt. We have installed eight warning lights. The next topic is the budget."
+    before = "Nobody was hurt. We have installed 8 warning lights. We have installed 8 warning lights The next topic is the budget."
+    after = "Nobody was hurt. We have installed 8 warning lights. The next topic is the budget."
+    r = stage_cer.compare(ref, before, after, spaced=True)
+    assert (r["fixed"], r["broken"]) == (0, 0)
+    assert r["ins_delta"] < 0                                   # 刪掉的重複算在多插字數
+    assert stage_cer.compare(ref, after, after, spaced=True)["broken"] == 0
+    assert stage_cer.compare(ref, after, after.replace("8", "9"), spaced=True)["broken"] == 1   # 數字本身錯了照算
+
+
 def test_english_words_and_wer_are_case_insensitive_word_level():
     """12-04：英文等用空白分字的語言照單字算 WER (同事量的英文 WER)，大小寫、標點不算錯，縮寫算一個字。"""
     assert stage_cer.words("Okay, let's start. The FIRST topic: 30 seats!", spaced=True) == \
