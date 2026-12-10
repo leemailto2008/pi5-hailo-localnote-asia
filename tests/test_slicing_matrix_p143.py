@@ -11,6 +11,14 @@ import types
 
 import pytest
 
+# 這張表釘的是預設值；下面這些變數在模組載入時就讀進常數 (FIRST_SLICE_MAX_S、LIVE_CHUNK_SEC_MEDIUM…)，測試裡 monkeypatch 改不到
+# → 環境有設就整檔跳過並寫出是哪幾個 (12-10 PC 收件：Mac 量到設 PI5_FIRST_SLICE_MAX_S=8 時 88 項失敗)。
+_PINNED_ENV = ("PI5_FIRST_SLICE_MAX_S", "PI5_LIVE_CHUNK_SEC_MEDIUM", "PI5_WHISPER_SPLIT_SEC", "PI5_WHISPER_SPLIT_WINDOW",
+               "PI5_WHISPER_VAD", "PI5_LIVE_SV_ON_BT")
+_ENV_SET = [k for k in _PINNED_ENV if os.environ.get(k, "").strip()]
+if _ENV_SET:
+    pytest.skip(f"表格釘的是預設值，環境有設 {', '.join(_ENV_SET)}", allow_module_level=True)
+
 sys.modules.setdefault("config", types.SimpleNamespace(WHISPER_MODEL_SIZE="small", WHISPER_DEVICE="cpu", WHISPER_COMPUTE_TYPE="int8",
                                                        DEFAULT_TTS_VOICE="zh-TW-HsiaoChenNeural", DATA_DIR="/nonexistent-p143"))
 import asr_language as al  # noqa: E402
