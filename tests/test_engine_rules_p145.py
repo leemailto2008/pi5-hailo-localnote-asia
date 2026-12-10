@@ -212,9 +212,10 @@ def test_sv_supported_matches_documented_set():
 def test_live_session_mirrors_meeting_minutes():
     src = _src("meeting_minutes.py")
     assert "live_expected = live_engine_for(live_asr_pref, asr_lang)" in src
-    assert "live_expected, rec_stats[\"source\"]," in src
-    assert "sv_available=live_expected != \"sensevoice\" or refine_transcript.check_available() is None" in src
-    assert "qwen_available=not qwen_worker.is_qwen(live_expected) or qwen_worker.check_available(live_expected) is None" in src
+    # 12-10 af4598c：可用性改在 check_engine_ok() 算一次，藍牙切片長度 (live_chunk_sec_bt) 和選引擎共用同一份
+    assert "live_asr_engine(live_expected, rec_stats[\"source\"], sv_available=ok[\"sv\"], qwen_available=ok[\"qwen\"])" in src
+    assert "engine_ok[\"sv\"] = live_expected != \"sensevoice\" or refine_transcript.check_available() is None" in src
+    assert "engine_ok[\"qwen\"] = not qwen_worker.is_qwen(live_expected) or qwen_worker.check_available(live_expected) is None" in src
 
 
 # ======================= 高精度稿 =======================
