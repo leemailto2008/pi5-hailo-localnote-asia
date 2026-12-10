@@ -23,6 +23,7 @@ from decimal import Decimal
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from llm_backend import LLMError, aiter_chat_stream
+from num_words import es_num_norm, fr_num_norm, ja_num_norm, ko_num_norm, ms_num_norm
 
 logger = logging.getLogger(__name__)
 
@@ -227,10 +228,13 @@ _EN_KM_RE = re.compile(r"(?<![\w.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)
 _DOT_THOUSANDS_RE = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{3})+(?![\d.])")
 
 
-def numbers_ok(src: str, translation: str) -> bool:
+def numbers_ok(src: str, translation: str, alt: Optional[str] = None) -> bool:
     """原文出現過的每個數值，譯文裡至少出現一次 (重複次數不比：西文「un 74%…un 74%」譯文只寫一次也是對的)。
-    句點後剛好 3 位數的「400.000」兩種讀法都可以：西／德文的千分位 (400000) 或小數 (400.0) (11-19 full2：西文「400.000 viviendas」)。"""
+    句點後剛好 3 位數的「400.000」兩種讀法都可以：西／德文的千分位 (400000) 或小數 (400.0) (11-19 full2：西文「400.000 viviendas」)。
+    alt (P156，外語原文才給)：譯文的另一種讀法 (「1億2千萬」整串＝120000000)，讀到的數也算譯文有。"""
     have = set(number_values(translation, words=True))
+    if alt:
+        have |= set(number_values(alt, words=True))
     # 千分位讀法：這一串讀出來的每個數 (「400.000」→ 400.0；「1.234.567」→ 1.234、567) 都對應到整串的千分位數值。
     # N5：原本 float("1.234.567") → ValueError，即時翻譯的背景工作整個停掉 (西／德文會議後面都不翻)
     alt = {}
@@ -502,8 +506,12 @@ def fix_numerals(src: str, translation: Optional[str], target: str) -> Optional[
     9591328 把英文原文的數字詞換成阿拉伯數字後，「twenty-first floor → 二十一樓」這種對的譯文開始被擋 (23 句對的譯文只過 8 句)。"""
     if not translation or target != "zh":
         return translation
-    prepared = prepare_source(src, target)
-    if numbers_ok(prepared, translation):
+    prepared = check_source(src, target)
+    foreign = foreign_source_lang(src) is not None   # P156：外語原文時譯文也用整串讀法 (_numbers_ok_for 同一套)
+
+    def ok(t: str) -> bool:
+        return numbers_ok(prepared, t, alt=_cn_composite_reading(t) if foreign else None)
+    if ok(translation):
         return translation
     # P141a：原文不缺 1 時，單獨的「一」先收起來不換 (「一個客戶」「第一場」「為期一年」原本跟著變成「1個」「第1場」「1年」)；
     # 「一月」「一日」是日期，照換。原文缺 1 (寫成阿拉伯數字的 1) 時照舊整句換
@@ -516,10 +524,10 @@ def fix_numerals(src: str, translation: Optional[str], target: str) -> Optional[
     def back(t: str) -> str:
         return t.replace(shield, "一") if shield else t
     fixed = cn_numerals_to_digits(work)
-    if numbers_ok(prepared, back(fixed)):
+    if ok(back(fixed)):
         return back(fixed)
     wider = _cn_numerals_for_missing(prepared, fixed)
-    return back(wider) if numbers_ok(prepared, back(wider)) else translation
+    return back(wider) if ok(back(wider)) else translation
 
 
 # 中文職稱的英文：小模型把「組長」翻成 Captain（船長／隊長的意思），會議裡是 Team Lead
@@ -1348,9 +1356,17 @@ def invented_numbers(src: str, translation: Optional[str], target: str) -> List[
     """譯文有、原文沒有的數值 (已排除換了寫法的同一個數)。只看阿拉伯數字 (含 K／M 簡寫、萬億 million 換算)，
     不看英文數字詞：「最初の議題」→「The first topic」、「首先」→「first」原文本來就沒有數字。
     翻成中文時譯文的國字數字先換成阿拉伯數字再比。"""
-    if not translation or not src or not _judgeable_source(src):
+    if not translation or not src:
         return []
-    have = _source_number_forms(src, target)
+    if not _judgeable_source(src):
+        # P156：外語原文 (法／西／馬來／日／韓) 翻中文，原文完全沒有數字時也查 (原本一律不查)。原文有數字時照舊不查
+        # (P59：數字詞、寫法讀不全會誤攔；這時原文的數字仍要出現在譯文，numbers_ok 照樣擋譯錯的)；其他語言照舊不查
+        if target != "zh" or foreign_source_lang(src) is None or _foreign_source_has_numbers(src, target):
+            return []
+        have = _foreign_number_forms(src, target)
+        translation = _expand_sci(translation)
+    else:
+        have = _source_number_forms(src, target)
     t = cn_numerals_to_digits(_LONE_YI_RE.sub("", translation)) if target == "zh" else translation
     # 「80K」只算 80,000 (number_values 會另外讀出 80)：K／M 簡寫先拿出來，其餘再給 number_values
     vals = number_values(_EN_KM_RE.sub(" ", t)) + [float(m.group(1).replace(",", "")) * (1000 if m.group(2) in "Kk" else 10 ** 6)
@@ -1412,10 +1428,140 @@ def postfix(src: str, translation: Optional[str], target: str) -> Optional[str]:
     return fix_next_one(fix_wrong_place(src, out, target), target)
 
 
+# ---------------------------------------------------------------- P156：外語原文翻中文的數字保護
+# 原本外語原文 (_judgeable_source False) 只比「原文的阿拉伯數字」：數字寫成字 (trente-deux、treinta y dos、三十二人、삼십이) 讀不到、
+# 譯錯也放過；多編的數字不查。現在原文判得出是法／西／馬來／日／韓文、而且翻成中文時：
+#   - 原文先用 num_words 的正規化把數字詞換成阿拉伯數字 (和評分同一份程式；required=True：冠詞 un／una／satu、序數詞、neuf 不換)；
+#   - 法、西文的小數逗號 (3,5 %) 讀成 3.5；韓文 만／천／억、日文 1億2千万 整串換算；韓文「3월」當月份 (同「3月」)；
+#   - 譯文另外用整串讀法 (「1億2千萬」＝120000000、「350萬」) 比；
+#   - 多編的數字也查 (原文的數字、數字詞、序數、月份、鐘點都算原文有)。
+# 英文、中文原文 (_judgeable_source True)、翻成英文、判不出語言的外語：完全照舊 (check_source＝prepare_source)。
+_HANGUL_RE = re.compile(r"[가-힯]")
+_LANG_HINT_WORDS = {
+    "fr": frozenset("le les des du et est une pour dans avec sur au aux pas qui ce sont nous vous avons avez il ils elle elles "
+                    "on ont été cette ces mais donc beaucoup très aussi".split()),
+    "es": frozenset("el los las del que y por para con una lo su al es hay son está están tenemos hemos muy pero este esta "
+                    "estos estas también muchas muchos".split()),
+    "ms": frozenset("yang dan di ini itu dengan untuk tidak ada kami kita akan dari ke juga pada dalam sudah telah boleh perlu "
+                    "orang saya anda mereka adalah".split()),
+}
+_LANG_HINT_CHARS = {"fr": set("èêëàâçùûôîïœ"), "es": set("ñáíóúü¿¡")}
+_FOREIGN_NORM = {"fr": fr_num_norm, "es": es_num_norm, "ms": ms_num_norm, "ja": ja_num_norm, "ko": ko_num_norm}
+_DEC_COMMA_RE = re.compile(r"(?<![\d.,])(\d+),(\d{1,2})(?![\d,.])")
+
+
+def foreign_source_lang(src: str) -> Optional[str]:
+    """原文是哪一種外語 (P156 的數字保護用)：ja (假名)、ko (諺文)、fr／es／ms (拉丁字母：各語言的功能詞、附加符號字母、數字詞
+    誰多就是誰，一樣多就判不出)。英文、中文 (_judgeable_source True)、其他文字、判不出的回 None。"""
+    if not src or _judgeable_source(src):
+        return None
+    if source_is_japanese(src):
+        return "ja"
+    if _HANGUL_RE.search(src) and not _KANA_RE.search(src):
+        return "ko"
+    if _OTHER_SCRIPT_RE.search(src) or _CJK_RE.search(src):
+        return None
+    low = src.lower()
+    words = re.findall(r"[^\W\d_]+", low)
+    score = {lang: sum(w in hints for w in words) + sum(c in _LANG_HINT_CHARS.get(lang, ()) for c in low)
+             for lang, hints in _LANG_HINT_WORDS.items()}
+    score["fr"] += sum(w in _FR_NUM_HINTS for w in words)
+    score["es"] += sum(w in _ES_NUM_HINTS for w in words)
+    score["ms"] += sum(w in _MS_NUM_HINTS for w in words)
+    best = max(score.values())
+    winners = [lang for lang, v in score.items() if v == best]
+    return winners[0] if best > 0 and len(winners) == 1 else None
+
+
+_FR_NUM_HINTS = frozenset("deux trois quatre cinq sept huit dix onze douze treize quatorze quinze seize vingt trente quarante "
+                          "cinquante soixante cent cents mille".split())
+_ES_NUM_HINTS = frozenset("dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince veinte treinta "
+                          "cuarenta cincuenta sesenta setenta ochenta noventa cien ciento mil".split())
+_MS_NUM_HINTS = frozenset("dua tiga empat lima enam tujuh lapan delapan sembilan sepuluh sebelas belas puluh ratus ribu juta".split())
+
+
+def _foreign_check(src: str, target: str, required: bool = True) -> Optional[str]:
+    """外語原文翻中文時，比對數字用的原文 (數字詞換成阿拉伯數字、小數逗號 → 小數點)；不是這種情形回 None。
+    不改送給模型的原文 (prepare_source 照舊)。"""
+    lang = foreign_source_lang(src) if target == "zh" else None
+    if lang is None:
+        return None
+    t = _FOREIGN_NORM[lang](src, required=required)
+    return _DEC_COMMA_RE.sub(r"\1.\2", t) if lang in ("fr", "es") else t
+
+
+def check_source(src: str, target: str) -> str:
+    """數值比對 (numbers_ok) 用的原文：外語原文翻中文時是 _foreign_check，其他照舊是 prepare_source。"""
+    f = _foreign_check(src, target)
+    return prepare_source(src, target) if f is None else f
+
+
+_SCI_RE = re.compile(r"(?<![A-Za-z0-9_.])(\d+(?:\.\d+)?)[eE]\+?(\d{1,2})(?![A-Za-z0-9_.])")   # 前後是中文字也算 (「共1e+07歐元」)
+
+
+def _sci_value(m: "re.Match") -> str:
+    v = Decimal(m.group(1)) * 10 ** int(m.group(2))
+    return str(int(v)) if v == int(v) else format(v.normalize(), "f")
+
+
+def _expand_sci(text: str) -> str:
+    """科學記號「1e+07」→ 10000000 (P59：模型把 Diez millones 譯成「1e+07歐元」，number_values 讀成 1 和 7)。"""
+    return _SCI_RE.sub(_sci_value, text)
+
+
+_CN_APPROX_RE = re.compile(r"(?<![零〇一二兩两三四五六七八九十百千萬万億亿0-9])(一|二|兩|两|三|四|五|六|七|八)(二|兩|两|三|四|五|六|七|八|九)"
+                           r"(?=[個个人位名台臺天週周年次件項项場场輪轮組组家條条張张])")
+_CN_APPROX_VAL = {"一": 1, "二": 2, "兩": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_PM_CLOCK_RE = re.compile(r"(?:下午|晚上|傍晚|晚間|晚间)\s*(\d{1,2})\s*[點点時时]")
+
+
+def _cn_composite_reading(translation: str) -> str:
+    """中文譯文的另一種讀法 (只多給讀法，不會讓原本對得上的變成對不上)：整串「1億2千萬」→ 120,000,000、「350萬」→ 3,500,000
+    (number_values 原本讀成 1億＋2千)、1e+07 → 10000000、概數「兩三個」→ 2 和 3 (deux ou trois)、「下午3點」→ 15 (15h、15시)。"""
+    extra = []
+    for m in _CN_APPROX_RE.finditer(translation or ""):
+        a, b = _CN_APPROX_VAL[m.group(1)], _CN_APPROX_VAL[m.group(2)]
+        if b == a + 1:
+            extra += [str(a), str(b)]
+    extra += [str(int(h) + 12) for h in _PM_CLOCK_RE.findall(translation or "") if int(h) < 12]
+    try:
+        return prepare_source(_expand_sci(translation or ""), "en") + (" " + " ".join(extra) if extra else "")
+    except Exception:   # 整串讀法只是多給一種讀法，失敗就不給 (照原本的讀法比)
+        logger.warning("[translate] composite reading failed for %r", (translation or "")[:40])
+        return ""
+
+
+def _numbers_ok_for(src: str, translation: str, target: str) -> bool:
+    """unit_ok／重翻後挑譯文用的數值比對：外語原文翻中文用 _foreign_check＋譯文整串讀法，其他和原本 numbers_ok(prepare_source) 一樣。"""
+    f = _foreign_check(src, target)
+    if f is None:
+        return numbers_ok(prepare_source(src, target), translation)
+    return numbers_ok(f, translation, alt=_cn_composite_reading(translation))
+
+
+def _foreign_source_has_numbers(src: str, target: str) -> bool:
+    """外語原文有沒有數字 (阿拉伯數字、數字詞、日韓的數字；冠詞 un／una、序數詞不算)，夾在裡面的英文數字詞 (twenty two) 也算。"""
+    return bool(number_values(_foreign_check(src, target, True) or "") or number_values(src) or en_compound_numbers(src))
+
+
+def _foreign_number_forms(src: str, target: str) -> set:
+    """外語原文裡數字的各種合法寫法 (譯文寫這些不算多編)：_source_number_forms 之外，再加數字詞 (含冠詞、序數)、
+    整串換算、月份 (3月、3월)、鐘點 (15h、15시、15時 → 3、15)。"""
+    have = set(_source_number_forms(src, target))
+    for required in (True, False):
+        t = _foreign_check(src, target, required) or ""
+        have |= set(number_values(t, words=True))
+        have |= {float(m) for m in re.findall(r"(\d{1,2})\s*月", t)}
+        for h in re.findall(r"(\d{1,2})\s*(?:시|時|h\b|heures?\b|horas?\b|jam\b)", t):
+            h = int(h)
+            have |= {float(h), float(h % 12), float(h + 12) if h < 12 else float(h)}
+    return have
+
+
 def unit_ok(src: str, translation: Optional[str], target: str) -> bool:
     """這個單位的譯文可用：有內容、翻英文時沒夾中文字、數值都在。"""
     return bool(translation) and not untranslated_left(translation, target) \
-        and numbers_ok(prepare_source(src, target), translation) and not _invented_blocks(src, translation, target) \
+        and _numbers_ok_for(src, translation, target) and not _invented_blocks(src, translation, target) \
         and _comma_numbers_present(src, translation, target)
 
 
@@ -1658,13 +1804,12 @@ async def _translate_flat(flat: Sequence[str], target: str,
                 if unit_ok(src, other, target):
                     done[idx] = other
                     continue
-            prepared = prepare_source(src, target)
-            usable = [t for t in (got.get(n), single, other) if t and numbers_ok(prepared, t) and mostly_translated(t, target)
+            usable = [t for t in (got.get(n), single, other) if t and _numbers_ok_for(src, t, target) and mostly_translated(t, target)
                       and not _invented_blocks(src, t, target) and _comma_numbers_present(src, t, target)]
             if usable:                          # 數值對、只是夾少數中文字：用夾最少的那個 (比原文好；11-21 W17「New竹」「报价」)
                 done[idx] = min(usable, key=lambda t: len(_CJK_RE.findall(t)))
-            elif any(t and not numbers_ok(prepared, t) for t in (got.get(n), single, other)) and not any(
-                    t and numbers_ok(prepared, t) for t in (got.get(n), single, other)):
+            elif any(t and not _numbers_ok_for(src, t, target) for t in (got.get(n), single, other)) and not any(
+                    t and _numbers_ok_for(src, t, target) for t in (got.get(n), single, other)):
                 stats["number_fallback_units"] += 1   # 數值都不對：保留原文，不讓錯的數字出現
             else:
                 stats["fallback_units"] += 1

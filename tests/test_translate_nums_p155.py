@@ -135,9 +135,9 @@ RIGHT_BLOCKED = [
 ]
 
 
-@pytest.mark.xfail(strict=True, reason="P155 反例 1–3：外語原文的數字讀法和中文譯文的換算不一致 (小數逗號、韓文 만／천／억／월、日文混寫億千万)，譯對的被擋 (保留原文)")
 @pytest.mark.parametrize("name,src,tr", RIGHT_BLOCKED, ids=[c[0] for c in RIGHT_BLOCKED])
 def test_right_translation_passes(name, src, tr):
+    """P155 反例 1–3 (P156 修)：小數逗號讀成小數、韓文 만／천／억 與 월、日文混寫整串換算，譯文也用整串讀法比。"""
     assert ok(src, tr)
 
 
@@ -166,9 +166,9 @@ WRONG_PASSES = [
 ]
 
 
-@pytest.mark.xfail(strict=True, reason="P155 反例 4–5：外語原文讀不到數值 (數字寫成字) 或不查多編，譯錯的數字照樣通過")
 @pytest.mark.parametrize("name,src,tr", WRONG_PASSES, ids=[c[0] for c in WRONG_PASSES])
 def test_wrong_translation_blocked(name, src, tr):
+    """P155 反例 4–5 (P156 修)：外語原文的數字詞也算原文的數 (num_words)、外語原文也查多編。"""
     assert not ok(src, tr)
 
 

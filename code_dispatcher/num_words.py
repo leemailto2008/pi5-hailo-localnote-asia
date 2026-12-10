@@ -37,18 +37,61 @@ def _fr_words_to_int(run: str) -> int:
     return total + cur
 
 
-def fr_num_norm(text: str) -> str:
+_WORD_RE = re.compile(r"[^\W\d_]+(?:['’-][^\W\d_]+)*")
+
+
+def _mask_singles(text: str, is_num, singles, always=(), connectors=()):
+    """翻譯用 (required=True)：單獨出現、前後都不是數字詞的 singles (冠詞 un／una、satu、和一般字同形的 neuf)，以及 always
+    (序數詞) 先換成佔位字元，不讓數字詞正規化換掉；回傳 (換過的文字, 換回來的函式)。佔位字元是私用區字元，不含數字。
+    connectors (et、y)：冠詞形的 1 接在它後面時是數字的一部分 (vingt et un、treinta y un)；neuf 這種不看 connectors。"""
+    words = list(_WORD_RE.finditer(text))
+    keep: dict = {}
+    out, last = [], 0
+    for k, m in enumerate(words):
+        w = m.group(0)
+        if w in always:
+            hit = True
+        elif w in singles:
+            prev = words[k - 1].group(0) if k > 0 and not text[words[k - 1].end():m.start()].strip(" ") else None
+            nxt = words[k + 1].group(0) if k + 1 < len(words) and not text[m.end():words[k + 1].start()].strip(" ") else None
+            prev2 = (words[k - 2].group(0) if k > 1 and prev is not None
+                     and not text[words[k - 2].end():words[k - 1].start()].strip(" ") else None)
+            in_number = prev is not None and (is_num(prev) or (prev in connectors and w in ("un", "une", "uno", "una")
+                                                                and prev2 is not None and is_num(prev2)))
+            hit = not (in_number or (nxt is not None and is_num(nxt)))
+        else:
+            hit = False
+        if hit:
+            ph = "\ue000" + chr(0xE100 + len(keep)) + "\ue001"
+            keep[ph] = w
+            out.append(text[last:m.start()] + ph)
+            last = m.end()
+    out.append(text[last:])
+
+    def restore(t: str) -> str:
+        for ph, w in keep.items():
+            t = t.replace(ph, w)
+        return t
+    return "".join(out), restore
+
+
+def fr_num_norm(text: str, required: bool = False) -> str:
     """法文 wer_num 用 (P109)：數字寫法統一成阿拉伯數字——deux／2、vingt-deux／22、soixante-dix／70、quatre-vingt-dix-neuf／99、
     deux cent mille／200000、「1 000」「1 000」(千分位空白、點)／1000、1er／2e／2ème／1, 「6 %」「6%」／6 pour cent。
     兩邊做同一套，只算寫法、不算對錯；冠詞 un／une 也會變 1 (兩邊一樣，不影響比對)。小數逗號 (3,5) 不動。"""
     t = unicodedata.normalize("NFKC", text or "").lower().replace("’", "'")
+    restore = None
+    if required:     # 翻譯用：單獨的 un／une (冠詞)、neuf (新的) 不換；客套話「mille fois merci」「mille mercis」的 mille 不算 1000
+        t = re.sub(r"\bmille(?=\s+(?:fois\s+)?merci)", "\ue002", t)
+        t, restore = _mask_singles(t, lambda w: w in _FR_UNITS or w in _FR_MULT, ("un", "une", "neuf"), connectors=("et",))
     t = re.sub(r"(?<=\d)[\s.\u202f\u00a0](?=\d{3}\b)", "", t)          # 1 000 000、1.000 → 1000000、1000
     t = re.sub(r"\bpour\s*cent\b|(?<=\d)\s*%", " pourcent", t)       # 「six pour cent」「6%」「6 %」→ 6 pourcent
     t = re.sub(r"\b(\d+)(?:ers?|res?|ères?|e|es|ème|èmes|eme|nde?)\b", r"\1", t)    # 1er、2e、3ème → 數字
     t = re.sub(r"\b(\d+)(?:,(\d+))?\s+(mille|millions?|milliards?)\b",        # 「2 millions」「3,5 milliards」→ 2000000、3500000000
                lambda m: str(int(Decimal(m.group(1) + "." + (m.group(2) or "0")) * _FR_MULT[m.group(3)])), t)
     t = _FR_NUM_RUN_RE.sub(lambda m: str(_fr_words_to_int(m.group(0))), t)
-    return re.sub(r" {2,}", " ", t).strip()
+    t = re.sub(r" {2,}", " ", t).strip()
+    return (restore(t) if restore else t).replace("\ue002", "mille")
 
 
 # ---------------------------------------------------------------- 西班牙文、馬來文、阿拉伯文 (P153)
@@ -219,19 +262,25 @@ def _es_parse(toks: list) -> list:
 _ES_MULT_RE = re.compile(r"\b(\d+)(?:,(\d+))?\s+(mil|millón|millon|millones)\b")
 
 
-def es_num_norm(text: str) -> str:
+def es_num_norm(text: str, required: bool = False) -> str:
     """西班牙文 wer_num 用 (P153)：數字寫法統一成阿拉伯數字——treinta／30、veintidós (veintidos)／22、treinta y uno／31、
     ciento veinte／120、doscientas／200、dos mil trescientos／2300、un millón／1000000、mil millones／1000000000、
     「1.000」(千分位點)／1000、「2 mil」「3,5 millones」(數字＋mil／millones)、primero／1º／1.º／1er、segunda／2.ª、
     「6 %」「6%」「seis por ciento」／6 porciento。兩邊做同一套，只算寫法、不算對錯；冠詞 un／una 也會變 1 (兩邊一樣)。
     小數逗號 (3,5) 不動；千分位只認點 (空白千分位 1 000 不認：怕把兩個數接起來)。"""
     t = unicodedata.normalize("NFKC", text or "").lower()                # º → o、ª → a
+    restore = None
+    if required:     # 翻譯用：單獨的 un／una／uno (冠詞、代名詞) 和序數詞 (primero…) 不換；客套話「mil gracias」的 mil 不算 1000
+        t = re.sub(r"\bmil(?=\s+gracias\b)", "\ue002", t)
+        t, restore = _mask_singles(t, lambda w: _es_lex(w) is not None and _es_lex(w)[0] not in ("ord", "y"), ("un", "una", "uno"),
+                                   always=tuple(_ES_ORD), connectors=("y",))
     t = re.sub(r"(?<=\d)\.(?=\d{3}\b)", "", t)                          # 1.000.000 → 1000000
     t = re.sub(r"\b(\d+)\.?(?:o|a|os|as|er|ero|era|ro|ra|do|da|to|ta|vo|va|no|na|mo|ma)\b", r"\1", t)   # 1º、1.º、2.ª、3er → 數字
     t = re.sub(r"\bpor\s*ciento\b|(?<=\d)\s*%", " porciento", t)
     t = _ES_MULT_RE.sub(lambda m: str(int(Decimal(m.group(1) + "." + (m.group(2) or "0")) * (1000 if m.group(3) == "mil" else 10 ** 6))), t)
     t = _num_runs(t, _es_lex, _es_parse)
-    return re.sub(r"(?<=\d)\s*%", " porciento", t)                     # 「seis %」：字換成數字之後才看得到
+    t = re.sub(r"(?<=\d)\s*%", " porciento", t)                        # 「seis %」：字換成數字之後才看得到
+    return (restore(t) if restore else t).replace("\ue002", "mil")
 
 
 # ---- 馬來文 (含 Whisper 用印尼文解時的 delapan、persen、miliar)
@@ -363,14 +412,143 @@ def _ms_parse(toks: list) -> list:
 _MS_MULT_RE = re.compile(r"\b(\d+)(?:[.,](\d{1,2}))?\s+(ribu|juta|bilion|miliar)\b")
 
 
-def ms_num_norm(text: str) -> str:
+def ms_num_norm(text: str, required: bool = False) -> str:
     """馬來文 wer_num 用 (P153)：數字寫法統一成阿拉伯數字——satu～sembilan (lapan／delapan)、sepuluh／10、sebelas／11、
     dua belas／12、dua puluh dua／22、seratus／100、dua ratus／200、seribu／1000、dua ribu tiga ratus／2300、juta、sejuta；
     「1,000」「1.000」(千分位)／1000、「2.5 juta」、「6%」「6 %」「enam persen」／6 peratus。兩邊做同一套，只算寫法；
     satu 當「一個」用時也變 1 (兩邊一樣)。"""
     t = unicodedata.normalize("NFKC", text or "").lower()
+    restore = None
+    if required:     # 翻譯用：單獨的 satu (「一個」) 不換 (見檔頭)
+        t, restore = _mask_singles(t, lambda w: _ms_lex(w) is not None, ("satu",))
     t = re.sub(r"(?<=\d)[.,](?=\d{3}\b)", "", t)                       # 1,000、1.000 → 1000
     t = re.sub(r"\bpersen\b|(?<=\d)\s*%", " peratus", t)
     t = _MS_MULT_RE.sub(lambda m: str(int(Decimal(m.group(1) + "." + (m.group(2) or "0")) * _MS_MULT[m.group(3)])), t)
     t = _num_runs(t, _ms_lex, _ms_parse)
-    return re.sub(r"(?<=\d)\s*%", " peratus", t)
+    t = re.sub(r"(?<=\d)\s*%", " peratus", t)
+    return restore(t) if restore else t
+
+
+# ---------------------------------------------------------------- 日文、韓文 (P156，翻譯的數字保護用)
+# 國字／漢字數字和阿拉伯數字混寫的一串 (三十二、二〇二六、1億2千万、3万5千) → 整數。韓文的 천 백 십 만 억 조、漢字數詞
+# (일 이 삼…) 先對應成漢字再算。算不出來 (格式不對) 回 None、原樣保留。
+_KANJI_DIGIT = {"〇": 0, "零": 0, "一": 1, "二": 2, "兩": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_KANJI_SMALL = {"十": 10, "百": 100, "千": 1000}
+_KANJI_BIG = {"万": 10 ** 4, "萬": 10 ** 4, "億": 10 ** 8, "亿": 10 ** 8, "兆": 10 ** 12}
+_FULLWIDTH = str.maketrans("０１２３４５６７８９，．", "0123456789,.")
+
+
+def mixed_cjk_int(run: str):
+    """「三十二」「二〇二六」「1億2千万」「3万5千」「1,000万」「2.5万」→ 數值 (int；有小數時 Decimal)；格式不對回 None。"""
+    run = run.translate(_FULLWIDTH).replace(" ", "")
+    total, section, cur = Decimal(0), Decimal(0), None
+    i = 0
+    while i < len(run):
+        c = run[i]
+        if c.isdigit() or c in _KANJI_DIGIT:
+            j = i
+            while j < len(run) and (run[j].isdigit() or run[j] in _KANJI_DIGIT or (run[j] in ",." and j + 1 < len(run)
+                                                                                 and run[j + 1].isdigit())):
+                j += 1
+            piece = run[i:j]
+            if cur is not None:
+                return None
+            if any(ch in _KANJI_DIGIT for ch in piece):
+                if any(ch.isdigit() or ch in ",." for ch in piece):
+                    return None
+                cur = Decimal(int("".join(str(_KANJI_DIGIT[ch]) for ch in piece)))     # 二〇二六 → 2026 (逐字唸)
+                if len(piece) > 1 and j < len(run) and run[j] in _KANJI_SMALL:
+                    return None                                                          # 「二三十」這種不算
+            else:
+                piece = piece.replace(",", "")
+                if piece.count(".") > 1:
+                    return None
+                cur = Decimal(piece)
+            i = j
+            continue
+        if c in _KANJI_SMALL:
+            section += (cur if cur is not None else 1) * _KANJI_SMALL[c]
+            cur = None
+        elif c in _KANJI_BIG:
+            v = section + (cur or 0)
+            total += (v if v else 1) * _KANJI_BIG[c]
+            section, cur = Decimal(0), None
+        else:
+            return None
+        i += 1
+    v = total + section + (cur or 0)
+    return int(v) if v == int(v) else v
+
+
+# 日文：國字數字後面接量詞才算數 (一緒、一番、統一、十分 (足夠) 這些一般用詞不算)；單獨的「一」不算 (一人＝一個人／獨自)
+_JA_COUNTERS = "人名台個件回円日月年時分秒割倍社本枚階週歳点位度号軒冊杯匹頭箇ヶカか%％ドル元"
+_JA_RUN_RE = re.compile(r"[0-9０-９〇零一二三四五六七八九十百千万萬億兆][0-9０-９,，.．〇零一二三四五六七八九十百千万萬億兆]*")
+
+
+def ja_num_norm(text: str, required: bool = False) -> str:
+    """日文的數字換成阿拉伯數字 (翻譯的數字保護用)。有國字數字、或萬億的一串才換 (純阿拉伯數字照舊)：
+    三十二人 → 32人、1億2千万円 → 120000000円、3万円 → 30000円、二〇二六年 → 2026年。
+    required=True (原文一定要出現在譯文的數)：後面要接量詞；單獨的「一」、「十分」(足夠) 不換。"""
+    t = unicodedata.normalize("NFKC", text or "")
+
+    def repl(m: "re.Match") -> str:
+        run = m.group(0).rstrip(",.")
+        tail = m.group(0)[len(run):]
+        if not re.search(r"[〇零一二三四五六七八九十百千万萬億兆]", run):
+            return m.group(0)
+        nxt = t[m.end():m.end() + 1]
+        if required:
+            if run == "一" or nxt not in _JA_COUNTERS or nxt == "":
+                return m.group(0)
+            if run == "十" and nxt == "分" and t[m.end() + 1:m.end() + 2] != "間":
+                return m.group(0)                                     # 十分 (足夠)
+        v = mixed_cjk_int(run)
+        return m.group(0) if v is None else f"{v}{tail}"
+    return _JA_RUN_RE.sub(repl, t)
+
+
+# 韓文：阿拉伯數字＋천 백 십 만 억 조 (3만、5천만、1억 2천만)；漢字數詞 (삼십이) 和固有數詞 (서른두) 後面接量詞才算
+_KO_SINO = {"일": "一", "이": "二", "삼": "三", "사": "四", "오": "五", "육": "六", "칠": "七", "팔": "八", "구": "九",
+            "십": "十", "백": "百", "천": "千", "만": "万", "억": "億", "조": "兆"}
+_KO_COUNTERS = r"(?:명|개|대|원|일|월|년|시간|시|분|초|번|회|퍼센트|%|층|살|주|권|장|건|달|가지|군데|마리|잔|곳|분기|배)"
+_KO_DIGIT_SCALE_RE = re.compile(r"(?<![\d.,])\d[\d,.]*(?:\s?[천백십]?\s?[만억조]?\s?\d[\d,.]*)*\s?(?:[천백십]\s?)?(?:[만억조])?(?![가-힣])")
+_KO_SINO_RE = re.compile(r"(?<![가-힣])[일이삼사오육칠팔구십백천만억]{2,}(?=\s?" + _KO_COUNTERS + ")")
+_KO_TENS = {"열": 10, "스물": 20, "스무": 20, "서른": 30, "마흔": 40, "쉰": 50, "예순": 60, "일흔": 70, "여든": 80, "아흔": 90}
+_KO_ONES = {"하나": 1, "한": 1, "둘": 2, "두": 2, "셋": 3, "세": 3, "넷": 4, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9}
+_KO_NATIVE_RE = re.compile(r"(?<![가-힣])(" + "|".join(sorted(_KO_TENS, key=len, reverse=True)) + r")?("
+                           + "|".join(sorted(_KO_ONES, key=len, reverse=True)) + r")?(?=\s?" + _KO_COUNTERS + ")")
+
+
+def ko_num_norm(text: str, required: bool = False) -> str:
+    """韓文的數字換成阿拉伯數字 (翻譯的數字保護用)：3만 → 30000、5천만 → 50000000、1억 2천만 → 120000000、
+    삼십이 명 → 32 명、서른두 명 → 32 명；月份、日期 3월 15일 → 3月 15日 (和中文一樣，「N月」的 N 不算數量)。
+    required=True：值是 1 的固有數詞 (한 명＝一個人) 不換。漢字數詞、固有數詞都要後面接量詞才換 (이＝這、세＝世…)。"""
+    t = unicodedata.normalize("NFKC", text or "")
+
+    def digit_scale(m: "re.Match") -> str:
+        run = m.group(0)
+        if not re.search(r"[천백십만억조]", run):
+            return run
+        v = mixed_cjk_int("".join(_KO_SINO.get(ch, ch) for ch in run.replace(" ", "")))
+        return run if v is None else str(v)
+    t = _KO_DIGIT_SCALE_RE.sub(digit_scale, t)
+
+    def sino(m: "re.Match") -> str:
+        run = m.group(0)
+        if not re.search(r"[십백천만억]", run):
+            return run
+        v = mixed_cjk_int("".join(_KO_SINO[ch] for ch in run))
+        return run if v is None else str(v)
+    t = _KO_SINO_RE.sub(sino, t)
+
+    def native(m: "re.Match") -> str:
+        tens, ones = m.group(1), m.group(2)
+        if not tens and not ones:
+            return m.group(0)
+        v = _KO_TENS.get(tens or "", 0) + _KO_ONES.get(ones or "", 0)
+        if required and v == 1:
+            return m.group(0)
+        return str(v)
+    t = _KO_NATIVE_RE.sub(native, t)
+    t = re.sub(r"(\d+)\s?월", r"\1月", t)
+    return re.sub(r"(\d+)\s?일", r"\1日", t)                  # 數字＋일 是日期 (15일에、1일까지)
