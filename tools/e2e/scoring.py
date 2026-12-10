@@ -88,18 +88,24 @@ def _cn_digits(s: str) -> str:
 _EN_ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
             "seventeen eighteen nineteen").split()
 _EN_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
-_EN_ORD = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10}
+_EN_ORD_ONES = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9}
+# 12-10：Qwen3-ASR 英文把日期寫成序數字 (fifteenth、twenty-eighth)，原本只認到 tenth → 「15th／fifteenth」「28／twenty-eighth」被當成錯字
+_EN_ORD = dict(_EN_ORD_ONES, tenth=10, eleventh=11, twelfth=12, thirteenth=13, fourteenth=14, fifteenth=15, sixteenth=16,
+               seventeenth=17, eighteenth=18, nineteenth=19, twentieth=20, thirtieth=30, fortieth=40, fiftieth=50,
+               sixtieth=60, seventieth=70, eightieth=80, ninetieth=90)
 
 
 def en_num_norm(text: str) -> str:
     """英文 wer_num 用 (12-04，同中文 num_norm 的用意)：數字寫法統一成阿拉伯數字再比——eight／8、15th／15、
-    「92 percent」／「92%」、「800 thousand dollars」／「800,000」、twenty-two／22。兩邊做同一套，只算寫法、不算對錯。
+    「92 percent」／「92%」、「800 thousand dollars」／「800,000」、twenty-two／22、fifteenth／twenty-eighth (12-10)。兩邊做同一套，只算寫法、不算對錯。
     .228 en_long Whisper-Medium：WER 5.65% 裡 36/41 個錯字是這種寫法差異，統一後 0.70%。
     不是 Whisper 論文的 EnglishTextNormalizer (拼法、縮寫不統一)；中文、其他語言的字不受影響。"""
     t = unicodedata.normalize("NFKC", text or "").lower()
     t = re.sub(r"(?<=\d),(?=\d{3}\b)", "", t)                      # 800,000 → 800000
     t = re.sub(r"(\d)\s*%", r"\1 percent", t)
     t = re.sub(r"\b(\d+)(?:st|nd|rd|th)\b", r"\1", t)              # 15th → 15
+    t = re.sub(r"\b(" + "|".join(_EN_TENS) + r")[-\s](" + "|".join(_EN_ORD_ONES) + r")\b",
+               lambda m: str(_EN_TENS[m.group(1)] + _EN_ORD_ONES[m.group(2)]), t)    # twenty-eighth → 28 (12-10)
     t = re.sub(r"\b(" + "|".join(_EN_TENS) + r")[-\s](" + "|".join(_EN_ONES[1:10]) + r")\b",
                lambda m: str(_EN_TENS[m.group(1)] + _EN_ONES.index(m.group(2))), t)   # twenty-two → 22
     t = re.sub(r"\b(" + "|".join(_EN_ONES + list(_EN_TENS) + list(_EN_ORD)) + r")\b",

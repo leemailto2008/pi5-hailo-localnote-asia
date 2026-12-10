@@ -182,3 +182,15 @@ def test_fact_hits_english_number_words():
                              {"budget": ["2,000,000", "2000000"], "pct": ["6%"], "ok": ["200,000,000"]}) == \
         {"budget": False, "pct": False, "ok": True}
     assert scoring.fact_hits("降價百分之八", {"p": ["8%"]}) == scoring.fact_hits("降價百分之八", {"p": ["8%", "8％"]})   # 中文照舊
+
+
+def test_en_num_norm_ordinal_words_beyond_tenth():
+    """12-10：Qwen3-ASR 英文把日期寫成序數字 (fifteenth、twenty-eighth)；原本只認到 tenth，
+    「15th／fifteenth」「28／twenty-eighth」被算成錯字 (lang1210 en_short qwen17 WER 1.87%，其實 3 個錯字都是寫法)。"""
+    n = scoring.en_num_norm
+    assert n("on the fifteenth") == n("on the 15th") == "on the 15"
+    assert n("by the twenty-eighth") == n("by the twenty eighth") == n("by the 28th") == "by the 28"
+    assert n("the thirty-first of May") == "the 31 of may"
+    assert n("the twentieth") == "the 20" and n("eleventh") == "11" and n("nineteenth") == "19"
+    assert n("first and second") == "1 and 2" and n("twenty-two people") == "22 people"   # 原本的照舊
+    assert n(n("by the twenty-eighth")) == n("by the twenty-eighth")
