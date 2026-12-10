@@ -34,7 +34,7 @@ if os.path.exists(_agent_dir) and _agent_dir not in sys.path:
 from voice_memory import get_in_memory_cache_dir
 from last_meeting import load_last_meeting, save_last_meeting
 from voice_pipeline import (LIVE_SKIP_PEAK, LIVE_SKIP_RMS, NoMicrophoneError, live_asr_engine, live_slice_is_quiet,
-                            live_chunk_sec, live_split_override, live_uses_npu, load_live_asr_preference, record_audio_from_mic,
+                            live_chunk_sec_bt, live_split_override, live_uses_npu, load_live_asr_preference, record_audio_from_mic,
                             slice_bounds, source_kind,
                             speech_to_text,
                             speech_to_text_live)
@@ -1467,16 +1467,23 @@ class MeetingJobManager:
             sv_warm_task: Optional[asyncio.Task] = None   # 留著參照，背景工作才不會被回收
             rec_stats: Dict[str, Any] = {}
 
+            engine_ok: Dict[str, bool] = {}   # 這台能不能用選的引擎：藍牙切片長度 (live_chunk_sec_bt) 和下面決定引擎用同一份
+
+            def check_engine_ok() -> Dict[str, bool]:
+                if not engine_ok:
+                    import qwen_worker
+                    import refine_transcript   # SenseVoice 的套件與模型在不在（沒有就用 Whisper）
+                    engine_ok["sv"] = live_expected != "sensevoice" or refine_transcript.check_available() is None
+                    engine_ok["qwen"] = not qwen_worker.is_qwen(live_expected) or qwen_worker.check_available(live_expected) is None
+                return engine_ok
+
             def decide_live_engine() -> str:
                 nonlocal live_engine, sv_warm_task
                 if live_engine is None and rec_stats.get("source"):
-                    import qwen_worker
-                    import refine_transcript   # SenseVoice 的套件與模型在不在（沒有就用 Whisper）
+                    import qwen_worker   # 下面選到 Qwen3-ASR 時先載入模型
+                    ok = check_engine_ok()
                     # 先依語系決定要哪個引擎 (live_expected)，再看這台／收音來源能不能用它 (不能就用 Whisper)
-                    live_engine = live_asr_engine(
-                        live_expected, rec_stats["source"],
-                        sv_available=live_expected != "sensevoice" or refine_transcript.check_available() is None,
-                        qwen_available=not qwen_worker.is_qwen(live_expected) or qwen_worker.check_available(live_expected) is None)
+                    live_engine = live_asr_engine(live_expected, rec_stats["source"], sv_available=ok["sv"], qwen_available=ok["qwen"])
                     self.status.metrics["live_asr"] = live_engine
                     self.status.metrics["record_source"] = source_kind(rec_stats["source"])   # 網頁進度標題 (12-03)
                     live_split[0] = live_split_override(rec_stats["source"], live_engine, whisper_model, asr_lang)
@@ -1779,8 +1786,9 @@ class MeetingJobManager:
                     self.notify_status_update()
                 await chunk_queue.put((slice_data, is_final, time.time()))
 
-            # 藍牙收音的切片長度看預期的即時引擎 (Whisper-Medium 3–7 s；語系固定的看語系)；其他收音一律 8 (4–9.5 s)
-            chunk_sec_bt = live_chunk_sec(live_expected, whisper_model, asr_lang)
+            # 藍牙收音的切片長度看「藍牙收音時實際會用的引擎」(Whisper-Medium＋中文 3–7 s；12-10 P143：回退到 Whisper 也一樣)；其他收音一律 8 (4–9.5 s)
+            ok = check_engine_ok()
+            chunk_sec_bt = live_chunk_sec_bt(live_expected, whisper_model, asr_lang, sv_available=ok["sv"], qwen_available=ok["qwen"])
             self._record_task = asyncio.create_task(
                 record_audio_from_mic(
                     duration_sec,

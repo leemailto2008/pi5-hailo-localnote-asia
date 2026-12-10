@@ -111,6 +111,30 @@ def test_live_chunk_sec_shorter_for_whisper_medium():
     assert vp.slice_bounds(8.0) == (4.0, 9.5)
 
 
+def test_bt_chunk_follows_engine_actually_used_on_bluetooth():
+    """12-10 P143 #2／#12：藍牙切片長度看藍牙收音時實際會用的引擎。網頁選 SenseVoice／Qwen3-ASR 但這台用不了而改用
+    Whisper-Medium＋中文 → 3–7 s (同直接選 Whisper)；原本照網頁選的引擎算成 4–9.5 s＋切兩半。"""
+    M = "Whisper-Medium.hef"
+    assert vp.live_chunk_sec_bt("sensevoice", M, "zh", sv_on_bt=False) == 5.5
+    assert vp.live_chunk_sec_bt("sensevoice", M, "auto", sv_available=False) == 5.5
+    assert vp.live_chunk_sec_bt("qwen06", M, "zh", qwen_available=False) == 5.5
+    assert vp.live_chunk_sec_bt("sensevoice", M, "zh", sv_on_bt=True) == 8.0     # 藍牙照樣用 SenseVoice
+    assert vp.live_chunk_sec_bt("qwen06", M, "zh") == 8.0
+    assert vp.live_chunk_sec_bt("whisper", M, "zh") == 5.5 and vp.live_chunk_sec_bt("whisper", M, "en") == 8.0
+    assert vp.live_chunk_sec_bt("sensevoice", M, "en", sv_on_bt=False) == 8.0    # 外語照舊 4–9.5
+    assert vp.live_chunk_sec_bt("sensevoice", "Whisper-Small.hef", "zh", sv_on_bt=False) == 8.0
+
+
+def test_meeting_uses_bt_chunk_of_actual_engine():
+    """meeting_minutes 的藍牙切片長度和決定引擎用同一份「這台能不能用」(check_engine_ok)，不再看網頁選的引擎。"""
+    import inspect
+    import meeting_minutes as mm
+    src = inspect.getsource(mm)
+    assert "chunk_sec_bt = live_chunk_sec_bt(live_expected, whisper_model, asr_lang, sv_available=ok[\"sv\"], qwen_available=ok[\"qwen\"])" in src
+    assert "live_asr_engine(live_expected, rec_stats[\"source\"], sv_available=ok[\"sv\"], qwen_available=ok[\"qwen\"])" in src
+    assert "live_chunk_sec(live_expected" not in src
+
+
 def test_bt_short_slices_and_no_split_by_language():
     """12-03 同事 .229 英文／法文藍牙 WER/CER 變差：3–7 s 短切片只給中文 (zh／auto)；藍牙＋Medium＋外語引擎不切兩半。"""
     M = "Whisper-Medium.hef"

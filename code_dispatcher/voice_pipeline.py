@@ -84,6 +84,16 @@ def live_chunk_sec(engine: str, whisper_model: str, language: str = "auto") -> f
     return LIVE_CHUNK_SEC
 
 
+def live_chunk_sec_bt(expected: str, whisper_model: str, language: str = "auto", sv_on_bt: Optional[bool] = None,
+                      sv_available: bool = True, qwen_available: bool = True) -> float:
+    """藍牙收音的切片長度要看「藍牙收音時實際會用的引擎」(live_asr_engine 對 bluez 來源)，不是網頁選的引擎 (P143 #2／#12，12-10)：
+    網頁選 SenseVoice／Qwen3-ASR 但這台用不了 (沒裝、PI5_LIVE_SV_ON_BT=0) 而改用 Whisper-Medium＋中文時，原本拿到 4–9.5 s＋切兩半
+    (12-03 藍牙 10 分 S0 10.83%)，直接選 Whisper 的同一格是 3–7 s (8.56%)；切法照量測結果每格取最佳 (Andrew 12-10)。"""
+    engine = live_asr_engine(expected, "bluez", sv_on_bt=LIVE_SV_ON_BT if sv_on_bt is None else sv_on_bt,
+                             sv_available=sv_available, qwen_available=qwen_available)
+    return live_chunk_sec(engine, whisper_model, language)
+
+
 def live_split_override(source: str, engine: str, whisper_model: str, language: str = "auto") -> Optional[float]:
     """即時切片送 Hailo Whisper 時要不要切兩半：Medium＋藍牙收音＋非中文語系、或 Medium＋英文 (任何收音) → 0 (不切)；其他 None (引擎預設)。
     英文數位也不切 (12-04)：同母帶重放 en_long WER 6.75 → 6.20%、en_short 3.00 → 2.25% (CER 7.11／7.17、2.39／1.96)；

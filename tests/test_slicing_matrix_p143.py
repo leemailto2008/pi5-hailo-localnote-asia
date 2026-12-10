@@ -41,11 +41,13 @@ def _g(x):
 
 
 def cell(pref, lang, src, model, sv_on_bt=True, sv_available=True, qwen_available=True):
-    """meeting_minutes 的流程：live_expected → live_asr_engine → chunk_sec (只有 bluez 用 chunk_sec_bt，看 live_expected) → slice_bounds → split。"""
+    """meeting_minutes 的流程：live_expected → live_asr_engine → chunk_sec (只有 bluez 用 chunk_sec_bt；12-10 起看藍牙時實際會用的引擎，
+    live_chunk_sec_bt) → slice_bounds → split。"""
     from hailo_whisper import engine as he
     expected = al.live_engine_for(pref, lang)
     eng = vp.live_asr_engine(expected, src, sv_on_bt=sv_on_bt, sv_available=sv_available, qwen_available=qwen_available)
-    chunk = vp.live_chunk_sec(expected, model, lang) if src.startswith("bluez") else 8.0
+    chunk = (vp.live_chunk_sec_bt(expected, model, lang, sv_on_bt=sv_on_bt, sv_available=sv_available, qwen_available=qwen_available)
+             if src.startswith("bluez") else 8.0)
     (lo, hi), (flo, fhi) = vp.slice_bounds(chunk), vp.slice_bounds(chunk, first=True)
     split = "-"
     if eng == "whisper":
@@ -158,11 +160,12 @@ def test_matrix_covers_every_engine_language_and_model():
 # ---- 回退：預期的引擎這台／這個收音用不了 → Whisper。切片長度仍看「預期的引擎」(live_expected)，不是最後用的引擎 ----
 FALLBACK = {
     # (pref, lang, src, 參數) → 格
-    ("sensevoice", "zh", "bt", "sv_on_bt=False"): "whisper:5-7/4-9.5:7",       # 預期 sensevoice → chunk 8 (4–9.5)，引擎改 Whisper 後 Medium+zh 不覆寫 → 7 s 切兩半
-    ("sensevoice", "auto", "bt", "sv_on_bt=False"): "whisper:5-7/4-9.5:7",
+    # 12-10 (P143 #2／#12，Andrew「切法結果論、取最佳」)：回退到 Whisper-Medium＋中文＋藍牙也拿 3–7 s (同直接選 Whisper；12-03 藍牙 10 分 10.83 → 8.56%)
+    ("sensevoice", "zh", "bt", "sv_on_bt=False"): "whisper:3-7/3-7:7",
+    ("sensevoice", "auto", "bt", "sv_on_bt=False"): "whisper:3-7/3-7:7",
     ("sensevoice", "zh", "usb", "sv_available=False"): "whisper:5-7/4-9.5:7",
     ("sensevoice", "en", "bt", "sv_on_bt=False"): "whisper:5-7/4-9.5:no",
-    ("qwen06", "zh", "bt", "qwen_available=False"): "whisper:5-7/4-9.5:7",
+    ("qwen06", "zh", "bt", "qwen_available=False"): "whisper:3-7/3-7:7",
     ("qwen17", "en", "null", "qwen_available=False"): "whisper:5-7/4-9.5:no",
     ("sensevoice", "fr", "bt", "sv_on_bt=True"): "whisper:5-7/4-9.5:no",       # 語系不支援 → 預期就是 whisper：bluez＋外語 → 不切
     ("whisper", "zh", "bt", "sv_on_bt=False"): "whisper:3-7/3-7:7",             # 對照：直接選 Whisper 才有 3–7 s
@@ -238,6 +241,7 @@ def test_recording_loop_rules_in_source():
     assert "slice_min_s, slice_max_s = slice_bounds(chunk_sec)" in vsrc
     assert "first_min_s, first_max_s = slice_bounds(chunk_sec, first=True)" in vsrc
     msrc = _read("code_dispatcher/meeting_minutes.py")
-    assert "chunk_sec_bt = live_chunk_sec(live_expected, whisper_model, asr_lang)" in msrc   # 看預期引擎，不是最後用的引擎
+    assert ("chunk_sec_bt = live_chunk_sec_bt(live_expected, whisper_model, asr_lang, sv_available=ok[\"sv\"], qwen_available=ok[\"qwen\"])"
+            in msrc)   # 12-10 起看藍牙時實際會用的引擎 (P143 #2／#12)
     assert "chunk_sec=8.0," in msrc and 'live_split[0] = live_split_override(rec_stats["source"], live_engine, whisper_model, asr_lang)' in msrc
     assert "if live_slice_is_quiet(pcm_np):" in msrc and "len(pcm_bytes) >= 16000" in msrc
