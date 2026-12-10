@@ -656,11 +656,46 @@ def ar_num_norm(text: str) -> str:
     return re.sub(r"(?<=\d)\s*%", " بالمئة", t)
 
 
-_LANG_NUM_NORM = {"en": en_num_norm, "fr": fr_num_norm, "es": es_num_norm, "ms": ms_num_norm, "ar": ar_num_norm}
+# ---- 阿拉伯文書寫變體 (P154)：只統一寫法，不算辨識錯。逐條的理由與風險見 mac_reports/P154-localnote-ar-text-norm.md。
+_AR_TASHKEEL_RE = re.compile(r"[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06dc\u06df-\u06e8\u06ea-\u06ed]")   # 母音符號、Quran 標記
+_AR_INVISIBLE_RE = re.compile(r"[\u200b-\u200f\u061c\u202a-\u202e\u2066-\u2069\ufeff]")   # RLM／LRM／ALM、ZWJ／ZWNJ、方向控制
+_AR_PUNCT_RE = re.compile(r"[\u060c\u061b\u061f\u06d4]")                       # ، ؛ ؟ ۔ → 分隔
+_AR_LETTERS = str.maketrans({"\u0640": None,                                        # tatweel
+                             "أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا",                 # alef 變體
+                             "ى": "ي",                                               # alef maqsura → yeh
+                             "\u06cc": "ي", "\u06a9": "ك"})                         # 波斯字形 ی ک
+_AR_TAA = str.maketrans({"ة": "ه"})
+_AR_HAMZA = str.maketrans({"ؤ": "و", "ئ": "ي"})
+
+
+def ar_text_norm(text: str, taa_marbuta: bool = True, hamza: bool = False) -> str:
+    """阿拉伯文評分用的書寫變體統一 (P154)：NFKC (呈現形式、lam-alef 連字) → 拿掉看不見的格式字元、tashkeel、tatweel →
+    alef 變體 أ إ آ ٱ → ا、ى → ي、波斯字形 ی ک → ي ك → (taa_marbuta) ة → ه → (hamza) ؤ → و、ئ → ي → 阿拉伯標點 ، ؛ ؟ ۔ 換成空白。
+    taa_marbuta 預設開 (ASR 評分常見，但會把少數字合併，例 مدرسة 學校／مدرسه 他的老師)；hamza 預設關 (會合併 سئل 被問／سيل 洪水)。
+    其他文字只轉小寫。兩邊做同一套，只算寫法。"""
+    t = unicodedata.normalize("NFKC", text or "")
+    t = _AR_INVISIBLE_RE.sub("", t)
+    t = _AR_TASHKEEL_RE.sub("", t).translate(_AR_LETTERS)
+    if taa_marbuta:
+        t = t.translate(_AR_TAA)
+    if hamza:
+        t = t.translate(_AR_HAMZA)
+    t = _AR_PUNCT_RE.sub(" ", t).lower()
+    return re.sub(r"[ \t]{2,}", " ", t).strip()
+
+
+def ar_wer_norm(text: str) -> str:
+    """阿拉伯文 wer_num 用：書寫變體統一 (ar_text_norm，P154；ة → ه 開、hamza 座關) → 數字寫法統一 (ar_num_norm，P153) →
+    再統一一次。前面那次：看不見的字元夾在數字和「%」之間 (「0\u200f%」) 時 ar_num_norm 認不出百分比 (hypothesis 冪等抓到)；
+    後面那次：ar_num_norm 補上的「بالمئة」要再換成 ه。"""
+    return ar_text_norm(ar_num_norm(ar_text_norm(text)))
+
+
+_LANG_NUM_NORM = {"en": en_num_norm, "fr": fr_num_norm, "es": es_num_norm, "ms": ms_num_norm, "ar": ar_wer_norm}
 
 
 def lang_num_norm(lang):
-    """依語系挑 wer_num 的數字寫法統一 (P153)；不認得的語系照原本用 en_num_norm。"""
+    """依語系挑 wer_num 的數字寫法統一 (P153)；不認得的語系照原本用 en_num_norm。阿拉伯文另外統一書寫變體 (ar_wer_norm，P154)。"""
     return _LANG_NUM_NORM.get((lang or "").lower(), en_num_norm)
 
 

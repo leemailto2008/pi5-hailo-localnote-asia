@@ -403,7 +403,8 @@ def test_stage_cer_lang_norm(lang, ref, hyp):
 
 def test_stage_cer_lang_norm_table():
     assert scoring.lang_num_norm("es") is scoring.es_num_norm and scoring.lang_num_norm("ms") is scoring.ms_num_norm
-    assert scoring.lang_num_norm("ar") is scoring.ar_num_norm and scoring.lang_num_norm("fr") is scoring.fr_num_norm
+    # P154：阿拉伯文改掛 ar_wer_norm (ar_num_norm 再統一書寫變體)
+    assert scoring.lang_num_norm("ar") is scoring.ar_wer_norm and scoring.lang_num_norm("fr") is scoring.fr_num_norm
     assert scoring.lang_num_norm("en") is scoring.en_num_norm
     assert scoring.lang_num_norm("de") is scoring.en_num_norm and scoring.lang_num_norm(None) is scoring.en_num_norm
 
