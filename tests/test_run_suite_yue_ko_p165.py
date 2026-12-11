@@ -86,6 +86,7 @@ def test_dry_run_still_checks_options(no_app, monkeypatch, capsys):
 
 def test_every_short_fixture_can_be_selected(no_app, monkeypatch, capsys, tmp_path):
     names = sorted(n[len("meeting_"):-len(".json")] for n in os.listdir(FIX) if n.endswith("_short.json"))
+    names.remove("zh_short")        # P166：翻譯評分的中文參考稿，沒有音檔、不給 run_suite 選
     code, out = dry_run(monkeypatch, capsys, "--en", *names, "--data", str(tmp_path))
     assert code == 0 and {"yue_short", "ko_short"} <= set(names)
     for n in names:
