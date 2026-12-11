@@ -74,12 +74,16 @@ LIVE_CHUNK_SEC_MEDIUM = float(os.environ.get("PI5_LIVE_CHUNK_SEC_MEDIUM", "5.5")
 #   法文 fr_short 3–7 s 8.57／13.89、4–9.5 s＋切兩半 6.39／12.50、4–9.5 s 不切 5.74／10.76。
 # → 藍牙＋Whisper-Medium：中文 (zh／auto) 3–7 s；其他語系回到更新前 (0e9a841) 的 4–9.5 s、引擎不切兩半。數位／USB 不變。
 LIVE_CHUNK_LANGS = ("zh", "auto")
+# 12-11：藍牙＋日／韓／粵也 3–7 s。上面「其他語系 4–9.5 s 不切」只用英法驗過；.228 藍牙 (GS3→耳麥) 母帶重放 S0
+#   日文 ja_short 3–7 s 9.85、4–9.5 s＋切兩半 10.62、4–9.5 s 不切 18.31；韓文 FLEURS (統一音量) 13.57／13.37／18.21；
+#   粵語 FLEURS (統一音量，Whisper 用 zh 送) 20.13／23.68／21.58 (CER；pslice1211 小擾動成對比較見 tools/hailo550/README.md)。
+LIVE_CHUNK_LANGS_BT = ("zh", "auto", "yue", "ja", "ko")
 
 
-def live_chunk_sec(engine: str, whisper_model: str, language: str = "auto") -> float:
-    """藍牙收音的切片長度 (chunk_sec_bt)：預期的即時引擎是 Hailo Whisper、模型是 Medium、語系是中文 (zh／auto)
-    → LIVE_CHUNK_SEC_MEDIUM，其他 LIVE_CHUNK_SEC。"""
-    if engine == "whisper" and "medium" in (whisper_model or "").lower() and (language or "auto") in LIVE_CHUNK_LANGS:
+def live_chunk_sec(engine: str, whisper_model: str, language: str = "auto", langs: Tuple[str, ...] = LIVE_CHUNK_LANGS) -> float:
+    """藍牙／USB 收音的切片長度 (chunk_sec_bt／chunk_sec_usb)：預期的即時引擎是 Hailo Whisper、模型是 Medium、語系在 langs
+    (USB＝LIVE_CHUNK_LANGS 中文；藍牙＝LIVE_CHUNK_LANGS_BT 中日韓粵) → LIVE_CHUNK_SEC_MEDIUM，其他 LIVE_CHUNK_SEC。"""
+    if engine == "whisper" and "medium" in (whisper_model or "").lower() and (language or "auto") in langs:
         return LIVE_CHUNK_SEC_MEDIUM
     return LIVE_CHUNK_SEC
 
@@ -91,7 +95,7 @@ def live_chunk_sec_bt(expected: str, whisper_model: str, language: str = "auto",
     (12-03 藍牙 10 分 S0 10.83%)，直接選 Whisper 的同一格是 3–7 s (8.56%)；切法照量測結果每格取最佳 (Andrew 12-10)。"""
     engine = live_asr_engine(expected, "bluez", sv_on_bt=LIVE_SV_ON_BT if sv_on_bt is None else sv_on_bt,
                              sv_available=sv_available, qwen_available=qwen_available)
-    return live_chunk_sec(engine, whisper_model, language)
+    return live_chunk_sec(engine, whisper_model, language, LIVE_CHUNK_LANGS_BT)
 
 
 # USB 收音 (12-11)：Whisper-Medium＋中文也用 3–7 s。.228 12-10 晚上 USB 麥克風 (GS3) 錄的三份 10 分中文母帶，同母帶離線重放 S0：
@@ -114,14 +118,14 @@ def live_chunk_sec_usb(expected: str, whisper_model: str, language: str = "auto"
 
 
 def live_split_override(source: str, engine: str, whisper_model: str, language: str = "auto") -> Optional[float]:
-    """即時切片送 Hailo Whisper 時要不要切兩半：Medium＋藍牙收音＋非中文語系、或 Medium＋英文 (任何收音) → 0 (不切)；其他 None (引擎預設)。
+    """即時切片送 Hailo Whisper 時要不要切兩半：Medium＋藍牙收音＋非中日韓粵語系、或 Medium＋英文 (任何收音) → 0 (不切)；其他 None (引擎預設)。
     英文數位也不切 (12-04)：同母帶重放 en_long WER 6.75 → 6.20%、en_short 3.00 → 2.25% (CER 7.11／7.17、2.39／1.96)；
     FLEURS en 7–9.5 s 57 句 15.62 → 10.20%，切兩半會在切點前冒「thanks for watching」、前後半重複。
     法文數位照切 (切 3.99/9.38 vs 不切 7.33/11.81)，中文照切。"""
     if engine != "whisper" or "medium" not in (whisper_model or "").lower():
         return None
     lang = language or "auto"
-    if lang == "en" or (str(source or "").startswith("bluez") and lang not in LIVE_CHUNK_LANGS):
+    if lang == "en" or (str(source or "").startswith("bluez") and lang not in LIVE_CHUNK_LANGS_BT):
         return 0.0
     return None
 

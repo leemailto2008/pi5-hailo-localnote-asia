@@ -169,3 +169,18 @@ def test_bt_short_slices_and_no_split_by_language():
     assert vp.live_split_override("null_sink.monitor", "whisper", M, "fr") is None
     assert vp.live_split_override(BT, "sensevoice", M, "en") is None
     assert vp.live_split_override(BT, "whisper", "Whisper-Small.hef", "en") is None
+
+
+def test_bt_short_slices_for_cjk():
+    """12-11：藍牙＋Whisper-Medium＋日／韓／粵也 3–7 s、引擎照常 (不再「外語一律不切」)：母帶重放 S0 4–9.5 s 不切 最差
+    (日 18.31 vs 3–7 s 9.85、韓 18.21 vs 13.57、粵 21.58 vs 20.13)。USB 只有中文改 3–7 s；英法照舊。"""
+    M = "Whisper-Medium.hef"
+    for lang in ("ja", "ko", "yue"):
+        assert vp.live_chunk_sec_bt("whisper", M, lang) == 5.5
+        assert vp.live_chunk_sec_bt("sensevoice", M, lang, sv_on_bt=False) == 5.5
+        assert vp.live_split_override(BT, "whisper", M, lang) is None
+        assert vp.live_chunk_sec_usb("whisper", M, lang) == 8.0
+    for lang in ("en", "fr", "es", "ms", "ar"):
+        assert vp.live_chunk_sec_bt("whisper", M, lang) == 8.0
+        assert vp.live_split_override(BT, "whisper", M, lang) == 0.0
+    assert vp.live_chunk_sec("whisper", M, "ja") == 8.0                        # 預設 langs＝中文 (USB)

@@ -64,10 +64,10 @@ def cell(pref, lang, src, model, sv_on_bt=True, sv_available=True, qwen_availabl
 MATRIX = {
     ("M", "whisper", "auto"): ('whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7'),
     ("M", "whisper", "zh"): ('whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7'),
-    ("M", "whisper", "yue"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
+    ("M", "whisper", "yue"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7'),
     ("M", "whisper", "en"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
-    ("M", "whisper", "ja"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
-    ("M", "whisper", "ko"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
+    ("M", "whisper", "ja"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7'),
+    ("M", "whisper", "ko"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7'),
     ("M", "whisper", "fr"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
     ("M", "whisper", "es"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
     ("M", "whisper", "ms"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
@@ -173,6 +173,10 @@ FALLBACK = {
     ("qwen17", "en", "null", "qwen_available=False"): "whisper:5-7/4-9.5:no",
     ("sensevoice", "fr", "bt", "sv_on_bt=True"): "whisper:5-7/4-9.5:no",       # 語系不支援 → 預期就是 whisper：bluez＋外語 → 不切
     ("whisper", "zh", "bt", "sv_on_bt=False"): "whisper:3-7/3-7:7",             # 對照：直接選 Whisper 才有 3–7 s
+    # 12-11：藍牙＋日／韓／粵 也 3–7 s (LIVE_CHUNK_LANGS_BT；母帶重放 C 4–9.5 不切 最差)；回退到 Whisper 一樣
+    ("sensevoice", "ja", "bt", "sv_on_bt=False"): "whisper:3-7/3-7:7",
+    ("sensevoice", "ko", "bt", "sv_on_bt=False"): "whisper:3-7/3-7:7",
+    ("sensevoice", "yue", "usb", "sv_available=False"): "whisper:5-7/4-9.5:7",   # USB 只有中文改 3–7 s
 }
 
 
@@ -191,6 +195,7 @@ def test_unknown_source_means_whisper():
 def test_slicing_constants():
     assert (vp.LIVE_CHUNK_SEC, vp.LIVE_CHUNK_SEC_MEDIUM, vp.FIRST_SLICE_MAX_S) == (8.0, 5.5, 7.0)
     assert vp.LIVE_CHUNK_LANGS == ("zh", "auto")
+    assert vp.LIVE_CHUNK_LANGS_BT == ("zh", "auto", "yue", "ja", "ko")
     assert vp.slice_bounds(8.0) == (4.0, 9.5) and vp.slice_bounds(8.0, first=True) == (5.0, 7.0)
     assert vp.slice_bounds(5.5) == (3.0, 7.0) and vp.slice_bounds(5.5, first=True) == (3.0, 7.0)
     assert vp.slice_window_bytes(9.5) == 304000 and vp.slice_window_bytes(7.0) == 224000
