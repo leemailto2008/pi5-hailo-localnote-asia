@@ -7,6 +7,7 @@ usage (在 Pi 上，app 閒置時):
   run_suite.py --minutes 5 --allow-bypass         # 只測錄音 + STT
   run_suite.py --en en_short en_long              # 英文會議（fixtures/meeting_<name>.json）
   run_suite.py --en en_30min                       # 英文長會議 (meeting_gen_en.py＋gen_test_audio.py --lang en)
+  run_suite.py --en yue_short ko_short --dry-run   # 只列出會跑的案例，不錄音
   run_suite.py --minutes 5 --play-sink alsa_output.usb-X --source alsa_input.usb-X   # 聲學：實體喇叭→麥克風
 exit code：任一門檻失敗 → 1 (--no-fail 時一律 0)
 """
@@ -39,10 +40,22 @@ def case_specs(minutes, en, fixtures_dir, data_dir):
         with open(fx, encoding="utf-8") as f:
             meta = json.load(f)
         mins = float(meta["minutes"])
-        lang_name = {"en": "英文", "fr": "法文", "ja": "日文", "es": "西班牙文", "ar": "阿拉伯文", "ms": "馬來文"}.get(meta.get("lang", "en"), meta.get("lang", ""))
+        lang_name = {"en": "英文", "fr": "法文", "ja": "日文", "es": "西班牙文", "ar": "阿拉伯文", "ms": "馬來文",
+                     "yue": "粵語", "ko": "韓文"}.get(meta.get("lang", "en"), meta.get("lang", ""))
         specs.append({"label": name, "title": f"{lang_name} {name}", "minutes": mins,
                       "fixture": fx, "wav": os.path.join(data_dir, f"meeting_{name}.wav")})
     return specs
+
+
+def dry_run_lines(specs):
+    """--dry-run 的清單：每個案例一行。「評分」是 e2e.score_transcript 傳給 scoring 的語系 (預設＝不傳)。"""
+    out = []
+    for sp in specs:
+        with open(sp["fixture"], encoding="utf-8") as f:
+            fx = json.load(f)
+        out.append(f"{sp['label']} ｜{sp['title']}｜{sp['minutes']:g} 分｜語系 {fx.get('lang') or 'zh'}｜評分 {e2e.score_lang(fx) or '預設'}｜"
+                   f"{sp['fixture']}｜{sp['wav']}{'' if os.path.exists(sp['wav']) else ' (缺音檔)'}".replace("\\", "/"))
+    return out
 
 
 def sha256(path):
@@ -103,9 +116,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--minutes", nargs="+", type=float, default=None, help="數字長度案例；只給 --en 時不預設跑 1 3")
     ap.add_argument("--en", nargs="+", default=[], choices=["en_short", "en_long", "en_10min", "en_30min", "en_60min",
-                                                            "fr_short", "ja_short", "es_short", "ar_short", "ms_short"],
+                                                            "fr_short", "ja_short", "es_short", "ar_short", "ms_short", "yue_short", "ko_short"],
                     help="外語測試會議 (英文 en_short／en_long；12-06 起英文長會議 en_<分>min (meeting_gen_en)；"
-                         "12-02 起 en_short 的翻譯版：法 fr_short、日 ja_short、西 es_short、阿 ar_short、馬來 ms_short)")
+                         "12-02 起 en_short 的翻譯版：法 fr_short、日 ja_short、西 es_short、阿 ar_short、馬來 ms_short、粵 yue_short、韓 ko_short)")
     ap.add_argument("--data", default=os.environ.get("LN_E2E_DATA", "/home/pi/ln_e2e/data"), help="測試 WAV 目錄")
     ap.add_argument("--fixtures", default=os.path.join(HERE, "fixtures"))
     ap.add_argument("--thresholds", default=os.path.join(HERE, "thresholds.json"))
@@ -117,6 +130,7 @@ def main():
     ap.add_argument("--play-sink", default=None, help="聲學模式：播放用的 PipeWire sink (與 --source 一起給)")
     ap.add_argument("--source", default=None, help="聲學模式：app 錄音用的 PipeWire source")
     ap.add_argument("--feed-file", action="store_true", help="檔案直送：app 直接讀 wav，不經 PipeWire (每場輸入逐樣本相同；見 e2e.py)")
+    ap.add_argument("--dry-run", action="store_true", help="只列出會跑的案例 (fixture、音檔、語系)，不錄音、不連 app")
     a = ap.parse_args()
     e2e.exit_on_sigterm()
     try:
@@ -124,15 +138,19 @@ def main():
     except ValueError as e:
         ap.error(str(e))
     started = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    minutes = a.minutes if a.minutes is not None else ([] if a.en else [1, 3])
+    specs = case_specs(minutes, a.en, a.fixtures, a.data)
+    if not specs:
+        ap.error("沒有案例可跑：請給 --minutes 或 --en")
+    if a.dry_run:
+        for line in dry_run_lines(specs):
+            print(line)
+        sys.exit(0)
     out = a.out or os.path.join(os.getcwd(), "e2e_reports", datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
     os.makedirs(out, exist_ok=True)
     cfg = json.load(open(a.thresholds, encoding="utf-8"))
     meta = {"started": started, "host": os.uname().nodename, "commit": os.environ.get("CI_COMMIT_SHORT_SHA") or os.environ.get("GITHUB_SHA", "")[:8]}
     cases = []
-    minutes = a.minutes if a.minutes is not None else ([] if a.en else [1, 3])
-    specs = case_specs(minutes, a.en, a.fixtures, a.data)
-    if not specs:
-        ap.error("沒有案例可跑：請給 --minutes 或 --en")
     if a.play_sink:          # 用喇叭播：音檔太小聲會讓訊噪比太低 (P160)。只印警告 (stderr)，不擋
         audio_level.warn_if_off([sp["wav"] for sp in specs])
     for i, sp in enumerate(specs):

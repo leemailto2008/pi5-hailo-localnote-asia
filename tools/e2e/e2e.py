@@ -160,6 +160,18 @@ def routing(play_sink=None, source=None, feed_file=None):
     return source, play_sink, False
 
 
+SCORE_LANGS = ("yue", "ko")      # 這些語系的 fixture，cer_num 用該語系的算法 (P165)；其他語系照原本
+
+
+def score_lang(fixture):
+    lang = (fixture.get("lang") or "").lower()
+    return lang if lang in SCORE_LANGS else None
+
+
+def score_transcript(transcript, fixture):
+    return scoring.transcript_checks(transcript, fixture, lang=score_lang(fixture))
+
+
 def run_case(wav, fixture_path, label, bypass_summary=False, out_dir="/tmp", play_sink=None, source=None, feed_file=False):
     force_source, play_device, use_null_sink = routing(play_sink, source, wav if feed_file else None)
     fixture = json.load(open(fixture_path, encoding="utf-8"))
@@ -270,7 +282,7 @@ def run_case(wav, fixture_path, label, bypass_summary=False, out_dir="/tmp", pla
         "errors": errors[:20],
         "api": _api_stats(api_lat, api_gaps, api_timeouts),
         "resources": _resources(rows, t0, rec_end, total, head, tail_),
-        "transcript_eval": scoring.transcript_checks(transcript, fixture),
+        "transcript_eval": score_transcript(transcript, fixture),
         "summary_eval": None if bypass_summary else scoring.summary_checks(summary, fixture, transcript),
         "glossary_terms": glossary,
         "transcript": transcript, "summary": summary,

@@ -9,7 +9,7 @@
 | `meeting_gen.py` | 測試會議腳本產生器：12 種議題模板 × 固定 seed 填值，每個議題內建可核對事實，結尾總結重述決議與待辦 |
 | `gen_test_audio.py` | edge-tts 三聲線合成 → 依實際長度自動校正議題數 → 寫回 fixture (`audio.sha256`、每句時間軸) |
 | `fixtures/meeting_{1,3,5,10,15,30}min.json` | 已校正的 fixtures（**進 git**）；音檔不進 git |
-| `fixtures/meeting_{fr,ja,es,ar,ms}_short.json` | 外語測試會議（12-02）：`en_short` 的法／日／西／阿／馬來文版，人名、日期、數字、總結檢查點照舊，檢查點同時接受當地寫法與原文；`run_suite.py --en fr_short ja_short es_short ar_short ms_short` |
+| `fixtures/meeting_{fr,ja,es,ar,ms,yue,ko}_short.json` | 外語測試會議（12-02）：`en_short` 的法／日／西／阿／馬來文版（12-11 加粵語、韓文），人名、日期、數字、總結檢查點照舊，檢查點同時接受當地寫法與原文；`run_suite.py --en fr_short ja_short es_short ar_short ms_short yue_short ko_short`；加 `--dry-run` 只列出案例、不錄音 |
 | `gen_lang_fixtures.py`／`gen_lang_audio.py` | 產生上面四份外語 fixture／依 fixture 的 `voices` 逐句 edge-tts 合成 16 kHz 音檔（同人 0.5 s、換人 0.9 s；限流時改用同場其他聲線）。合成後把 `audio.sha256`、`duration_s` 寫回 fixture。ja、ms 只有兩個母語聲線，第三人是多語聲線 (帶外國口音) |
 | `scoring.py` | 純函式評分：CER、CER（不計數字寫法，`cer_num`，需 cn2an）、事實召回、summary 結構／重複／總結召回／議題覆蓋、門檻判定 |
 | `stage_cer.py` | 即時逐字稿各階段 (模型原始輸出 → 引擎規則 → 整理規則 → 會議詞彙 → 潤稿) 的 CER／WER 與改對／改壞字數；拿錄音時存的原始切片重放 (SenseVoice `*.live_asr.json`；Whisper `*.live_whisper.json` 的 `wraw`)。注意：固定測試會議的詞彙表詞全在參考稿裡、`fix_meeting_terms` 部分規則照它調過，S2／S3 的改善偏樂觀 |

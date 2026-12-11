@@ -992,19 +992,21 @@ def summary_checks(summary: str, fixture: dict, transcript: str = None) -> dict:
 _NO_SPACE_LANGS = ("zh", "ja", "ko", "yue")
 
 
-def transcript_checks(transcript: str, fixture: dict) -> dict:
+def transcript_checks(transcript: str, fixture: dict, lang=None) -> dict:
     """英文等用空白分字的語言 (12-04)：cer_num 兩邊先 en_num_norm (eight／8、15th／15、percent／%、大小寫)，
-    同 stage_cer 的英文算法；cer 保留原始值 (數字寫法照算)。"""
+    同 stage_cer 的英文算法；cer 保留原始值 (數字寫法照算)。
+    lang (P165，預設 None＝照原本)：不用空白分字的語言，cer_num 用該語系的算法 (cer_num 的 lang)，結果多一欄 score_lang。"""
     spaced = (fixture.get("lang") or "zh") not in _NO_SPACE_LANGS
     ref = (" " if spaced else "").join(t for _, t in fixture["lines"])
     fh = fact_hits(transcript, fixture.get("facts") or {})
     return {
         "cer": cer(ref, transcript or ""),
-        "cer_num": cer_num(en_num_norm(ref), en_num_norm(transcript or "")) if spaced else cer_num(ref, transcript or ""),
+        "cer_num": cer_num(en_num_norm(ref), en_num_norm(transcript or "")) if spaced else cer_num(ref, transcript or "", lang),
         "ref_chars": len(norm(ref)),
         "hyp_chars": len(norm(transcript or "")),
         "fact_recall": recall(fh),
         "facts_missing": [k for k, v in fh.items() if not v],
+        **({"score_lang": lang} if lang and not spaced else {}),
     }
 
 

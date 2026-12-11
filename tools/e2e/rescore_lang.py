@@ -100,7 +100,7 @@ def main(argv=None):
         print(f"| {d['file']} | {d['label']} | {d['ref_chars']}→{d['new_ref_chars']} | {d['cer']:.2%} | {d['cer_num']:.2%} | {d['new']:.2%} | "
               f"{d['errors']}→{d['new_errors']} | {d['fixed_places']}／{d['fixed_chars']} | {d['broken_places']}／{d['broken_chars']} | {d['ins']}→{d['new_ins']} |")
     for d in rows:
-        if d["saved_cer_num"] is not None and abs(d["saved_cer_num"] - d["cer_num"]) > 0.0001:
+        if d["saved_cer_num"] is not None and min(abs(d["saved_cer_num"] - d[k]) for k in ("cer_num", "new")) > 0.0001:   # P165 起 yue／ko 存的是新算法
             print(f"\n注意：{d['file']} 存的 cer_num 是 {d['saved_cer_num']:.2%}，和這裡算的 {d['cer_num']:.2%} 不同 (fixture 或程式版本不同？)")
         for key, name in (("fixed", "改對"), ("broken", "改錯")):
             for e in d[f"{key}_examples"][:a.show]:
