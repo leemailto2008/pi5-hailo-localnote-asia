@@ -47,6 +47,7 @@ def _strings_in_tests():
 @pytest.mark.parametrize("value", [None] + OTHER_VALUES, ids=["unset", "empty", "0", "2", "true", "off"])
 def test_default_is_unchanged(monkeypatch, value):
     """tests/ 裡所有含中文的字串＋每個 CJK 基本字：只有設成 1 才是嚴格模式。"""
+    monkeypatch.setattr(scoring, "LATIN_LOWER", False)      # P167 起不分英文大小寫，這裡只看嚴格模式
     if value is not None:
         monkeypatch.setenv("PI5_SCORING_STRICT_TW", value)
     texts = _strings_in_tests()

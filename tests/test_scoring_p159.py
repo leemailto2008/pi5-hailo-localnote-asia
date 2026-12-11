@@ -99,8 +99,9 @@ def test_only_listed_chars_are_newly_merged(monkeypatch, no_opencc):
     assert changed - set(table) <= {"湿"}      # 簡體「湿」：OpenCC 轉成「溼」，再統一成「濕」
 
 
-def test_text_without_variants_is_unchanged():
+def test_text_without_variants_is_unchanged(monkeypatch):
     """固定測試會議的參考稿沒有異體字：norm 和 P159 之前逐字相同 (各語言都比)。"""
+    monkeypatch.setattr(scoring, "LATIN_LOWER", False)      # P167 起不分英文大小寫，這裡只看異體字
     variants = {v for v, _, _ in scoring._ZH_VARIANTS}
     n = 0
     for fn in sorted(os.listdir(FIXTURES)):

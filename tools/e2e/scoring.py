@@ -1,4 +1,5 @@
 """LocalNote e2e 評分函式 (純函式，無硬體相依，可在 CI 離線測試)。"""
+import functools
 import os
 import re
 import unicodedata
@@ -230,9 +231,28 @@ def zh_variant_norm(text: str) -> str:
     return to_tw((text or "").translate(_ZH_VAR_PRE)).translate(_ZH_VAR)
 
 
+LATIN_LOWER = True       # CER 不分英文大小寫 (P167)；False＝P167 之前的算法，只給 rescore_case.py 比較用
+
+
+@functools.lru_cache(maxsize=None)
+def _latin(c: str) -> str:
+    """這個字元 NFKC 之後剛好是一個拉丁字母就回傳那個字母 (全形 Ｍ → M)，不是回傳空字串。
+    逐字元看，不整串做 NFKC：①→1、㈱→(株)、半形片假名→全形、ﬁ→fi 會改到字數和數字。"""
+    n = c if c.isascii() else unicodedata.normalize("NFKC", c)
+    return n if len(n) == 1 and n.isalpha() and unicodedata.name(n, "").startswith("LATIN ") else ""
+
+
+@functools.lru_cache(maxsize=None)
+def _latin_lower(c: str) -> str:
+    """拉丁字母 → 小寫 (É→é，重音留著)；一個字元進、一個字元出，小寫不是一個字元的 (İ) 和其他文字照原樣。"""
+    low = _latin(c).lower()
+    return low if len(low) == 1 else c
+
+
 def norm(text: str) -> str:
-    """CER 用：轉台灣繁體、統一中文異體字 (P159)，只留文字與數字 (阿拉伯文另做 _AR_NORM)。"""
-    return "".join(c for c in zh_variant_norm(text).translate(_AR_NORM) if unicodedata.category(c)[0] in ("L", "N"))
+    """CER 用：轉台灣繁體、統一中文異體字 (P159)，只留文字與數字 (阿拉伯文另做 _AR_NORM)，拉丁字母不分大小寫 (P167)。"""
+    kept = (c for c in zh_variant_norm(text).translate(_AR_NORM) if unicodedata.category(c)[0] in ("L", "N"))
+    return "".join(map(_latin_lower, kept) if LATIN_LOWER else kept)
 
 
 def _fact_norm(text: str) -> str:
