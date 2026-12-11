@@ -116,9 +116,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--minutes", nargs="+", type=float, default=None, help="數字長度案例；只給 --en 時不預設跑 1 3")
     ap.add_argument("--en", nargs="+", default=[], choices=["en_short", "en_long", "en_10min", "en_30min", "en_60min",
-                                                            "fr_short", "ja_short", "es_short", "ar_short", "ms_short", "yue_short", "ko_short"],
+                                                            "fr_short", "ja_short", "es_short", "ar_short", "ms_short", "yue_short", "ko_short",
+                                                            "yue_talk"],
                     help="外語測試會議 (英文 en_short／en_long；12-06 起英文長會議 en_<分>min (meeting_gen_en)；"
-                         "12-02 起 en_short 的翻譯版：法 fr_short、日 ja_short、西 es_short、阿 ar_short、馬來 ms_short、粵 yue_short、韓 ko_short)")
+                         "12-02 起 en_short 的翻譯版：法 fr_short、日 ja_short、西 es_short、阿 ar_short、馬來 ms_short、粵 yue_short、韓 ko_short；另一場口語粵語 yue_talk)")
     ap.add_argument("--data", default=os.environ.get("LN_E2E_DATA", "/home/pi/ln_e2e/data"), help="測試 WAV 目錄")
     ap.add_argument("--fixtures", default=os.path.join(HERE, "fixtures"))
     ap.add_argument("--thresholds", default=os.path.join(HERE, "thresholds.json"))

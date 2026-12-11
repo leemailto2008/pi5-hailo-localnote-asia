@@ -155,3 +155,18 @@ def test_rescore_lang_saved_value(tmp_path, capsys, saved, warn):
     run.write_text(json.dumps({"transcript": hyp, "transcript_eval": {"cer_num": saved}}, ensure_ascii=False), encoding="utf-8")
     assert rescore_lang.main([str(run), "--lang", "ko", "--fixture", str(fx)]) == 0
     assert ("注意" in capsys.readouterr().out) == warn
+
+
+# ======================= P169：yue_talk (P168 的第二份粵語測資) =======================
+def test_yue_talk_selected(no_app, monkeypatch, capsys, tmp_path):
+    code, out = dry_run(monkeypatch, capsys, "--en", "yue_talk", "--data", str(tmp_path), "--feed-file")
+    assert code == 0 and len(out.splitlines()) == 1
+    assert "粵語 yue_talk" in out and "meeting_yue_talk.json" in out and "meeting_yue_talk.wav" in out
+    assert "語系 yue" in out and "評分 yue" in out and f"{fixture_of('yue_talk')['minutes']:g} 分" in out
+
+
+def test_yue_talk_is_listed_in_help(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["run_suite.py", "--help"])
+    with pytest.raises(SystemExit):
+        run_suite.main()
+    assert capsys.readouterr().out.count("yue_talk") >= 2          # 選項和說明都有
