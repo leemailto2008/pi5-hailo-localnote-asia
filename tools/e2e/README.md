@@ -14,7 +14,7 @@
 | `scoring.py` | 純函式評分：CER、CER（不計數字寫法，`cer_num`，需 cn2an）、事實召回、summary 結構／重複／總結召回／議題覆蓋、門檻判定 |
 | `stage_cer.py` | 即時逐字稿各階段 (模型原始輸出 → 引擎規則 → 整理規則 → 會議詞彙 → 潤稿) 的 CER／WER 與改對／改壞字數；拿錄音時存的原始切片重放 (SenseVoice `*.live_asr.json`；Whisper `*.live_whisper.json` 的 `wraw`)。注意：固定測試會議的詞彙表詞全在參考稿裡、`fix_meeting_terms` 部分規則照它調過，S2／S3 的改善偏樂觀 |
 | `en_wer.py` | 英文 (等空白分字語言) WER，同時給「原始」與「數字寫法統一後」兩個數字＋最常見錯字：`python tools/e2e/en_wer.py <參考稿.txt> <辨識稿.txt>` (要 rapidfuzz)。同事量英文 WER 時兩個都報才和分階段報告可比——12-04 .228 en_long Whisper-Medium 原始 5.65%、統一後 0.70% (41 錯字裡 36 個只是 eight／8、15th／15、percent／%、800 thousand dollars／800,000)。數字統一用 `scoring.en_num_norm`，不是 Whisper 論文的 EnglishTextNormalizer (拼法、縮寫不統一) |
-| `audio_level.py` | 測試音檔的音量 (語音段 RMS)：`audio_level.py <資料夾或 wav…>` 印 Markdown 表；`e2e.py`／`run_suite.py` 有 `--play-sink` 時開跑前自動量，和 -20 dBFS 差超過 10 dB 印警告、不擋 (P160) |
+| `audio_level.py` | 測試音檔的音量 (每段 RMS 的中位數和最小聲 10%)：`audio_level.py <資料夾或 wav…>` 印 Markdown 表；`e2e.py`／`run_suite.py` 有 `--play-sink` 時開跑前自動量，中位不在 -30～-10 dBFS 或最小聲 10% < -38 dBFS 印警告、不擋 (P160、P160b) |
 | `yt_bench.py`／`yt_evidence.py` | YouTube 固定測資 (P109，12-04)：`yt_bench.py build` 做參考稿 v1 與可疑段、`score --hyp` 出 v1／v2 的 CER／WER (同 stage_cer 列)；`yt_evidence.py align --hyp whisper_medium=…json --hyp sensevoice=…json` 把 .228 的辨識稿對齊 v1、填可疑段 evidence、出候選決定，**人工逐筆看上下文審核後**才 `yt_evidence.py v2 --decisions 審核過.jsonl --rejected 不收.jsonl`。同家族模型會一起錯 (12-04 法文 Whisper-Medium／Small 都把「le test ADN」寫成 ne)。參考稿是 YouTube 自動字幕時分數含字幕的錯。音檔與文字稿不進 git |
 | `e2e.py` | 單一案例：null sink 注入 (`/dev/shm/ln_force_source`) → `/api/record` → 即時播放 → 評分 + `mon.py` 資源取樣 |
 | `run_suite.py` | 多案例：套 `thresholds.json`，輸出 `suite.json`、`summary.md`、`junit.xml`；任一失敗 exit 1 |

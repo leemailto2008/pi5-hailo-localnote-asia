@@ -54,60 +54,52 @@ def write(path, x, rate=RATE, width=2):
 
 
 # ======================= 量得對不對 =======================
-@pytest.mark.parametrize("dbfs", [-3.01, -10, -20, -37.7, -55])
+@pytest.mark.parametrize("dbfs", [-3.01, -10, -20, -37.7, -49])
 def test_sine_level(tmp_path, dbfs):
     m = al.measure(write(tmp_path / "a.wav", sine(dbfs)))
-    assert m["speech_dbfs"] == pytest.approx(dbfs, abs=0.1) and m["mean_dbfs"] == pytest.approx(dbfs, abs=0.1)
+    assert m["seg_median_dbfs"] == pytest.approx(dbfs, abs=0.1) and m["mean_dbfs"] == pytest.approx(dbfs, abs=0.1)
     assert m["peak_dbfs"] == pytest.approx(dbfs + 3.01, abs=0.1)
-    assert m["speech_ratio"] == 1 and m["duration_s"] == 1
+    assert m["seg_p10_dbfs"] == m["seg_median_dbfs"] and m["segments"] == 1 and m["duration_s"] == 1
 
 
 @pytest.mark.parametrize("width", [1, 2, 3, 4])
 def test_sample_widths(tmp_path, width):
-    assert al.measure(write(tmp_path / "a.wav", sine(-20), width=width))["speech_dbfs"] == pytest.approx(-20, abs=0.1)
+    assert al.measure(write(tmp_path / "a.wav", sine(-20), width=width))["seg_median_dbfs"] == pytest.approx(-20, abs=0.1)
 
 
 @pytest.mark.parametrize("rate", [8000, 22050, 44100, 48000])
 def test_sample_rates(tmp_path, rate):
     m = al.measure(write(tmp_path / "a.wav", sine(-20, rate=rate), rate=rate))
-    assert m["speech_dbfs"] == pytest.approx(-20, abs=0.1) and m["duration_s"] == 1
+    assert m["seg_median_dbfs"] == pytest.approx(-20, abs=0.1) and m["duration_s"] == 1
 
 
 def test_silence_between_speech_is_not_counted(tmp_path):
-    """1 秒語音＋9 秒靜音：語音段還是 -20，整份平均被靜音拉低 10 dB。"""
+    """1 秒語音＋9 秒靜音：段 RMS 還是 -20，整份平均被靜音拉低 10 dB。"""
     m = al.measure(write(tmp_path / "a.wav", np.concatenate([silence(5), sine(-20), silence(4)])))
-    assert m["speech_dbfs"] == pytest.approx(-20, abs=0.1) and m["mean_dbfs"] == pytest.approx(-30, abs=0.1)
-    assert m["speech_ratio"] == pytest.approx(0.1, abs=0.005) and al.verdict(m) == ""
-
-
-def test_ten_percent_threshold(tmp_path):
-    """門檻是 RMS 的 10% (-20 dB)：低 19 dB 的框算語音，低 21 dB 的不算。"""
-    near = al.measure(write(tmp_path / "a.wav", np.concatenate([sine(-20), sine(-39)])))
-    far = al.measure(write(tmp_path / "b.wav", np.concatenate([sine(-20), sine(-41)])))
-    assert near["speech_ratio"] == 1 and far["speech_ratio"] == pytest.approx(0.5)
-    assert far["speech_dbfs"] == pytest.approx(-20, abs=0.1)
+    assert m["seg_median_dbfs"] == pytest.approx(-20, abs=0.1) and m["mean_dbfs"] == pytest.approx(-30, abs=0.1)
+    assert m["segments"] == 1 and al.verdict(m) == ""
 
 
 def test_all_silence(tmp_path):
     m = al.measure(write(tmp_path / "a.wav", silence(2)))
-    assert m["speech_dbfs"] is m["mean_dbfs"] is m["peak_dbfs"] is None and m["duration_s"] == 2
+    assert m["seg_median_dbfs"] is m["seg_p10_dbfs"] is m["mean_dbfs"] is m["peak_dbfs"] is None and m["duration_s"] == 2
     assert al.verdict(m) == "整份靜音"
 
 
 def test_no_samples(tmp_path):
     m = al.measure(write(tmp_path / "a.wav", np.zeros(0)))
-    assert m["speech_dbfs"] is None and m["duration_s"] == 0
+    assert m["seg_median_dbfs"] is None and m["duration_s"] == 0
 
 
 @pytest.mark.parametrize("ms", [5, 19, 20, 21, 39])
 def test_short_file(tmp_path, ms):
     """不到一框 (20 ms) 的檔整份當一框；結尾不滿一框的不算。"""
     m = al.measure(write(tmp_path / "a.wav", sine(-20, ms / 1000)))
-    assert m["speech_dbfs"] == pytest.approx(-20, abs=0.5)
+    assert m["seg_median_dbfs"] == pytest.approx(-20, abs=0.5)
 
 
 def test_single_sample(tmp_path):
-    assert al.measure(write(tmp_path / "a.wav", np.array([0.1])))["speech_dbfs"] == pytest.approx(-20, abs=0.1)
+    assert al.measure(write(tmp_path / "a.wav", np.array([0.1])))["seg_median_dbfs"] == pytest.approx(-20, abs=0.1)
 
 
 @pytest.mark.parametrize("right, want", [(1, -20), (-1, -20), (0, -23.01)], ids=["same", "inverted", "left-only"])
@@ -115,7 +107,7 @@ def test_stereo(tmp_path, right, want):
     """雙聲道：兩邊相同＝單聲道；反相不會互相抵銷成靜音；只有一邊有聲音時少 3 dB。"""
     x = sine(-20)
     m = al.measure(write(tmp_path / "a.wav", np.stack([x, x * right], axis=1)))
-    assert m["speech_dbfs"] == pytest.approx(want, abs=0.1) and m["duration_s"] == 1
+    assert m["seg_median_dbfs"] == pytest.approx(want, abs=0.1) and m["duration_s"] == 1
 
 
 def test_long_file_is_read_in_chunks(tmp_path, monkeypatch):
@@ -131,7 +123,7 @@ def test_truncated_file(tmp_path):
         data = f.read()
     with open(path, "wb") as f:
         f.write(data[:-3])
-    assert al.measure(path)["speech_dbfs"] == pytest.approx(-20, abs=0.1)
+    assert al.measure(path)["seg_median_dbfs"] == pytest.approx(-20, abs=0.1)
 
 
 # ======================= 判定與警告 =======================
@@ -146,7 +138,7 @@ def test_warning_limits(tmp_path, dbfs, warn):
 
 def test_verdict_mentions_clipping():
     """平均小聲但峰值已經很高：直接調到 -20 會削波。"""
-    m = {"speech_dbfs": -35.0, "peak_dbfs": -6.0}
+    m = {"seg_median_dbfs": -35.0, "seg_p10_dbfs": -36.0, "peak_dbfs": -6.0}
     assert "削波" in al.verdict(m) and "削波" not in al.verdict(dict(m, peak_dbfs=-25.0))
 
 
@@ -185,7 +177,7 @@ def test_table_cli(tmp_path, capsys):
     assert len(lines) == 6 and "note.txt" not in "\n".join(lines)
     by = {ln.split("|")[1].strip(): ln for ln in lines[2:]}
     assert "| -20.0 |" in by["ok.wav"] and "正常" in by["ok.wav"]
-    assert "太小聲 (-17.7 dB)" in by["quiet.WAV"] and "整份靜音" in by["zero.wav"] and "量不到" in by["bad.wav"]
+    assert "| -37.7 |" in by["quiet.WAV"] and "太小聲" in by["quiet.WAV"] and "整份靜音" in by["zero.wav"] and "量不到" in by["bad.wav"]
     assert len({ln.count("|") for ln in lines}) == 1
 
 
