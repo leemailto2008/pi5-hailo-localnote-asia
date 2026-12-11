@@ -448,8 +448,8 @@ def retime_tokens(text: str, start: float, end: float,
                   ref: Sequence[Tuple[float, str]]) -> Tuple[List[str], List[float]]:
     """沒有逐字時間的文字 (Qwen3-ASR、Whisper 即時稿) 借參考辨識 (SenseVoice) 的逐字時間。
     ref：[(時間, 字)]，時間跟 start／end 同一個基準、已排序。text 的字跟 ref 的字逐字比對 (difflib；去標點空白、不分大小寫)：
-    對得上的字拿參考的時間；等長的替換 (同音字：請李↔情禮) 也一對一拿參考的時間；
-    其他對不上的 (數字寫法不同、參考漏字) 在前後對上的字之間平均分，
+    對得上的字拿參考的時間；等長的替換 (同音字：請李↔情禮) 也一對一拿參考的時間；字數不同的替換 (數字寫法不同：二十五↔25)
+    照比例拿那段參考字的時間 (12-11 P150 反例 1)；其他對不上的 (參考漏字) 在前後對上的字之間平均分，
     但前後隔著停頓 (≥ RETIME_PAUSE_S) 而且這串裡有標點時，停頓多半就在標點處：最後一個標點 (含) 之前的貼著前一個對上的字、
     之後的貼著下一個對上的字 (「…百分之九十。請理協理…」參考聽成「情禮協力」：平均分時「請理」落在停頓前、分給前一個說話人)；
     開頭／結尾對不上的貼著最近對上的字排 (不往切片邊緣的靜音裡散)。
@@ -479,6 +479,12 @@ def retime_tokens(text: str, start: float, end: float,
                     anchors.setdefault(owner[i1 + d], ref_times[j1 + d])   # token 第一個對上的字的時間
                     if tag == "equal":
                         exact.add(owner[i1 + d])
+            elif tag == "replace" and all(ref_times[j + 1] - ref_times[j] < RETIME_PAUSE_S for j in range(j1, j2 - 1)):
+                # 字數不同的替換 (P150 反例 1，12-11：數字寫法不同「二十五」↔「25」、「一百五十」↔「150」)：照比例拿那段參考字的時間，
+                # 不在前後對上的字之間平均分 (隔著停頓又沒有標點時，平均分會把數字詞拆到停頓兩邊、分給兩句)。
+                # 參考那段本身跨過停頓的 (「百分之九十。請理」↔「90 情禮」) 不照比例：照下面「標點＋停頓」的規則分
+                for d in range(i2 - i1):
+                    anchors.setdefault(owner[i1 + d], ref_times[j1 + d * (j2 - j1) // (i2 - i1)])
     if len(exact) < RETIME_MIN_ANCHOR_RATIO * len(toks):
         return spread_tokens(text, start, end)
     clamp = lambda t: min(max(t, start), end)   # noqa: E731

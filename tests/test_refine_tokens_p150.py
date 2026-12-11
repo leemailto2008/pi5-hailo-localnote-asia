@@ -238,14 +238,13 @@ def test_number_word_stays_in_one_sentence(text, right):
         assert len({owner[i] for i in range(m.start(), m.end())}) == 1, (m.group(0), toks, times)
 
 
-@pytest.mark.xfail(strict=True, reason="P150 反例 1：停頓後面的數字詞兩邊寫法不同、字數也不同 (Qwen3-ASR「二十五」、SenseVoice ITN「25」)，"
-                                       "中間又沒有標點時，retime_tokens 把它在前後對上的字之間平均分，一半落在停頓前、分給前一句")
 @pytest.mark.parametrize("text,right,simplified", [
     ("我們要討論二十五人報名", [(2.9, "25"), (3.1, "人"), (3.3, "報"), (3.5, "名")], False),
     ("我們要討論一百五十台的訂單", [(2.9, "150"), (3.1, "台"), (3.2, "的"), (3.4, "訂"), (3.5, "單")], False),
     ("我們要討論二十五人報名", [(2.9, "25"), (3.1, "人"), (3.3, "报"), (3.5, "名")], True),      # SenseVoice 原始 token 是簡體
 ], ids=["25", "150", "25-simplified-ref"])
 def test_number_written_differently_after_pause_stays_in_one_sentence(text, right, simplified):
+    """P150 反例 1 (12-11 修)：停頓後面的數字詞兩邊寫法不同、字數也不同 (Qwen3-ASR「二十五」、SenseVoice ITN「25」)，中間又沒有標點時，原本在前後對上的字之間平均分、一半落在停頓前；改成字數不同的替換照比例拿那段參考字的時間。"""
     left = LEFT
     if simplified:
         if not _has_opencc():
