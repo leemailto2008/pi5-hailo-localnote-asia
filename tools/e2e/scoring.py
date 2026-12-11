@@ -257,8 +257,9 @@ def levenshtein(a: str, b: str) -> int:
     return prev[-1]
 
 
-def cer(ref: str, hyp: str) -> float:
-    r, h = norm(ref), norm(hyp)
+def cer(ref: str, hyp: str, lang=None) -> float:
+    """lang (P162，預設 None＝照原本)：ko／ja／zh／yue 先去掉參考稿「(拉丁字)」(strip_ref_paren_latin)。"""
+    r, h = norm(strip_ref_paren_latin(ref, lang) if lang else ref), norm(hyp)
     return round(levenshtein(r, h) / max(1, len(r)), 4)
 
 
@@ -314,13 +315,13 @@ def en_num_norm(text: str) -> str:
 # 法、西、馬來文的數字詞正規化放在 code_dispatcher/num_words.py (P156：翻譯的數字保護也用同一份)
 try:
     from num_words import (_num_runs, _FR_MULT, _FR_NUM_RUN_RE, _FR_UNITS, _fr_words_to_int, es_num_norm,  # noqa: F401
-                           fr_num_norm, ms_num_norm)
+                           fr_num_norm, mixed_cjk_int, ms_num_norm)
 except ImportError:
     import os as _os
     import sys as _sys
     _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "..", "code_dispatcher"))
     from num_words import (_num_runs, _FR_MULT, _FR_NUM_RUN_RE, _FR_UNITS, _fr_words_to_int, es_num_norm,  # noqa: F401
-                           fr_num_norm, ms_num_norm)
+                           fr_num_norm, mixed_cjk_int, ms_num_norm)
 
 
 # ---- 阿拉伯文 (先做 _AR_NORM：hamza 的 alef 都算 ا、ى 算 ي、東阿拉伯數字算阿拉伯數字；母音符號拿掉)
@@ -531,7 +532,220 @@ def ar_wer_norm(text: str) -> str:
     return ar_text_norm(ar_num_norm(ar_text_norm(text)))
 
 
-_LANG_NUM_NORM = {"en": en_num_norm, "fr": fr_num_norm, "es": es_num_norm, "ms": ms_num_norm, "ar": ar_wer_norm}
+# ---- 韓文 (P162)：評分用，和 num_words.ko_num_norm (翻譯的數字保護用) 是兩份，這份比較嚴格。
+# 韓文的漢字詞數字都是常用字的同形詞 (이＝這、삼＝人蔘、일＝工作、천＝布)，所以一律要「後面接量詞、量詞後面是詞尾或助詞」才換；拿不準就不換。
+_KO_D = {c: i for i, c in enumerate("영일이삼사오육칠팔구")}
+_KO_D.update({"공": 0, "륙": 6})
+_KO_SMALL = {"십": 10, "백": 100, "천": 1000}
+_KO_BIG = {"만": 10 ** 4, "억": 10 ** 8, "조": 10 ** 12}
+_KO_SINO_RUN = re.compile(r"[일이삼사오육륙칠팔구십백천만억조]+(?: [일이삼사오육륙칠팔구십백천만억조]+)*")
+# 詞尾：後面不是諺文，或是接了助詞再到詞尾
+_KO_END = (r"(?=(?:에서|에게|에는|에도|에만|에|의|을|를|이나|이며|이고|이다|입니다|이었[가-힣]*|였[가-힣]*|이에요|예요|이라고|이라는|이라|인데|"
+           r"이|가|은|는|과|와|으로|로|까지|부터|도|만|마다|씩|쯤|가량|정도|간|짜리|보다|당|들|동안|전|후|뒤|내){0,3}(?![가-힣]))")
+_KO_PCT = r"(?:퍼센트|프로|%)"
+_KO_SINO_UNIT = re.compile(r"(?:여)?\s?(?:명|개월|개|대|원|년대|년|분기|분|초|번째|번|회|" + _KO_PCT + r"|층|살|주년|주|권|장|건|마리|곳|배|달러|유로|엔|위안|세기|세|도|점|위|"
+                           r"호실|호|인|석|킬로미터|킬로그램|킬로|미터|센티미터|밀리미터|그램|톤|리터|시간|쪽|페이지|차례|차|팀|평|일)" + _KO_END)
+_KO_AFTER = r"\s?(?:전|후|뒤|동안|간|만에|이내|차)" + _KO_END
+# 單獨一個漢字詞 (이、삼、일、천…)：只認不會和同形詞混淆的量詞
+_KO_ONE_UNIT = {
+    "일": r"\s?(?:년|분|층|개월|" + _KO_PCT + ")",
+    "이": r"(?:\s?(?:개월|" + _KO_PCT + r")|층|\s?년(?=" + _KO_AFTER + "))",                       # 이 분、이 건、이 층 (這位、這件、這層) 不換
+    "십": r"(?:여?\s?(?:년|명|개월|개|회|층|번|초|원|" + _KO_PCT + r")|\s?분(?=" + _KO_AFTER + "))",         # 십분 (充分) 不換
+    "백": r"여?\s?(?:년|명|원|개|대|번|회|미터|달러|" + _KO_PCT + ")",
+    "천": r"여?\s?(?:년|명|원|달러)",                                                              # 천 장、천 미터 (布) 不換
+    "만": r"\s(?:원|명|달러)",
+}
+for _c in "삼사오육륙칠팔구":
+    _KO_ONE_UNIT[_c] = (r"(?:\s?(?:년|개월|층|" + _KO_PCT + r")|\s분|\s?(?:주|일)(?=" + _KO_AFTER + ")"
+                        + ("" if _c in "사육륙" else r"|\s?회") + ("" if _c == "사" else r"|\s?번") + ")")
+_KO_ONE_UNIT = {c: re.compile(u + _KO_END) for c, u in _KO_ONE_UNIT.items()}
+_KO_MONTH = re.compile(r"(십일|십이|[일이삼사오육유칠팔구시])월(?=\s?([일이삼사오육칠팔구십]+\s?일|\d{1,2}\s?일)" + _KO_END + r"|()" + _KO_END + ")")
+_KO_MONTHS = {"일": 1, "이": 2, "삼": 3, "사": 4, "오": 5, "육": 6, "유": 6, "칠": 7, "팔": 8, "구": 9, "시": 10, "십일": 11, "십이": 12}
+_KO_DAY = re.compile(r"([일이삼사오육칠팔구십]+?)\s?일" + _KO_END)
+_KO_YEAR_DIGITS = re.compile(r"([일이][영공일이삼사오육칠팔구]{3})\s?년" + _KO_END)
+_KO_DECIMAL = re.compile(r"([영공일이삼사오육칠팔구십백]+)\s?점\s?([영공일이삼사오육칠팔구]+)(?=\s?(?:" + _KO_PCT + r"|배|도|킬로|미터|점)" + _KO_END + ")")
+_KO_FRACTION = re.compile(r"([삼사오육칠팔구십백천만]+)\s?분의\s?([일이삼사오육칠팔구십백]+)" + _KO_END)
+_KO_N_TENS = {"열": 10, "스물": 20, "스무": 20, "서른": 30, "마흔": 40, "쉰": 50, "예순": 60, "일흔": 70, "여든": 80, "아흔": 90}
+_KO_N_ONES = {"한": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9}
+_KO_NATIVE = re.compile("(" + "|".join(_KO_N_TENS) + ")?(" + "|".join(_KO_N_ONES) + r")?(\s?)(명|개월|개|시간|시|번째|번|살|장|대|권|마리|잔|곳|가지|달|군데|건|배|"
+                        r"분|차례|병|그루|켤레|송이|통|줄|팀|자리)" + _KO_END)
+# 固有詞裡和別的詞同形的：(數詞, 有沒有空格) → 可以接的量詞；沒列的數詞不限
+_KO_N_LIMIT = {("한", True): "명 개 시간 시 대 권 살 마리 잔 달", ("한", False): "명 시간",
+               ("두", False): "명 개 시간 시 번째 번 달 가지", ("세", False): "명 개 시간 시 번째 번 가지", ("네", False): "명 개 시간 시 번째 번",
+               ("네", True): "명 개 시간 시 번째 번 살 장 대 권 마리 잔 곳 가지 달 군데 건 배 분 병", ("열", False): "명 개 시간 시 번째 번 살 마리"}
+_KO_DIGIT_SCALE = re.compile(r"(?<![\d.,가-힣])\d[\d,]*(?:\.\d+)?[십백천]?[만억조]?(?:\s?\d[\d,]*[십백천]?[만억조]?)*(?=여?\s?(?:명|개|대|원|년|달러|유로|엔|위안|톤|번|건|장|권|배)"
+                             + _KO_END + "|" + _KO_END + ")")
+_KO_JOINED = re.compile(r"\d\s?(?:년|월|시|시간|분)$")      # 「이천이십육년삼월십오일」：前面剛換成數字的日期、時間，可以直接接下去
+
+
+def _ko_group(s: str):
+    """「천이백삼십사」→ 1234；寫法不合 (천 백 십 要由大到小、兩個數字連著) 回 None。"""
+    total, d, last = 0, None, 10 ** 4
+    for c in s:
+        if c in _KO_D:
+            if d is not None or not _KO_D[c]:
+                return None
+            d = _KO_D[c]
+        else:
+            u = _KO_SMALL.get(c)
+            if u is None or u >= last:
+                return None
+            total, d, last = total + (1 if d is None else d) * u, None, u
+    return total + (d or 0)
+
+
+def _ko_sino_int(s: str):
+    """「일억 이천만」→ 120000000；不合數字寫法回 None。"""
+    s = s.replace(" ", "")
+    total, rest, last = 0, "", 10 ** 16
+    for c in s:
+        if c not in _KO_BIG:
+            rest += c
+            continue
+        g = _ko_group(rest) if rest else 1
+        if g is None or _KO_BIG[c] >= last:
+            return None
+        total, rest, last = total + g * _KO_BIG[c], "", _KO_BIG[c]
+    g = _ko_group(rest)
+    return None if g is None or not s else total + g
+
+
+def _ko_sino_at(t: str, i: int):
+    """t[i:] 是漢字詞數字＋量詞 → (數值, 數字的結尾)；不是回 None。"""
+    m = _KO_SINO_RUN.match(t, i)
+    if not m:
+        return None
+    run = m.group(0)
+    for n in range(len(run), 0, -1):
+        s = run[:n]
+        if s[-1] == " ":
+            continue
+        chunks = s.split(" ")
+        # 中間的空格：前一塊要以 만／억／조 結尾，或是兩個字以上、以 천／백 結尾 (「이 삼십 명」的 이 是「這」)；「오 조 원」也可以
+        if any(not (c[-1] in "만억조" or (len(c) > 1 and c[-1] in "천백") or (c in "삼사오육칠팔구" and d in "만억조"))
+               for c, d in zip(chunks, chunks[1:])):
+            continue
+        v = _ko_sino_int(s)
+        if v is None:
+            continue
+        end = i + n
+        if len(s) == 1:
+            u = _KO_ONE_UNIT.get(s)
+            if s in "십백천만" and re.search(r"(?:몇|수|이)\s$", t[:i]):           # 몇 천 명、수 백 명 (數不定)；이 백 명 (這一百名／兩百名)
+                return None
+            return (v, end) if u and u.match(t, end) else None
+        u = _KO_SINO_UNIT.match(t, end)
+        if not u:
+            # 「이십일」：21 或 20 日分不出來 → 整串已經是數字時，不再拆最後的「일」
+            if s[-1] == "일":
+                return None
+            continue
+        unit = u.group(0).strip()
+        if len(s) == 2 and s[0] in "백천만" and s[1] in "일이":            # 백일 장 (作文比賽)、천이 (布＋助詞)、만일 (如果)
+            return None
+        if s[-1] == "조" and len(s) == 2 and (s == "구조" or unit not in ("원", "달러")):      # 구조 (救援)、백조 (天鵝)、이조 (李朝)
+            return None
+        if (s == "이만" and unit in ("일", "번", "분")) or (s == "오만" and unit == "가지"):
+            return None
+        return v, end
+    return None
+
+
+def ko_num_norm(text: str) -> str:
+    """韓文 cer_num／wer_num 用 (P162)：數字寫法統一成阿拉伯數字——漢字詞 (삼십이 명／32명、이천이십육 년／2026년、3만 5천／35000)、
+    固有詞 (서른두 명／32명、세 시／3시)、日期 (삼월 십오일／3월 15일)、百分比 (육 퍼센트、6프로／6%)、小數 (삼 점 오／3.5，統一成 3점5，
+    否則 norm 拿掉小數點後 3.5 和 35 相同)、分數 (삼분의 일)。兩邊做同一套，只算寫法、不算對錯。
+    同形詞 (이＝這、삼＝人蔘、일＝工作、천＝布、세대＝世代、열대＝熱帶…) 不換：沒有量詞的不換；單字的只認不會混淆的量詞 (「이 분」「천 장」照原文比)。"""
+    t = unicodedata.normalize("NFKC", text or "")
+    t = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", t)
+
+    def scale(m: "re.Match") -> str:
+        run = m.group(0)
+        if not re.search(r"[십백천만억조]", run) or re.fullmatch(r"\d{1,2}조", run) and not re.match(r"\s?(?:원|달러)", t[m.end():]):
+            return run                                                            # 3조 (第 3 組)
+        v = mixed_cjk_int("".join(_KO_SCALE_CJK.get(c, c) for c in run))
+        return run if v is None else str(v)
+    t = _KO_DIGIT_SCALE.sub(scale, t)
+    t = re.sub(r"(?<![\d.])(\d+)\.(\d+)(?![\d.])", r"\1점\2", t)
+
+    out, i = "", 0
+    while i < len(t):
+        c = t[i]
+        if (c not in _KO_START or (out and "가" <= out[-1] <= "힣" and not _KO_JOINED.search(out)) or (out and out[-1].isdigit())):
+            out += c
+            i += 1
+            continue
+        m = _KO_DAY.match(t, i) if re.search(r"\d월\s?$", out) else None
+        v = _ko_sino_int(m.group(1)) if m else None
+        if v and v <= 31:
+            out, i = out + str(v), m.end(1)
+            continue
+        m = _KO_MONTH.match(t, i)
+        # 이월 (結轉)、일월 單獨出現不換：後面要有日，或前面剛是「N년」
+        if m and (m.group(2) or m.group(1) not in "일이" or re.search(r"\d\s?년\s?$", out)):
+            out, i = out + str(_KO_MONTHS[m.group(1)]), m.end(1)
+            continue
+        m = _KO_YEAR_DIGITS.match(t, i)
+        if m and re.search("[영공]", m.group(1)):
+            out, i = out + "".join(str(_KO_D[x]) for x in m.group(1)), m.end(1)
+            continue
+        m = _KO_DECIMAL.match(t, i)
+        if m:
+            v = 0 if m.group(1) in ("영", "공") else _ko_sino_int(m.group(1))
+            if v is not None:
+                out, i = out + f"{v}점" + "".join(str(_KO_D[x]) for x in m.group(2)), m.end(2)
+                continue
+        m = _KO_FRACTION.match(t, i)
+        if m:
+            a, b = _ko_sino_int(m.group(1)), _ko_sino_int(m.group(2))
+            if a and b:
+                out, i = out + f"{a}분의 {b}", m.end(2)
+                continue
+        r = _ko_sino_at(t, i)
+        if r:
+            out, i = out + str(r[0]), r[1]
+            continue
+        m = _KO_NATIVE.match(t, i)
+        if m and (m.group(1) or m.group(2)):
+            num = (m.group(1) or "") + (m.group(2) or "")
+            ok = _KO_N_LIMIT.get((num, bool(m.group(3))))
+            if ok is None or m.group(4) in ok.split():
+                out += str(_KO_N_TENS.get(m.group(1) or "", 0) + _KO_N_ONES.get(m.group(2) or "", 0))
+                i = m.start(3)
+                continue
+        out += c
+        i += 1
+    return re.sub(r"(?<=\d)\s?(?:%|퍼센트|프로" + _KO_END + ")", "퍼센트", out)
+
+
+_KO_SCALE_CJK = {"십": "十", "백": "百", "천": "千", "만": "万", "억": "億", "조": "兆"}
+_KO_START = set("".join(_KO_D) + "십백천만억유시") | {w[0] for w in list(_KO_N_TENS) + list(_KO_N_ONES)}
+
+
+# 參考稿括號裡的拉丁字 (P162)：FLEURS 這類參考稿會寫「블루투스(Bluetooth)」，括號裡是原文標註、沒有唸出來
+_PAREN_RE = re.compile(r"[(（]([^()（）]*)[)）]")
+_PAREN_LANGS = ("ko", "ja", "zh", "yue")
+
+
+def _latin_only(s: str) -> bool:
+    letters = [c for c in s if c.isalpha()]
+    return bool(letters) and all("LATIN" in unicodedata.name(c, "") for c in letters)
+
+
+def strip_ref_paren_latin(ref: str, lang) -> str:
+    """CER 之前去掉參考稿「(拉丁字)」(連括號；可以帶數字和空白)。只對 ko、ja、zh、yue；括號裡有別的文字、沒有拉丁字的不動。"""
+    ref = ref or ""
+    if (lang or "").lower() not in _PAREN_LANGS:
+        return ref
+    while True:
+        new = _PAREN_RE.sub(lambda m: "" if _latin_only(m.group(1)) else m.group(0), ref)
+        new = re.sub(r"[(（]\s*[)）]", "", new) if new != ref else new      # 外層剩下的空括號
+        if new == ref:
+            return ref
+        ref = new
+
+
+_LANG_NUM_NORM = {"en": en_num_norm, "fr": fr_num_norm, "es": es_num_norm, "ms": ms_num_norm, "ar": ar_wer_norm, "ko": ko_num_norm}
 
 
 def lang_num_norm(lang):
@@ -545,12 +759,17 @@ def num_norm(text: str) -> str:
     return norm(_WAN_RE.sub(_wan_to_digits, _cn_digits(s)))
 
 
-def cer_num(ref: str, hyp: str):
+def cer_num(ref: str, hyp: str, lang=None):
     """不計數字寫法的 CER：參考稿寫「十月十一日、一千五百台」、ASR 寫「10月11日、1500台」不算錯。
     2026-11-12 量測：GS3 實錄高精度稿的 cer 約 0.17–0.21，其中約 2/3 是這種寫法差異（cer_num 約 0.05–0.07）。
+    lang (P162，預設 None＝照原本)：ko／ja／zh／yue 先去掉參考稿「(拉丁字)」；ko 兩邊再做 ko_num_norm。
     沒裝 cn2an 回傳 None。"""
     if cn2an is None:
         return None
+    if lang:
+        ref = strip_ref_paren_latin(ref, lang)
+        if lang.lower() == "ko":
+            ref, hyp = ko_num_norm(ref), ko_num_norm(hyp)
     r, h = num_norm(ref), num_norm(hyp)
     return round(levenshtein(r, h) / max(1, len(r)), 4)
 

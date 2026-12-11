@@ -142,7 +142,7 @@ def words(text, spaced=False, numnorm=True, lang=None):
     """WER 的詞序列：數字正規化 (保留標點給斷詞用) → 台灣繁體 → 簡體 → jieba，丟掉沒有文字數字的詞。
     spaced (英文等)：英文數字寫法統一、NFKC、轉小寫、取單字 (含 don't 這種縮寫)，不斷詞也不轉繁簡。
     lang (P153，預設 None＝照原本一律 en_num_norm)：給語系時用那個語系的數字寫法統一 (scoring.lang_num_norm：
-    fr／es／ms／ar 各自的，其他語系照 en_num_norm)。"""
+    fr／es／ms／ar 各自的，其他語系照 en_num_norm)。不用空白分字的語言只有 ko (P162) 有作用：斷詞前先 ko_num_norm。"""
     if spaced:
         import re
         # 數字寫法先統一 (scoring.en_num_norm：eight／8、15th／15、percent／%)，同中文 wer_num 用 cn2an 的用意
@@ -154,6 +154,8 @@ def words(text, spaced=False, numnorm=True, lang=None):
     global _T2S
     if _T2S is None:
         _T2S = opencc.OpenCC("t2s")
+    if numnorm and lang == "ko":
+        text = scoring.ko_num_norm(text)
     s = scoring._WAN_RE.sub(scoring._wan_to_digits, scoring._cn_digits((text or "").translate(scoring._NUM_T2S)))
     out = []
     for tok in jieba.lcut(_T2S.convert(scoring.to_tw(s))):
@@ -197,7 +199,7 @@ def compare(ref, before, after, n_examples=3, ctx=4, spaced=False, lang=None):
     刪掉別處一段字就讓數字附近的對齊換位置，en_long 每份都記「改壞 5」，數字統一後其實沒變差)。"""
     # lang (P153，預設 None＝照原本 en_num_norm)：給語系時用 scoring.lang_num_norm(lang)
     sp_norm = scoring.lang_num_norm(lang) if lang else scoring.en_num_norm
-    n = (lambda t: scoring.num_norm(sp_norm(t))) if spaced else scoring.num_norm
+    n = (lambda t: scoring.num_norm(sp_norm(t))) if spaced or lang == "ko" else scoring.num_norm      # ko：P162
     r, a, b = n(ref), n(before), n(after)
     ok_a, pos_a, ins_a = align(r, a)
     ok_b, pos_b, ins_b = align(r, b)
@@ -236,7 +238,8 @@ def generic_text(build, slices):
 
 def score_run(result_path, asr_path, fixture_path, polish=False, lang_norm=False):
     """lang_norm (P153，預設關＝和原本逐字相同)：英文以外的空白分字語言 (fr／es／ms／ar) 改用該語系的數字寫法統一
-    (scoring.lang_num_norm)；關的時候照原本一律 en_num_norm。"""
+    (scoring.lang_num_norm)；關的時候照原本一律 en_num_norm。
+    開的時候 ko／ja／zh／yue 另去掉參考稿「(拉丁字)」，ko 再做 ko_num_norm (P162)。"""
     with open(result_path, encoding="utf-8") as f:
         result = json.load(f)
     with open(asr_path, encoding="utf-8") as f:
@@ -245,9 +248,11 @@ def score_run(result_path, asr_path, fixture_path, polish=False, lang_norm=False
         fixture = json.load(f)
     lang = fixture.get("lang") or "zh"
     spaced = lang not in NO_SPACE_LANGS
-    norm_lang = lang if (lang_norm and spaced) else None
+    norm_lang = lang if (lang_norm and (spaced or lang == "ko")) else None
     sp_norm = scoring.lang_num_norm(norm_lang) if norm_lang else scoring.en_num_norm
     ref = (" " if spaced else "").join(t for _, t in fixture["lines"])
+    if lang_norm:
+        ref = scoring.strip_ref_paren_latin(ref, lang)
     glossary = result.get("glossary_terms") or []
     build = stage_builder(asr["slices"])
     texts, missing = build(asr["slices"], glossary)
@@ -266,7 +271,7 @@ def score_run(result_path, asr_path, fixture_path, polish=False, lang_norm=False
     for key, label in STAGES:
         if key not in texts:
             continue
-        cer = scoring.cer_num(sp_norm(ref), sp_norm(texts[key])) if spaced else scoring.cer_num(ref, texts[key])
+        cer = scoring.cer_num(sp_norm(ref), sp_norm(texts[key])) if spaced else scoring.cer_num(ref, texts[key], norm_lang)
         row = {"stage": key, "label": label, "cer_num": cer,
                "wer_num": wer_num(ref, texts[key], spaced, lang=norm_lang), "cer_raw": scoring.cer(ref, texts[key])}
         if spaced:   # 英文等：原始 WER (數字寫法不統一) 也記，和同事沒做正規化的量法比 (12-04)
@@ -285,7 +290,7 @@ def score_run(result_path, asr_path, fixture_path, polish=False, lang_norm=False
             "record_source": (result.get("route") or {}).get("record") or "",
             "slices_without_raw": missing, "replay_vs_saved_chars": Levenshtein.distance(texts["S3"], saved),
             "saved_cer_num": (result.get("transcript_eval") or {}).get("cer_num"), "polish_note": polish_note,
-            "rows": rows, "generic": {"cer_num": scoring.cer_num(*((sp_norm(ref), sp_norm(plain)) if spaced else (ref, plain))),
+            "rows": rows, "generic": {"cer_num": scoring.cer_num(*((sp_norm(ref), sp_norm(plain)) if spaced else (ref, plain, norm_lang))),
                         "wer_num": wer_num(ref, plain, spaced, lang=norm_lang)},
             **({"num_norm": sp_norm.__name__} if norm_lang else {})}
 
@@ -326,7 +331,7 @@ def main():
     ap.add_argument("--polish", action="store_true", help="另算 MacBERT 快修 (套在 S3 上；Pi 閒置時才跑)")
     ap.add_argument("--out", default=None, help="寫出 <out>.json 與 <out>.md")
     ap.add_argument("--lang-num-norm", action="store_true",
-                    help="(P153) fr／es／ms／ar 用該語系的數字寫法統一 (scoring.lang_num_norm)；預設照原本一律 en_num_norm")
+                    help="(P153) fr／es／ms／ar、(P162) ko 用該語系的數字寫法統一 (scoring.lang_num_norm)，ko／ja／zh／yue 去掉參考稿「(拉丁字)」；預設照原本一律 en_num_norm")
     args = ap.parse_args()
     runs = [score_run(*r, polish=args.polish, lang_norm=args.lang_num_norm) for r in args.run]
     md = to_markdown(runs)
