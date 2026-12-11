@@ -767,7 +767,122 @@ def strip_ref_paren_latin(ref: str, lang) -> str:
         ref = new
 
 
-_LANG_NUM_NORM = {"en": en_num_norm, "fr": fr_num_norm, "es": es_num_norm, "ms": ms_num_norm, "ar": ar_wer_norm, "ko": ko_num_norm}
+# ---- 日文 (P164)：評分用。和 num_words.ja_num_norm (翻譯的數字保護用，凡國字數字都換) 是兩份，這份只換後面接助數詞的。
+_JA_RUN = re.compile(r"(?:[0-9〇零一二三四五六七八九十百千万億兆]|(?<=\d),(?=\d{3}(?!\d))|(?<=\d)\.(?=\d))+")
+_JA_UNIT = re.compile(r"人|名|台|個|件|回|円|日|月|年|週|時|分|秒|割|倍|社|本|枚|階|歳|点|位|度|号|軒|冊|杯|匹|頭|番|部|つ|パーセント|%|ドル|ユーロ|元|メートル|キロ|グラム|トン|ページ|"
+                      r"[ヶケカか箇](?:月|所|国|年)")
+_JA_ONE_UNIT = re.compile(r"人|名|台|個|件|回|日|月|年|週|時(?=間|半|から|まで|頃|ごろ|過ぎ)|分(?=間|後|前)|秒|階|歳|位|つ目|番目|パーセント|%|ドル|メートル|キロ|トン|ページ|[ヶケカか箇](?:月|所|国|年)")
+# 數字開頭、但不是在數的詞 (成語、地名、姓)
+_JA_IDIOM = re.compile(r"[一二三]人(?:前|称|者|[一ひ])|一人(?:息子|娘|暮らし|ぼっち|旅|芝居)|二人三脚|十人十色|百人一首|[一二三四五六七八九十]日(?:市|町)|[三二]日(?:月|酔|坊主|天下)|一日(?:中|千)|"
+                       r"一年(?:中|草)|一[位個]体|千日手|六本木|二階堂|二度と|二枚目俳|[二三]枚目(?!の)|五分五分|九分九厘|[七八]分(?:目|咲)|七五三|二本松|五月[雨晴]|万年|万歳|千本桜|三時のおやつ|八百万の")
+_JA_KANA_TSU = {"ひとつ": 1, "ふたつ": 2, "みっつ": 3, "よっつ": 4, "いつつ": 5, "むっつ": 6, "ななつ": 7, "やっつ": 8, "ここのつ": 9}
+_JA_KANA_TSU_RE = re.compile("(?<![ぁ-ん一-鿿])(" + "|".join(_JA_KANA_TSU) + r")(?=目|ずつ|以上|以下)")
+_JA_KANA_RI_RE = re.compile(r"(?<!ひとり)(?<!一人)(ひとり|ふたり)(?=が|は|も|の|で(?!に)|だけ|ずつ|目|しか|とも|以上|[、。,.!?！？\s]|$)")
+
+
+def _cjk_run_int(run: str):
+    """國字／混寫的數字 → int；兩個以上國字逐位寫、又沒有〇的 (「二三人」＝兩三人) 回 None。"""
+    run = re.sub(r"(?<=[十百千万萬億亿])[零〇](?=[一二三四五六七八九1-9])", "", run)
+    if re.fullmatch(r"[一二三四五六七八九]{2}", run) or re.search(r"[一二三四五六七八九]{2}[十百千万萬億亿]", run):
+        return None
+    if re.search(r"[十百千万萬億亿兆]", run) and not re.fullmatch(  # 十 百 千 要由大到小
+            r"(?:(?:G千)?(?:G百)?(?:G十)?D?[万萬億亿兆])*(?:G千)?(?:G百)?(?:G十)?D?".replace("G", "D?").replace("D", r"(?:[\d.,]+|[一二三四五六七八九])"), run):
+        return None
+    v = mixed_cjk_int(run)
+    return v if v is None or v == int(v) else None
+
+
+def ja_num_norm(text: str) -> str:
+    """日文 cer_num／wer_num 用 (P164)：國字數字後面接助數詞的換成阿拉伯數字 (三十人／30人、二千二十六年／2026年、十二月三日／12月3日、
+    3万5千円／35000円)；ふたつ目／2つ目、ふたりで／2人で (後面接助數詞、助詞才換)；六パーセント／6%。兩邊做同一套，只算寫法。
+    一番、一緒、一人前、一部、十分 (足夠)、六本木、数十人、二三人… 不換；拿不準不換。"""
+    t = unicodedata.normalize("NFKC", (text or "").replace("，", "、"))      # 全形逗號 NFKC 會變成千分位的逗號
+
+    def frac(m: "re.Match") -> str:
+        a, b = _cjk_run_int(m.group(1)), _cjk_run_int(m.group(2))
+        return m.group(0) if a is None or b is None else f"{a}分の{b}"
+    t = re.sub(r"(?<![数何幾])([0-9二三四五六七八九十百千]+)分の([0-9一二三四五六七八九十]+)", frac, t)
+
+    def repl(m: "re.Match") -> str:
+        run = m.group(0)
+        end, prev = m.start() + len(run), t[max(0, m.start() - 1):m.start()]
+        if not re.search(r"[〇零一二三四五六七八九十百千万億兆]", run) or _JA_IDIOM.match(t, m.start()) \
+                or re.search("一人$|五分$", t[:m.start()]) or prev in tuple("数何幾"):
+            return m.group(0)
+        if run == "一":
+            ok = prev not in tuple("統唯同随専単均万") and _JA_ONE_UNIT.match(t, end)
+        elif run == "十" and t[end:end + 1] == "分":
+            ok = re.match(r"分(?:間|後|前|以内|ほど|遅れ|おき)", t[end:]) or prev == "時"         # 十分 (足夠)
+        elif run[0] in "万億兆":
+            ok = False
+        else:       # 有阿拉伯數字又有萬億 (3万、1億2千万) 不會是別的詞，沒有助數詞也換
+            ok = _JA_UNIT.match(t, end) or (re.search(r"\d", run) and re.search("[万億兆]", run))
+        v = _cjk_run_int(run) if ok else None
+        return run if v is None else str(v)
+    t = _JA_RUN.sub(repl, t)
+    t = _JA_KANA_TSU_RE.sub(lambda m: f"{_JA_KANA_TSU[m.group(1)]}つ", t)
+    t = _JA_KANA_RI_RE.sub(lambda m: "1人" if m.group(1) == "ひとり" else "2人", t)
+    return re.sub(r"(?<=\d)\s?(?:%|パーセント)", "パーセント", t)
+
+
+# ---- 粵語 (P164)：廿、卅、兩 ＋量詞、萬億混寫、「千五蚊」。其餘中文數字交給後面的 num_norm (cn2an)。
+_YUE_RUN = re.compile(r"(?:[0-9零〇一二兩两三四五六七八九十廿卅百千萬万億亿]|(?<=\d),(?=\d{3}(?!\d))|(?<=\d)\.(?=\d))+")
+_YUE_UNIT = re.compile(r"個|个|位|部(?!分)|台|臺|架|隻|只|張|张|條|条|間|间|份(?!子)|次(?!性)|日|號|号|月|年|點|点|分(?!之)|秒|蚊|元|毫|歲|岁|人(?!世界)|名|盞|盏|輪|轮|層|层|樓|楼|度|成|倍|套|"
+                       r"件|塊|块|杯|枝|本|頁|页|米|公里|公斤|磅|厘|星期|%|月")
+_YUE_ONE_UNIT = re.compile(r"個|个|位|部(?!分)|台|臺|架|隻|張|條|間|份(?!子)|次(?!性)|日|號|月|年|蚊|元|歲|名|盞|輪|層|樓|件|杯|頁")
+_YUE_SURNAME = "陳陈李張张黃黄何王梁吳吴林劉刘鄭郑羅罗楊杨馮冯鄧邓許许趙赵徐周孫孙馬马朱胡郭高曹謝谢曾蕭萧葉叶蔡潘鍾钟余"
+_YUE_IDIOM = re.compile(r"廿四(?:史|味|孝|節)|十萬火急|三位一體|百年|兩人世界")
+
+
+def _yue_int(run: str):
+    if re.search(r"[兩两](?![百千萬万億亿])", run) and run not in ("兩", "两"):      # 八兩、一兩 (個)、十兩
+        return None
+    s = re.sub("[兩两]", "二", run).replace("廿", "二十").replace("卅", "三十")
+    m = re.fullmatch(r"(.*)([百千萬万億亿])([一二三四五六七八九])", s)               # 口語：三千五＝3500 (三千零五才是 3005)
+    if m:
+        v = _cjk_run_int(m.group(1) + m.group(2))
+        return None if v is None else v + _cjk_run_int(m.group(3)) * {"百": 10, "千": 100, "萬": 1000, "万": 1000}.get(m.group(2), 10 ** 7)
+    if re.search(r"[百千萬万億亿]\d{1,2}$", s):                                      # 「1萬5」：看不出是 15000 還是 10005
+        return None
+    return _cjk_run_int(s)
+
+
+def yue_num_norm(text: str) -> str:
+    """粵語 cer_num／wer_num 用 (P164)：廿五／25、卅／30、兩個／2個 (兩 後面接量詞才換)、3萬5千蚊／35000蚊、千五蚊／1500蚊、百分之廿五／25%。
+    兩邊做同一套，只算寫法。兩邊、兩樣、一兩個、半斤八兩、姓後面的廿 (李廿三)、廿四史、萬一、千萬、十分 (很)… 不換。"""
+    t = unicodedata.normalize("NFKC", (text or "").replace("，", "、"))      # 全形逗號 NFKC 會變成千分位的逗號
+
+    def repl(m: "re.Match") -> str:
+        run = m.group(0)
+        end, prev = m.start() + len(run), t[max(0, m.start() - 1):m.start()]
+        if not re.search(r"[^0-9,.]", run) or _YUE_IDIOM.match(t, m.start()) or prev in tuple("幾几數数") \
+                or re.search(r"(?:星期|禮拜|礼拜|週)$", t[:m.start()]):
+            return m.group(0)
+        nian = re.fullmatch(r"[廿卅][一二三四五六七八九]?", run)
+        unit = _YUE_UNIT.match(t, end)
+        if t[max(0, m.start() - 3):m.start()] == "百分之":
+            ok = True
+        elif nian:
+            # 前面是姓 (李廿三、陳廿) 不換；單獨的 廿 要接量詞或月份後面 (卅 只當數字用)
+            name = prev in tuple(_YUE_SURNAME) and not re.search("[0-9一二兩三四五六七八九十呢嗰]張$", t[:m.start()])     # 一張卅部：張 是量詞
+            ok = not name and (unit or len(run) == 2 or run == "卅")
+        elif run == "一":
+            ok = prev != "統" and _YUE_ONE_UNIT.match(t, end)
+        elif run == "十" and t[end:end + 1] == "分":
+            ok = re.match("分(?:鐘|钟)", t[end:])
+        elif run[0] in "百千萬万億亿":
+            ok = len(run) > 1 and re.match("蚊|元|銀", t[end:])                     # 千五蚊
+        else:
+            ok = unit or (re.search("[萬万億亿]", run) and run[0] not in "百千萬万億亿")
+        v = _yue_int(run) if ok else None
+        return run if v is None else str(v)
+    t = _YUE_RUN.sub(repl, t)
+    return re.sub(r"百分之\s?(\d+)", r"\1%", t)
+
+
+_LANG_NUM_NORM = {"en": en_num_norm, "fr": fr_num_norm, "es": es_num_norm, "ms": ms_num_norm, "ar": ar_wer_norm, "ko": ko_num_norm,
+                  "ja": ja_num_norm, "yue": yue_num_norm}
+CER_NUM_LANGS = ("ko", "ja", "yue")      # 不用空白分字、cer_num 給 lang 時要先統一數字寫法的語系 (P162、P164)；中文沒有
 
 
 def lang_num_norm(lang):
@@ -784,14 +899,15 @@ def num_norm(text: str) -> str:
 def cer_num(ref: str, hyp: str, lang=None):
     """不計數字寫法的 CER：參考稿寫「十月十一日、一千五百台」、ASR 寫「10月11日、1500台」不算錯。
     2026-11-12 量測：GS3 實錄高精度稿的 cer 約 0.17–0.21，其中約 2/3 是這種寫法差異（cer_num 約 0.05–0.07）。
-    lang (P162，預設 None＝照原本)：ko／ja／zh／yue 先去掉參考稿「(拉丁字)」；ko 兩邊再做 ko_num_norm。
+    lang (P162，預設 None＝照原本)：ko／ja／zh／yue 先去掉參考稿「(拉丁字)」；ko／ja／yue 兩邊再統一數字寫法 (lang_num_norm)。
     沒裝 cn2an 回傳 None。"""
     if cn2an is None:
         return None
     if lang:
         ref = strip_ref_paren_latin(ref, lang)
-        if lang.lower() == "ko":
-            ref, hyp = ko_num_norm(ref), ko_num_norm(hyp)
+        if lang.lower() in CER_NUM_LANGS:
+            f = lang_num_norm(lang)
+            ref, hyp = f(ref), f(hyp)
     r, h = num_norm(ref), num_norm(hyp)
     return round(levenshtein(r, h) / max(1, len(r)), 4)
 

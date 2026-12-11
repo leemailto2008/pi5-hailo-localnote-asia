@@ -205,7 +205,7 @@ def test_chinese_same_as_base():
         ls = _lines(name)
         for ref, hyp in zip(ls, ls[1:] + [""]):
             for hyp2 in (hyp, ref[1:], ref.replace("十", "10")):
-                for lang in (None, "zh", "yue"):
+                for lang in (None, "zh"):      # yue 從 P164 起會統一數字寫法 (兩個／2個)，不再和中文相同
                     assert scoring.cer(ref, hyp2, lang) == _base_cer(ref, hyp2)
                     assert scoring.cer_num(ref, hyp2, lang) == _base_cer_num(ref, hyp2)
                     n += 1

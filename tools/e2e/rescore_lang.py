@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """用語系的評分規則重算 e2e 結果的 CER (P162)：印出原本和新的 CER、改對和改錯的數量。只讀檔，不重跑辨識。
 
-新的算法 (scoring.cer_num(ref, hyp, lang))：ko／ja／zh／yue 去掉參考稿「(拉丁字)」；ko 再把兩邊的數字寫法統一 (ko_num_norm)。
+新的算法 (scoring.cer_num(ref, hyp, lang))：ko／ja／zh／yue 去掉參考稿「(拉丁字)」；ko／ja／yue 再把兩邊的數字寫法統一 (scoring.lang_num_norm)。
 改對／改錯：參考稿的字，原本算錯、新的算對是「改對」；原本算對、新的算錯是「改錯」。連在一起的算一處。
 被統一寫法的那一段 (서른두 → 32) 整段一起看：有任何一字錯就算錯。對齊有好幾種走法時，附近的字可能一起換邊，少數幾處要看例子判斷。
 
@@ -49,7 +49,7 @@ def rescore(e2e_path, fixture_path, lang):
     hyp = res.get("transcript")
     if not isinstance(hyp, str):
         raise ValueError("沒有 transcript")
-    f = scoring.ko_num_norm if lang == "ko" else (lambda t: t)
+    f = scoring.lang_num_norm(lang) if lang in scoring.CER_NUM_LANGS else (lambda t: t)
     r0, h0 = scoring.num_norm(ref), scoring.num_norm(hyp)
     r1, h1 = scoring.num_norm(f(scoring.strip_ref_paren_latin(ref, lang))), scoring.num_norm(f(hyp))
     ok0, pos0, ins0 = align(r0, h0)
