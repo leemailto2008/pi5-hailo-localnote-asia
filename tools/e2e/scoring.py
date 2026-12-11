@@ -231,7 +231,7 @@ def zh_variant_norm(text: str) -> str:
     return to_tw((text or "").translate(_ZH_VAR_PRE)).translate(_ZH_VAR)
 
 
-LATIN_LOWER = True       # CER 不分英文大小寫 (P167)；False＝P167 之前的算法，只給 rescore_case.py 比較用
+LATIN_LOWER = True       # CER、WER 不分英文大小寫 (P167)；False＝P167 之前的算法，只給 rescore_case.py 比較用
 
 
 @functools.lru_cache(maxsize=None)
@@ -249,10 +249,14 @@ def _latin_lower(c: str) -> str:
     return low if len(low) == 1 else c
 
 
+def latin_lower(text: str) -> str:
+    """整串逐字元 _latin_lower；LATIN_LOWER 關掉時照原樣。CER (norm) 和中日韓粵的 WER (stage_cer.words，P167b) 共用。"""
+    return "".join(map(_latin_lower, text)) if LATIN_LOWER else text
+
+
 def norm(text: str) -> str:
     """CER 用：轉台灣繁體、統一中文異體字 (P159)，只留文字與數字 (阿拉伯文另做 _AR_NORM)，拉丁字母不分大小寫 (P167)。"""
-    kept = (c for c in zh_variant_norm(text).translate(_AR_NORM) if unicodedata.category(c)[0] in ("L", "N"))
-    return "".join(map(_latin_lower, kept) if LATIN_LOWER else kept)
+    return latin_lower("".join(c for c in zh_variant_norm(text).translate(_AR_NORM) if unicodedata.category(c)[0] in ("L", "N")))
 
 
 def _fact_norm(text: str) -> str:

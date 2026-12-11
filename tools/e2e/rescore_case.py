@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""用已存的 e2e 結果比較「分大小寫 (舊)」和「不分大小寫 (新，P167)」的 CER。只讀檔，不重跑辨識；新舊在同一份程式裡切換 (scoring.LATIN_LOWER)。
+"""用已存的 e2e 結果比較「分大小寫 (舊)」和「不分大小寫 (新，P167、P167b)」的 CER、WER。只讀檔，不重跑辨識；新舊在同一份程式裡切換 (scoring.LATIN_LOWER)。
 
-每場印舊、新的 cer 和 cer_num；有變的列出造成差異的字 (參考→辨識，例：Mary→mary)。
-新的 CER 只會變低或不變；有變高的會印出來、最後回傳 1。
+每場印舊、新的 cer、cer_num 和 wer (stage_cer.wer_num；中日韓粵要 jieba、opencc，沒有就 n/a)；有變的列出造成差異的字 (參考→辨識，例：Mary→mary)。
+新的 CER、WER 只會變低或不變；有變高的會印出來、最後回傳 1。
 
 來源：e2e_*.json 的 "transcript" 對 fixture 的 "lines" (和 rescore_lang.py 相同)。fixture 依序這樣找：
   1. --fixture；2. e2e json 的 fixture 欄 (P166c 起)；3. 同資料夾 suite.json 裡 job 相同的案例；4. label 就是 fixture 名稱而且 minutes 相同；
@@ -29,7 +29,7 @@ import scoring  # noqa: E402
 import stage_cer  # noqa: E402
 
 FIXTURES = os.path.join(HERE, "fixtures")
-METRICS = ("cer", "cer_num")
+METRICS = ("cer", "cer_num", "wer")
 
 
 @contextlib.contextmanager
@@ -42,9 +42,20 @@ def latin_lower(on):
         scoring.LATIN_LOWER = before
 
 
+def _wer(transcript, fixture, lang):
+    """整場的 WER (同 stage_cer 的 S3 列)；沒有 jieba 等套件回傳 None。"""
+    spaced = (fixture.get("lang") or "zh") not in scoring._NO_SPACE_LANGS
+    ref = (" " if spaced else "").join(t for _, t in fixture["lines"])
+    lang = None if spaced else lang
+    try:
+        return stage_cer.wer_num(scoring.strip_ref_paren_latin(ref, lang) if lang else ref, transcript, spaced, lang=lang)
+    except ImportError:
+        return None
+
+
 def checks(transcript, fixture, lang, on):
     with latin_lower(on):
-        return scoring.transcript_checks(transcript, fixture, lang=lang)
+        return {**scoring.transcript_checks(transcript, fixture, lang=lang), "wer": _wer(transcript, fixture, lang)}
 
 
 def _word_ids(text, normed):
@@ -191,8 +202,8 @@ def _move(old, new):
 
 
 def stage_table(runs, lang_norm):
-    """--run：各階段新舊的 cer_num、cer_raw。回傳有沒有變高。"""
-    print("| label | 引擎 | 階段 | cer_num 舊→新 | cer 舊→新 |\n|---|---|---|---|---|")
+    """--run：各階段新舊的 cer_num、cer_raw、wer_num。回傳有沒有變高。"""
+    print("| label | 引擎 | 階段 | cer_num 舊→新 | cer 舊→新 | wer_num 舊→新 |\n|---|---|---|---|---|---|")
     higher = False
     for r in runs:
         with latin_lower(False):
@@ -200,15 +211,16 @@ def stage_table(runs, lang_norm):
         with latin_lower(True):
             new = stage_cer.score_run(*r, lang_norm=lang_norm)
         for a, b in zip(old["rows"], new["rows"]):
-            print(f"| {old['label']} | {old['engine']} | {a['stage']} | {_pct(a['cer_num'])}→{_pct(b['cer_num'])} | {_pct(a['cer_raw'])}→{_pct(b['cer_raw'])} |")
-            higher |= any(None not in (a[k], b[k]) and b[k] > a[k] for k in ("cer_num", "cer_raw"))
+            print(f"| {old['label']} | {old['engine']} | {a['stage']} | {_pct(a['cer_num'])}→{_pct(b['cer_num'])} | {_pct(a['cer_raw'])}→{_pct(b['cer_raw'])} | "
+                  f"{_pct(a.get('wer_num'))}→{_pct(b.get('wer_num'))} |")
+            higher |= any(None not in (a.get(k), b.get(k)) and b[k] > a[k] for k in ("cer_num", "cer_raw", "wer_num"))
     if higher:
-        print("有 CER 變高，不應該發生，請回報", file=sys.stderr)
+        print("有 CER 或 WER 變高，不應該發生，請回報", file=sys.stderr)
     return higher
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="比較分大小寫 (舊) 和不分大小寫 (新) 的 CER")
+    ap = argparse.ArgumentParser(description="比較分大小寫 (舊) 和不分大小寫 (新) 的 CER、WER")
     ap.add_argument("paths", nargs="*", help="e2e_*.json、stage.json 或資料夾 (遞迴)")
     ap.add_argument("--fixture", default=None, help="全部的 e2e json 都用這一份 fixture")
     ap.add_argument("--fixtures", action="append", default=[], help="另外的 fixture 資料夾 (可以給多次，例：FLEURS 的)")
@@ -233,8 +245,8 @@ def main(argv=None):
         return 1
     fixtures = load_fixtures([FIXTURES] + a.fixtures)
     rows, jobs, empty = [], set(), 0
-    print("| 檔案 | fixture | 語系 | cer 舊 | cer 新 | 差 (百分點) | cer_num 舊 | cer_num 新 | 差 (百分點) |")
-    print("|---|---|---|---|---|---|---|---|---|")
+    print("| 檔案 | fixture | 語系 | cer 舊 | cer 新 | 差 (百分點) | cer_num 舊 | cer_num 新 | 差 (百分點) | wer 舊 | wer 新 | 差 (百分點) |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for name, p in e2e:
         try:
             res = _json(p)
@@ -243,7 +255,7 @@ def main(argv=None):
             jobs.add(res.get("job"))
             if not (res.get("transcript") or "").strip():
                 empty += 1
-                print(f"| {name} | 空檔 | | | | | | | |")
+                print(f"| {name} | 空檔 | | | | | | | | | | |")
                 continue
             note = ""
             if a.fixture:
@@ -264,11 +276,15 @@ def main(argv=None):
             continue
         r = {"file": name, "fixture": fname, "note": note, **compare(res, fx, a.lang)}
         rows.append(r)
-        print(f"| {name} | {fname} | {r['lang']} | {_move(r['cer_old'], r['cer_new'])} | {_move(r['cer_num_old'], r['cer_num_new'])} |")
+        print(f"| {name} | {fname} | {r['lang']} | {_move(r['cer_old'], r['cer_new'])} | {_move(r['cer_num_old'], r['cer_num_new'])} | "
+              f"{_move(r['wer_old'], r['wer_new'])} |")
     changed = [r for r in rows if r["changed"]]
     by_lang = Counter(r["lang"] for r in rows), Counter(r["lang"] for r in changed)
     print(f"\n比了 {len(rows)} 場，變了 {len(changed)} 場" + (f" ({'、'.join(f'{k} {by_lang[1][k]}/{n}' for k, n in sorted(by_lang[0].items()))})" if rows else "")
           + (f"；空檔 {empty} 份" if empty else ""))
+    n_wer = sum(r["wer_old"] is None for r in rows)
+    if n_wer:
+        print(f"{n_wer} 場沒有算 WER：缺 jieba、opencc 或 rapidfuzz")
     for r in changed:
         pairs = "、".join(k + (f" ×{n}" if n > 1 else "") for k, n in r["pairs"].items())
         print(f"- {r['file']}：{pairs or '(找不到只差大小寫的字，請回報)'}")
@@ -279,7 +295,7 @@ def main(argv=None):
             print(f"- 注意 {r['file']}：存的 cer 是 {_pct(r['saved_cer'])}，舊算法現在算是 {_pct(r['cer_old'])} (存檔後 fixture 或其他評分規則改過)")
         if r["higher"] or r["ref_chars"][0] != r["ref_chars"][1]:
             bad += 1
-            print(f"{r['file']}：CER 變高或字數變了，不應該發生，請回報", file=sys.stderr)
+            print(f"{r['file']}：CER 或 WER 變高，或字數變了，不應該發生，請回報", file=sys.stderr)
     for name, p in stage:
         try:
             d = _json(p) or []

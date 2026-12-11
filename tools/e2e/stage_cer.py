@@ -139,7 +139,7 @@ NO_SPACE_LANGS = ("zh", "ja", "ko", "yue")
 
 
 def words(text, spaced=False, numnorm=True, lang=None):
-    """WER 的詞序列：數字正規化 (保留標點給斷詞用) → 台灣繁體 → 簡體 → jieba，丟掉沒有文字數字的詞。
+    """WER 的詞序列：數字正規化 (保留標點給斷詞用) → 台灣繁體 → 簡體 → jieba，丟掉沒有文字數字的詞，英文不分大小寫 (P167b)。
     spaced (英文等)：英文數字寫法統一、NFKC、轉小寫、取單字 (含 don't 這種縮寫)，不斷詞也不轉繁簡。
     lang (P153，預設 None＝照原本一律 en_num_norm)：給語系時用那個語系的數字寫法統一 (scoring.lang_num_norm：
     fr／es／ms／ar 各自的，其他語系照 en_num_norm)。不用空白分字的語言只有 ko (P162)、ja、yue (P164) 有作用：斷詞前先 lang_num_norm。"""
@@ -161,7 +161,7 @@ def words(text, spaced=False, numnorm=True, lang=None):
     for tok in jieba.lcut(_T2S.convert(scoring.to_tw(s))):
         kept = "".join(c for c in tok if unicodedata.category(c)[0] in ("L", "N"))
         if kept:
-            out.append(kept)
+            out.append(scoring.latin_lower(kept))     # 斷完詞才轉小寫 (P167b)：jieba 的詞典分大小寫 (T恤)，先轉會換斷法、詞數跟著變
     return out
 
 
