@@ -157,7 +157,7 @@ def test_lang_num_norm_has_ko():
 
 
 # ======================= 參考稿括號裡的拉丁字 =======================
-@pytest.mark.parametrize("lang", ["ko", "ja", "zh", "yue"])
+@pytest.mark.parametrize("lang", ["ko"])   # 12-11：只對韓文 (粵語朗讀者會唸出括號裡的英文名，見 scoring._PAREN_LANGS)
 @pytest.mark.parametrize("ref,want", [
     ("블루투스(Bluetooth) 연결", "블루투스 연결"), ("블루투스 （Bluetooth 5） 연결", "블루투스  연결"), ("안토니오(José Antonio) 씨", "안토니오 씨"),
     ("((Bluetooth))연결", "연결"), ("연결(ＡＢＣ)", "연결"),
@@ -171,7 +171,7 @@ def test_paren_other_kept(ref):
     assert scoring.strip_ref_paren_latin(ref, "ko") == ref
 
 
-@pytest.mark.parametrize("lang", ["en", "fr", "es", "ms", "ar", None, "de"])
+@pytest.mark.parametrize("lang", ["en", "fr", "es", "ms", "ar", None, "de", "yue", "ja", "zh"])
 def test_paren_other_langs_kept(lang):
     assert scoring.strip_ref_paren_latin("a (Bluetooth) b", lang) == "a (Bluetooth) b"
 

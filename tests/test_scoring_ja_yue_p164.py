@@ -193,7 +193,7 @@ def test_stage_cer_score_run(tmp_path, monkeypatch, lang, ref, hyp):
 
 
 @pytest.mark.parametrize("lang,ref,hyp", [("ja", "担当はふたりです。予算は3万5千円です。", "担当は2人です予算は三万五千円です"),
-                                          ("yue", "有兩個議題。交畀Mary(Mary Chan)，卅日之前。", "有2個議題交畀Mary30日之前")])
+                                          ("yue", "有兩個議題。交畀Mary，卅日之前。", "有2個議題交畀Mary30日之前")])
 def test_rescore_lang(tmp_path, lang, ref, hyp):
     pytest.importorskip("rapidfuzz")
     pytest.importorskip("cn2an")

@@ -258,7 +258,7 @@ def levenshtein(a: str, b: str) -> int:
 
 
 def cer(ref: str, hyp: str, lang=None) -> float:
-    """lang (P162，預設 None＝照原本)：ko／ja／zh／yue 先去掉參考稿「(拉丁字)」(strip_ref_paren_latin)。"""
+    """lang (P162，預設 None＝照原本)：ko 先去掉參考稿「(拉丁字)」(strip_ref_paren_latin；粵語實測會唸出來，不去)。"""
     r, h = norm(strip_ref_paren_latin(ref, lang) if lang else ref), norm(hyp)
     return round(levenshtein(r, h) / max(1, len(r)), 4)
 
@@ -746,7 +746,9 @@ _KO_START = set("".join(_KO_D) + "십백천만억유시") | {w[0] for w in list(
 
 # 參考稿括號裡的拉丁字 (P162)：FLEURS 這類參考稿會寫「블루투스(Bluetooth)」，括號裡是原文標註、沒有唸出來
 _PAREN_RE = re.compile(r"[(（]([^()（）]*)[)）]")
-_PAREN_LANGS = ("ko", "ja", "zh", "yue")
+# 只對韓文 (12-11 .228 量過)：FLEURS 粵語的朗讀者會唸出括號裡的英文名 (Qwen／Whisper 照寫「MitchellGourley」)，去掉參考稿的會變成多插字
+# (Qwen3-ASR-0.6B 5.29 → 7.10%、1.7B 4.63 → 6.36%、Whisper 14.12 → 15.90%)；日文、中文還沒有帶括號的測資，先不去
+_PAREN_LANGS = ("ko",)
 
 
 def _latin_only(s: str) -> bool:
@@ -755,7 +757,7 @@ def _latin_only(s: str) -> bool:
 
 
 def strip_ref_paren_latin(ref: str, lang) -> str:
-    """CER 之前去掉參考稿「(拉丁字)」(連括號；可以帶數字和空白)。只對 ko、ja、zh、yue；括號裡有別的文字、沒有拉丁字的不動。"""
+    """CER 之前去掉參考稿「(拉丁字)」(連括號；可以帶數字和空白)。只對 ko (_PAREN_LANGS)；括號裡有別的文字、沒有拉丁字的不動。"""
     ref = ref or ""
     if (lang or "").lower() not in _PAREN_LANGS:
         return ref
