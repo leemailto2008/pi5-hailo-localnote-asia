@@ -7,6 +7,7 @@
 3. 保留原文比例：翻過的段裡，沒翻成 (kept)、譯文和原文相同、或夾著原文的比例。夾原文沿用產品的 transcript_translate.untranslated_left；
    原文本來就是目標語言的照抄不算 (產品的 in_target_language)，另外列出段數。
 另印延遲 p50／p90 (秒)。參考稿依目標語言選 fixtures/meeting_<en|zh>_short.json (同一場會議)；其他目標語言沒有參考稿，只算 3 和延遲。
+同一個資料夾的 suite.json／e2e_*.json 看得出是別場會議時，也只算 3 和延遲 (meeting_of)；看不出來而事實保住率 < 20% 時印警告。
 
 用法 (要能 import code_dispatcher，Pi 上用 app 的 venv)：
   python3 tools/e2e/translate_score.py <*.live_tr.json 或資料夾…> [--fixture 參考.json] [--json 輸出.json]
@@ -29,6 +30,8 @@ import transcript_translate as tt  # noqa: E402
 REFS = {"en": "meeting_en_short", "zh": "meeting_zh_short"}
 NO_SACREBLEU = "sacrebleu 沒裝，chrF 跳過"
 SCAN_SHOW = 5
+SHORT_MEETINGS = tuple(f"meeting_{x}_short" for x in "en ja es fr ar ms ko yue zh".split())      # 同一場會議的各語言版
+LOW_FACT_RATE = 0.2        # 事實保住率低於這個：可能不是同一場會議 (P166b)
 
 
 # ---------- 事實
@@ -205,6 +208,63 @@ def find(paths):
     return out
 
 
+def _report(path):
+    """資料夾裡的報告 json；讀不了或不是物件當作沒有。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _stem(v, ext):
+    """路徑 (POSIX 或 Windows) → 檔名去掉副檔名；不是 fixtures 裡的測試會議 (meeting_*) 回傳 None。"""
+    name = re.split(r"[/\\]", v)[-1] if isinstance(v, str) else ""
+    if not re.fullmatch(r"meeting_\w+" + re.escape(ext), name):
+        return None
+    return name[:-len(ext)] if os.path.isfile(os.path.join(HERE, "fixtures", name[:-len(ext)] + ".json")) else None
+
+
+def meeting_of(path):
+    """這份 live_tr 是哪一份 fixture 的會議 (例：meeting_ja_short)；不知道回傳 None。
+    檔名是 <job>.live_tr.json，用 job 對同一個資料夾裡的報告 (e2e.py 複製 live_tr 的地方)：
+    1. suite.json (run_suite.py)：cases[].result.job 相同的那個案例的 fixture。
+    2. e2e_*.json (e2e.py)：沒有記 fixture。檔案直送看 route.record 的 wav 檔名；不然看 label (run_suite 的 label 就是 fixture 名稱)，
+       而且 minutes 要和那份 fixture 相同 (手動跑的 label 是自己取的)。"""
+    folder, job = os.path.dirname(os.path.abspath(path)), os.path.basename(path)[:-len(".live_tr.json")]
+    cases = _report(os.path.join(folder, "suite.json")).get("cases")
+    for c in cases if isinstance(cases, list) else []:
+        if isinstance(c, dict) and isinstance(c.get("result"), dict) and c["result"].get("job") == job:
+            name = _stem(c.get("fixture"), ".json")
+            if name:
+                return name
+    for n in sorted(os.listdir(folder)):
+        if not (n.startswith("e2e_") and n.endswith(".json")):
+            continue
+        d = _report(os.path.join(folder, n))
+        if d.get("job") != job:
+            continue
+        record = (d.get("route") or {}).get("record") if isinstance(d.get("route"), dict) else None
+        name = _stem(record, ".wav") if isinstance(record, str) and record.startswith("file:") else None
+        if name:
+            return name
+        name = _stem(f"meeting_{d.get('label')}.json", ".json")
+        if name and d.get("minutes") == _report(os.path.join(HERE, "fixtures", name + ".json")).get("minutes"):
+            return name
+    return None
+
+
+def score_file(path, fixture=None):
+    """score() 加上「是不是 short 那場會議」：知道是別場會議時不給 chrF、事實保住率。有 fixture 時以它為準。"""
+    r = score(_read(path), fixture)
+    r["meeting"] = None if fixture or not path.endswith(".live_tr.json") else meeting_of(path)
+    r["not_short"] = r["meeting"] is not None and r["meeting"] not in SHORT_MEETINGS
+    if r["not_short"]:
+        r.update(ref=None, chrf=None, fact_rate=None, facts_missing=[], facts_total=0, len_ratio=None)
+    return r
+
+
 def _read(path):
     with open(path, encoding="utf-8-sig") as f:
         s = f.read()
@@ -236,7 +296,7 @@ def main(argv=None):
         return 1
     for name, p in files:
         try:
-            rows.append((name, score(_read(p), a.fixture)))
+            rows.append((name, score_file(p, a.fixture)))
         except (OSError, ValueError, KeyError) as e:
             bad += 1
             print(f"讀不了 {name}：{type(e).__name__}: {e}", file=sys.stderr)
@@ -256,12 +316,16 @@ def main(argv=None):
         if r["empty"]:
             continue
         notes = []
-        if r["ref"] is None:
+        if r["not_short"]:
+            notes.append(f"不是 short 那場會議（fixture={r['meeting']}），只算保留原文和延遲")
+        elif r["ref"] is None:
             notes.append(f"目標語言 {r['target']} 沒有參考稿，只算保留原文和延遲")
         if r["mixed"]:
             notes.append(f"目標語言混雜 {r['mixed']}，用最多的 {r['target']} 選參考稿")
         if r["len_ratio"] is not None and not 0.5 <= r["len_ratio"] <= 2:
             notes.append(f"譯文長度是參考稿的 {r['len_ratio']:g} 倍，可能不是同一場會議 (或沒翻完)：chrF、事實保住率不能用")
+        if r["fact_rate"] is not None and r["fact_rate"] < LOW_FACT_RATE and not a.fixture:
+            notes.append(f"事實保住率 {r['fact_rate']:.1%}，低於 {LOW_FACT_RATE:.0%}，可能不是同一場會議：chrF、事實保住率不能用")
         if r["done"] < r["segments"]:
             notes.append(f"有 {r['segments'] - r['done']} 段沒有譯文")
         if r["facts_missing"]:
