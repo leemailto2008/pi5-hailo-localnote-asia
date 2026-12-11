@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """即時翻譯的評分 (P166)：讀 *.live_tr.json (LiveTranslator.dump())，算三個分數，分開列、不合成一個。只讀檔，不叫模型。
 
-1. chrF：整份譯文接起來，對整份參考稿 (要 sacrebleu；沒裝就跳過)。
+1. chrF：整份譯文接起來，對整份參考稿 (要 sacrebleu；沒裝就跳過)。中文兩邊先把國字數字轉成阿拉伯數字 (參考稿寫「三十個」、
+   產品的提示詞要譯文寫「30個」，不轉的話翻對也扣分；12-11 PC 決定，同 cer_num 的做法)。
 2. 事實保住率：參考 fixture 的 facts 在譯文裡找得到的比例。數字要整串對上 (「2000」不算有「200」)；只看有沒有出現，不看在哪一句。
 3. 保留原文比例：翻過的段裡，沒翻成 (kept)、譯文和原文相同、或夾著原文的比例。夾原文沿用產品的 transcript_translate.untranslated_left；
    原文本來就是目標語言的照抄不算 (產品的 in_target_language)，另外列出段數。
@@ -125,6 +126,13 @@ def kept_reason(seg):
 
 # ---------- 整份
 
+def chrf_form(text, target):
+    """chrF 前的數字寫法統一：中文國字數字 → 阿拉伯數字 (scoring._cn_digits，兩邊做同一步)；英文、沒裝 cn2an 照原樣。"""
+    if target != "zh" or scoring.cn2an is None:
+        return text
+    return scoring._cn_digits(text)
+
+
 def chrf(hyp, ref):
     """chrF (0～100)；sacrebleu 沒裝回傳 None。"""
     try:
@@ -178,7 +186,7 @@ def score(d, fixture=None):
         hyp, ref = sep.join(_text(s, "out").strip() for _, s in done), sep.join(t for _, t in fx["lines"])
         facts = fx.get("facts") or {}
         hits = fact_hits(hyp, facts, target)
-        r.update(chrf=chrf(hyp, ref), len_ratio=round(len(hyp) / max(1, len(ref)), 2), facts_total=len(hits),
+        r.update(chrf=chrf(chrf_form(hyp, target), chrf_form(ref, target)), len_ratio=round(len(hyp) / max(1, len(ref)), 2), facts_total=len(hits),
                  fact_rate=scoring.recall(hits) if hits else None, facts_missing=[k for k, v in hits.items() if not v])
     return r
 

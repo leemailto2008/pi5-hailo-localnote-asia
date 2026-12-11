@@ -347,7 +347,29 @@ def test_chrf_called_with_whole_text(monkeypatch):
     monkeypatch.setitem(sys.modules, "sacrebleu.metrics", m)
     for lang, sep in (("en", " "), ("zh", "")):
         assert ts.score(dump(lines("ja"), lines(lang), lang))["chrf"] == pytest.approx(12.345, abs=0.01)
-        assert calls[-1] == ([sep.join(lines(lang))], [[sep.join(lines(lang))]])
+        want = ts.chrf_form(sep.join(lines(lang)), lang)
+        assert calls[-1] == ([want], [[want]])
+
+
+def test_chrf_zh_digits_same_as_chinese_numerals(monkeypatch):
+    """PC 12-11 選 (b)：中文 chrF 前兩邊都把國字數字轉成阿拉伯數字——譯文寫「30個」、參考稿寫「三十個」不扣分。"""
+    pytest.importorskip("cn2an")
+    calls = []
+
+    class CHRF:
+        def corpus_score(self, hyps, refs):
+            calls.append((hyps, refs))
+            return types.SimpleNamespace(score=1.0)
+    m = types.ModuleType("sacrebleu.metrics")
+    m.CHRF = CHRF
+    monkeypatch.setitem(sys.modules, "sacrebleu", types.ModuleType("sacrebleu"))
+    monkeypatch.setitem(sys.modules, "sacrebleu.metrics", m)
+    ref = lines("zh")
+    hyp = [scoring._cn_digits(t) for t in ref]
+    assert hyp != ref and any("30" in t for t in hyp) and any("三十" in t for t in ref)
+    ts.score(dump(lines("ja"), hyp, "zh"))
+    assert calls[-1][0] == [calls[-1][1][0][0]]
+    assert ts.chrf_form("9月2日", "en") == "9月2日" and ts.chrf_form("三十個", "zh") == "30個"
 
 
 def test_chrf_values():
