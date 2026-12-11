@@ -21,6 +21,7 @@ from xml.sax.saxutils import quoteattr
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import audio_level  # noqa: E402
 import e2e      # noqa: E402
 import scoring  # noqa: E402
 
@@ -132,6 +133,8 @@ def main():
     specs = case_specs(minutes, a.en, a.fixtures, a.data)
     if not specs:
         ap.error("沒有案例可跑：請給 --minutes 或 --en")
+    if a.play_sink:          # 用喇叭播：音檔太小聲會讓訊噪比太低 (P160)。只印警告 (stderr)，不擋
+        audio_level.warn_if_off([sp["wav"] for sp in specs])
     for i, sp in enumerate(specs):
         m, fx, wav, label = sp["minutes"], sp["fixture"], sp["wav"], sp["label"]
         case = {"label": label, "title": sp["title"], "minutes": m, "fixture": fx, "wav": wav, "checks": []}

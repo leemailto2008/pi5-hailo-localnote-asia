@@ -27,6 +27,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import audio_level  # noqa: E402
 import scoring  # noqa: E402
 import logging
 _log = logging.getLogger(__name__)
@@ -312,6 +313,8 @@ def main():
     ap.add_argument("--feed-file", action="store_true", help="檔案直送：app 直接讀 wav，不經 PipeWire (每場輸入逐樣本相同)")
     a = ap.parse_args()
     exit_on_sigterm()
+    if a.play_sink:          # 用喇叭播：音檔太小聲會讓訊噪比太低 (P160)。只印警告 (stderr)，不擋
+        audio_level.warn_if_off([a.wav])
     res = run_case(a.wav, a.fixture, a.label, bypass_summary=a.allow_bypass, out_dir=a.out,
                    play_sink=a.play_sink, source=a.source, feed_file=a.feed_file)
     print(json.dumps({k: v for k, v in res.items() if k not in ("transcript", "summary")}, ensure_ascii=False))
