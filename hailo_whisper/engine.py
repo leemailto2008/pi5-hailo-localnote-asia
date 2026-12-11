@@ -760,7 +760,10 @@ _MONTH_MISHEARD_DATE_RE = re.compile(
     r"(?<![\d.%月\-])(1[0-2]|[1-9])\s*[日於夜\-]\s*(?:\1\s*[日於夜\-]\s*)?(3[01]|[12]\d|[1-9])\s*日")
 _DUP_PHRASE_RE = re.compile(r"([^\s，,。.!！?？、]{2}[^\n]{4,}?)[，,。.\s]*\1")
 _CJK_CHAR_RE = re.compile(r"[一-鿿]")
-_CJK_ANY_RE = re.compile(r"[぀-ヿ一-鿿가-힯]")
+# 中日韓字 (P144 反例 2，12-11)：原本只有平假名／片假名、統一漢字基本區、諺文音節；補上擴充 A、相容漢字、B 以後 (U+20000–3134F)、
+# 片假名音標擴充、半形片假名、諺文字母／相容字母／擴充 A、B、半形諺文。含這些字的輸出也算中日韓 (drop_repeated_tail 不動、_fix_latin_in_cjk 會處理)
+_CJK_ANY_RE = re.compile("[ᄀ-ᇿ぀-ヿ㄰-㆏ㇰ-ㇿ㐀-䶿一-鿿ꥠ-꥿"
+                         "가-힯ힰ-퟿豈-﫿･-ﾟﾠ-ￜ𠀀-𱍏]")
 _SENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 _TAIL_WORD_RE = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
 
@@ -776,6 +779,7 @@ def drop_repeated_tail(text: str, n: Optional[int] = None) -> str:
     parts = _SENT_SPLIT_RE.split(t)
     if len(parts) < 2:
         return t
+    starts = [m.end() for m in _SENT_SPLIT_RE.finditer(t)]   # parts[k] (k ≥ 1) 從 starts[k-1] 開始
     # P67 選項 (預設都沒設＝254c4da)：PI5_WHISPER_REPEAT_TAIL_KEEP_PUNCT=1 最後一句有句末標點 (.!?) 就不拿 (講者真的重複、確認句；
     # 幻覺通常是講到一半被切、沒有句點)；PI5_WHISPER_REPEAT_TAIL_N 連續相同字數 (預設 5，例 7)
     if n is None:
@@ -791,7 +795,10 @@ def drop_repeated_tail(text: str, n: Optional[int] = None) -> str:
         if not any(tuple(last[i:i + n]) in seen for i in range(len(last) - n + 1)):
             break
         parts = parts[:-1]
-    return " ".join(parts)
+    # 沒拿掉就原樣回傳 (P144 反例 1：原本用一個空白接回，句子之間的換行／Tab 也被換掉)；拿掉的話保留留下來那幾句原本的空白
+    if len(parts) == len(starts) + 1:
+        return t
+    return t[:starts[len(parts) - 1]].rstrip()
 _REPEATED_DAY_RE = re.compile(r"(?<![\d.])(1[0-2]|[1-9])\s*月\s*(3[01]|[12]\d|[1-9])\s*[\-日]\s*\2\s*日")
 _DAY_AS_MONTH_RE = re.compile(r"(?<![\d.])(1[0-2]|[1-9])\s*月\s*(3[01]|[12]\d|[1-9])\s*月(?=\s*(?:前|之前|上|開|到))")
 _DAY_BEFORE_RE = re.compile(r"(?<![\d.])(1[0-2]|[1-9])\s*月\s*(3[01]|[12]\d|[1-9])\s*之前")

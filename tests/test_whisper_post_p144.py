@@ -141,16 +141,21 @@ def test_drop_tail_example_from_docstring():
     assert eg.drop_repeated_tail(t) == "We will confirm with the supplier and report back on Friday."
 
 
-@pytest.mark.xfail(strict=True, reason="P144 反例 1：沒有拿任何句子時也把句子之間的換行／Tab 換成空白 (句子用 \\s+ 切、用一個空白接回)")
 @pytest.mark.parametrize("t", ["We met the team today.\nThen we left early.", "We met.\tOk then."], ids=["newline", "tab"])
 def test_drop_tail_nothing_dropped_returns_input(t):
+    """P144 反例 1 (12-11 修)：沒有拿任何句子就原樣回傳 (原本句子之間的換行／Tab 被換成空白)。"""
     assert eg.drop_repeated_tail(t) == t
 
 
-@pytest.mark.xfail(strict=True, reason="P144 反例 2：_CJK_ANY_RE 沒涵蓋這些中日韓區段，含這些字的文字被當成非中日韓、照拿重複句")
+def test_drop_tail_keeps_whitespace_of_kept_sentences():
+    t = "Intro line.\nWe will ship the new build today.  We will ship the new build today."
+    assert eg.drop_repeated_tail(t) == "Intro line.\nWe will ship the new build today."
+
+
 @pytest.mark.parametrize("cjk", ["㐀", "豈", "ｱ", "ㅋㅋ", "ᄀ", "ㇰ", "\U00020000"],
                          ids=["extA", "compat", "halfwidth-kana", "compat-jamo", "jamo", "kana-ext", "extB"])
 def test_drop_tail_other_cjk_blocks_left_alone(cjk):
+    """P144 反例 2 (12-11 修)：_CJK_ANY_RE 補上擴充 A／相容／B 以後的漢字、半形片假名、諺文字母等區段。"""
     s = f"{cjk} we will ship the new build today. we will ship the new build today."
     assert eg.drop_repeated_tail(s) == s
 
