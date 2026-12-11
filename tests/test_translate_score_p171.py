@@ -202,6 +202,7 @@ def _mixed_dump():
     out[5] = "Please send 이름 to Mary by Thursday."                               # other_script
     out[7] = src[7]                                                              # same (舊)
     d = dump(src, out, "en")
+    d["segments"][2]["src"] = "Nous allons discuter du budget, mais il faut que le comité valide."   # P171b：證據要對得上原文
     d["segments"][9].update(kept="rejected")                                     # kept (舊)
     return d
 
@@ -239,7 +240,7 @@ def test_old_fields_match_old_algorithm(monkeypatch):
     """舊欄位用舊算法算：把 v2 的判斷整個換成「全部算」，舊欄位也不能變。"""
     d = _mixed_dump()
     before = {k: ts.score(d)[k] for k in OLD_KEYS}
-    monkeypatch.setattr(ts, "residue_latin", lambda t: {"lang": "fr", "hits": 9, "run": 9, "words": 9})
+    monkeypatch.setattr(ts, "residue_latin", lambda t, src=None: {"lang": "fr", "hits": 9, "run": 9, "words": 9})
     after = ts.score(d)
     assert {k: after[k] for k in OLD_KEYS} == before
     assert after["kept_v2"] == 26
@@ -250,7 +251,7 @@ def test_json_has_v2_fields(tmp_path):
     assert ts.main([str(tmp_path), "--json", str(tmp_path / "o.json")]) == 0
     row = json.loads((tmp_path / "o.json").read_text(encoding="utf-8"))[0]
     assert row["kept_v2"] == 4 and row["kept_ratio_v2"] == round(4 / 26, 4)
-    assert row["kept_list_v2"] == [[2, "residue_latin", len(lines("fr")[2]), 62], [5, "other_script", len(lines("fr")[5]), 35],
+    assert row["kept_list_v2"] == [[2, "residue_latin", 66, 62], [5, "other_script", len(lines("fr")[5]), 35],
                                    [7, "same", len(lines("fr")[7]), len(lines("fr")[7])], [9, "kept:rejected", len(lines("fr")[9]), len(lines("en")[9])]]
     assert row["kept_list"] == [[7, "same", len(lines("fr")[7]), len(lines("fr")[7])], [9, "kept:rejected", len(lines("fr")[9]), len(lines("en")[9])]]
     assert "mais il faut" not in (tmp_path / "o.json").read_text(encoding="utf-8")       # 不含段落內容
@@ -288,6 +289,7 @@ def test_scan_v2_lists_only_new_segments(tmp_path, capsys):
 def test_scan_v2_show_text_window(tmp_path, capsys):
     d = _mixed_dump()
     d["segments"][2]["out"] = "A" * 80 + " et le prix des maisons " + "B" * 80
+    d["segments"][2]["src"] = "Et le prix des maisons a augmenté."
     write(tmp_path, d)
     assert ts.main([str(tmp_path), "--scan-v2", "--show-text"]) == 0
     out = capsys.readouterr().out

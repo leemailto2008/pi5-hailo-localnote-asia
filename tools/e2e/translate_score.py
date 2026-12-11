@@ -160,33 +160,68 @@ RESIDUE_MIN_WORDS = 4
 RESIDUE_MIN_HITS = 2
 RESIDUE_RUN = 2
 RESIDUE_RATIO = 0.15
+# P171b (mac dr 抽查)：敬稱縮寫的句點不是句尾，後面的人名照樣當專有名詞 (Mr. Yang、Dr. Di、Sra. Las Heras、M. Le Maire)。
+# 英、西、法、馬來文的敬稱；Dato' 的撇號本來就不是句尾，列進來是為了表完整。
+HONORIFICS = frozenset("mr ms mrs mx dr prof st jr sr sra srta m mme mlle dato datuk".split())
+# 英文的小寫縮寫，和功能詞同形：「the est. cost」(estimated)、「para. 3」(paragraph)。只收這張表：一般的「小寫詞＋句點＋小寫詞」
+# 在沒有大寫的辨識稿裡是真的句尾 (「Il n'existe pas. c'est impossible.」)。
+EN_ABBREVS = frozenset(("est", "para"))
+# P171b：證據要對得上原文 (RESIDUE_SRC_RULE，有給 src 時才用；試驗見 P171 報告「P171b」)：
+#   "script"：原文有漢字、假名、韓文 (或泰、俄、阿拉伯文：tt._CJK_RE／tt._OTHER_SCRIPT_RE) 就不判 (乙)。
+#   "match"：只數原文裡也有的功能詞，逐詞、不分大小寫 (甲)：夾原文的詞是從原文抄過來的，一定對得上。
+#   "both" (預設)：兩條都用。乙擋住中文原文裡夾的英文人名 (「謝謝 Dan」的 dan 會讓甲對上)；甲擋住拉丁字母原文裡沒有的詞。
+RESIDUE_SRC_RULE = "both"
 _LATIN_WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ɏ]+")
 _SENT_END_CHARS = ".!?:;…。！？"
 _OPENERS = " \t\r\n\"'“”‘’()（）「」『』[]-–—"
 
 
 def _latin_words(text):
-    """[(小寫的詞, 能不能當功能詞, 位置)]：大寫開頭、又不在句首的詞是專有名詞，不能。「l'an」「c'est」拆成兩個詞。"""
+    """[(小寫的詞, 能不能當功能詞, 位置)]：「l'an」「c'est」拆成兩個詞。不能當功能詞的：
+    大寫開頭、又不在句首的詞 (專有名詞)；敬稱縮寫後面的詞 (Mr. Yang)；大寫開頭、後面緊接冒號的詞 (說話人標記「Yang:」)；
+    EN_ABBREVS 裡的小寫縮寫 (「the est. cost」：後面接句點再接小寫或數字)。"""
     out = []
     for m in _LATIN_WORD_RE.finditer(text):
         w = m.group()
         before = text[:m.start()].rstrip(_OPENERS)
         at_start = not before or before[-1] in _SENT_END_CHARS
-        out.append((w.lower(), at_start or not w[0].isupper(), m.start()))
+        if at_start and before.endswith("."):
+            prev = _LATIN_WORD_RE.findall(before[-12:])
+            at_start = not (prev and before[:-1].endswith(prev[-1]) and prev[-1].lower() in HONORIFICS)
+        after = text[m.end():]
+        ok = at_start or not w[0].isupper()
+        if w[0].isupper() and after.lstrip(" ").startswith((":", "：")):
+            ok = False
+        elif w in EN_ABBREVS and re.match(r"\.\s*[a-z0-9]", after):
+            ok = False
+        out.append((w.lower(), ok, m.start()))
     return out
 
 
-def residue_latin(text):
+def _source_words(src):
+    """原文給的證據範圍：None＝不看原文 (P171 的條件)；空集合＝不判。"""
+    if src is None or RESIDUE_SRC_RULE == "none":
+        return None
+    if RESIDUE_SRC_RULE in ("script", "both") and (tt._CJK_RE.search(src) or tt._OTHER_SCRIPT_RE.search(src)):
+        return frozenset()
+    if RESIDUE_SRC_RULE in ("match", "both"):
+        return frozenset(w.lower() for w in _LATIN_WORD_RE.findall(src))
+    return None
+
+
+def residue_latin(text, src=None):
     """英文譯文裡夾著法／西／馬來文的原文：回傳 {"lang", "hits", "run", "words"} (功能詞最多的那種語言)；沒有回傳 None。
-    hits＝功能詞個數、run＝最長連續幾個功能詞、words＝拉丁字母的詞數。門檻見上面。"""
+    hits＝功能詞個數、run＝最長連續幾個功能詞、words＝拉丁字母的詞數。門檻見上面。
+    src＝這段的原文 (評分時一定給)：見 RESIDUE_SRC_RULE。不給 (None) 時只看譯文 (P171 的條件)。"""
     words = _latin_words(text or "")
-    if len(words) < RESIDUE_MIN_WORDS:
+    allowed = _source_words(src)
+    if len(words) < RESIDUE_MIN_WORDS or allowed == frozenset():
         return None
     best = None
     for lang, table in RESIDUE_LATIN_WORDS.items():
         hits = run = cur = 0
         for w, ok, _ in words:
-            cur = cur + 1 if ok and w in table else 0
+            cur = cur + 1 if ok and w in table and (allowed is None or w in allowed) else 0
             hits += cur > 0
             run = max(run, cur)
         if hits >= RESIDUE_MIN_HITS and (run >= RESIDUE_RUN or hits >= RESIDUE_RATIO * len(words)):
@@ -203,7 +238,7 @@ def kept_reason_v2(seg):
         return why
     if tt._OTHER_SCRIPT_RE.search(out):
         return "other_script"
-    return "residue_latin" if residue_latin(out) else ""
+    return "residue_latin" if residue_latin(out, _text(seg, "src")) else ""
 
 
 # ---------- 整份
@@ -339,14 +374,15 @@ def _val(v):
     return "n/a" if v is None else f"{v:g}"
 
 
-def _first_evidence(why, out):
+def _first_evidence(why, out, src=None):
     """--show-text 的視窗中心：other_script 是第一個那種字；residue_latin 是第一個功能詞。"""
     if why == "other_script":
         m = tt._OTHER_SCRIPT_RE.search(out)
         return m.start() if m else 0
-    hit = residue_latin(out)
+    hit = residue_latin(out, src)
     table = RESIDUE_LATIN_WORDS[hit["lang"]] if hit else ()
-    return next((pos for w, ok, pos in _latin_words(out) if ok and w in table), 0)
+    allowed = _source_words(src)
+    return next((pos for w, ok, pos in _latin_words(out) if ok and w in table and (allowed is None or w in allowed)), 0)
 
 
 def _window(out, pos, width=SCAN_V2_WINDOW):
@@ -366,10 +402,10 @@ def scan_v2(rows, show_text=False, out=None):
             by[why] += 1
             line = f"- {name} 段 {i} {why}：原文 {ls} 字、譯文 {lo} 字"
             if why == "residue_latin":
-                h = residue_latin(text)
+                h = residue_latin(text, src)
                 line += f"；{h['lang']} 功能詞 {h['hits']} 個、最長連續 {h['run']} 個 (拉丁字母詞 {h['words']} 個)"
             if show_text:
-                line += f"：「{_window(text, _first_evidence(why, text))}」"
+                line += f"：「{_window(text, _first_evidence(why, text, src))}」"
             print(line, file=out)
     detail = "：" + "、".join(f"{w} {by[w]}" for w in V2_ONLY if by[w]) if total else ""
     print(f"\n{len(rows)} 份檔、v2 新算進去 {total} 段{detail}", file=out)
