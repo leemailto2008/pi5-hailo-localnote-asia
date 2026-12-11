@@ -141,7 +141,7 @@ def test_decode_alt_engine_groups_slices_only_when_redecoding(monkeypatch):
     stats = {}
     rt.decode_alt_engine(samples, "qwen17", live, "zh", stats=stats, transcribe_fn=fn)
     assert seen == [5] * 6 and stats == {"reused_slices": 0, "decoded_slices": 6}         # 預設照舊
-    monkeypatch.setattr(rt, "REFINE_QWEN_GROUP_S", 25.0)
+    monkeypatch.setattr(rt, "REFINE_QWEN_GROUP_S", {"*": 25.0})
     seen.clear(); stats.clear()
     out = rt.decode_alt_engine(samples, "qwen17", live, "zh", stats=stats, transcribe_fn=fn)
     assert seen == [25, 5] and [(d[0], d[1]) for d in out] == [(0, 25 * SR), (25 * SR, 30 * SR)]
@@ -150,10 +150,30 @@ def test_decode_alt_engine_groups_slices_only_when_redecoding(monkeypatch):
     seen.clear()
     out = rt.decode_alt_engine(samples, "qwen17", same, "zh", transcribe_fn=fn)
     assert not seen and [d[2] for d in out] == [f"w{i}" for i in range(6)]                 # 沿用：不合併、不重跑
-    monkeypatch.setattr(rt, "REFINE_QWEN_GROUP_S", 15.0)
+    monkeypatch.setattr(rt, "REFINE_QWEN_GROUP_S", {"*": 15.0})
     seen.clear()
     rt.decode_alt_engine(_loud(60.0), "qwen06", [{"s": 0, "n": 60 * SR, "src": "tail"}], "zh", transcribe_fn=fn)
     assert len(seen) > 1 and max(seen) <= 15                                                  # 一大片照舊照停頓切開
+
+
+def test_group_seconds_setting_per_language(monkeypatch):
+    assert rt.parse_group_seconds("") == {} and rt.parse_group_seconds("15") == {"*": 15.0}
+    assert rt.parse_group_seconds("zh=15, yue=15,en=0") == {"zh": 15.0, "yue": 15.0, "en": 0.0}
+    assert rt.parse_group_seconds("zh=15,ja=abc,*=8") == {"zh": 15.0, "*": 8.0}          # 看不懂的略過
+    monkeypatch.setattr(rt, "REFINE_QWEN_GROUP_S", {"zh": 15.0, "*": 0.0})
+    assert rt.group_seconds_for("zh") == 15.0 and rt.group_seconds_for("en") == 0.0
+    monkeypatch.setattr(rt, "REFINE_QWEN_GROUP_S", {})
+    assert rt.group_seconds_for("zh") == 0.0                                                 # 預設不合併
+    samples = _loud(30.0)
+    live = [{"s": i * 5 * SR, "n": 5 * SR, "wtext": f"w{i}"} for i in range(6)]
+    seen = []
+    fn = lambda a, e, lang: seen.append(len(a) // SR) or "字"   # noqa: E731
+    monkeypatch.setattr(rt, "REFINE_QWEN_GROUP_S", {"zh": 15.0})
+    rt.decode_alt_engine(samples, "qwen17", live, "zh", transcribe_fn=fn)
+    assert seen == [15, 15]
+    seen.clear()
+    rt.decode_alt_engine(samples, "qwen17", live, "en", transcribe_fn=fn)
+    assert seen == [5] * 6
 
 
 def test_decode_alt_engine_splits_long_tail_slice(monkeypatch):

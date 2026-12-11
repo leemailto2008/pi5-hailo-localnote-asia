@@ -268,7 +268,27 @@ ALT_SLICE_SPLIT_S = 12.0                      # 比這長的片先照停頓切�
 # 高精度稿用 Qwen3-ASR 重新辨識 (即時稿不是同一個模型) 時，相鄰的即時切片合併成最長這麼多秒一起送；0＝照即時切片一片一片送 (預設)。
 # 12-11／12 離線重放：片越長 Qwen3-ASR 越準 (1.7B 中文 10 分 4–9.5／8–15／15–25 s 2.06／1.96／1.81%、en_long 1.73／1.57／0.29%)，
 # 實錄 A/B (CER＋分說話人) 前先不開。
-REFINE_QWEN_GROUP_S = float(os.environ.get("PI5_REFINE_QWEN_GROUP_S", "0") or 0)
+def parse_group_seconds(value: str) -> Dict[str, float]:
+    """PI5_REFINE_QWEN_GROUP_S：「15」(所有語系) 或「zh=15,yue=15,en=0」(依語系；沒列的語系用 * 的值，沒有 * 就是 0)。
+    格式不對的項目略過並記 log (不讓高精度稿因設定打錯而失敗)。"""
+    out: Dict[str, float] = {}
+    for item in (value or "").replace(" ", "").split(","):
+        if not item:
+            continue
+        lang, _, sec = item.rpartition("=")
+        try:
+            out[lang or "*"] = max(0.0, float(sec))
+        except ValueError:
+            logger.warning("[refine] PI5_REFINE_QWEN_GROUP_S 項目看不懂，略過：%r", item)
+    return out
+
+
+REFINE_QWEN_GROUP_S = parse_group_seconds(os.environ.get("PI5_REFINE_QWEN_GROUP_S", ""))
+
+
+def group_seconds_for(language: str) -> float:
+    """這個語系的高精度稿 Qwen3-ASR 合併切片秒數 (0＝不合併)。"""
+    return REFINE_QWEN_GROUP_S.get(language or "auto", REFINE_QWEN_GROUP_S.get("*", 0.0))
 
 
 def refine_asr_path() -> str:
@@ -556,10 +576,11 @@ def decode_alt_engine(samples, engine: str, live_text: Optional[Sequence[Dict[st
     same_engine = live_text_engine(live_text) == engine
     is_qwen = engine in ("qwen06", "qwen17")
     n_slices, split_s = len(slices), ALT_SLICE_SPLIT_S
-    if is_qwen and not same_engine and REFINE_QWEN_GROUP_S > 0:
-        slices = group_slices(slices, REFINE_QWEN_GROUP_S)
+    group_s = group_seconds_for(language) if is_qwen and not same_engine else 0.0
+    if group_s > 0:
+        slices = group_slices(slices, group_s)
         lives = [None] * len(slices)
-        split_s = max(ALT_SLICE_SPLIT_S, REFINE_QWEN_GROUP_S)
+        split_s = max(ALT_SLICE_SPLIT_S, group_s)
     worker = None
     if transcribe_fn is None and is_qwen:
         import qwen_worker as _qw
