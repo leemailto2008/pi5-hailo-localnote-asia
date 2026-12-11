@@ -265,6 +265,10 @@ REFINE_LANG_CHOICES = (REFINE_LANG_FOLLOW, "auto", "zh", "yue", "en", "ja", "ko"
 REFINE_LANG_ENV = "PI5_REFINE_ASR_LANGUAGE"   # 同 REFINE_ASR_ENV：主行程讀好帶進子行程
 ALT_LANG_TAG = "<|alt|>"                      # 不是 SenseVoice 辨識的片 (沒有語言標記)
 ALT_SLICE_SPLIT_S = 12.0                      # 比這長的片先照停頓切開再送 Qwen3-ASR (即時切片最長 9.5 s)
+# 高精度稿用 Qwen3-ASR 重新辨識 (即時稿不是同一個模型) 時，相鄰的即時切片合併成最長這麼多秒一起送；0＝照即時切片一片一片送 (預設)。
+# 12-11／12 離線重放：片越長 Qwen3-ASR 越準 (1.7B 中文 10 分 4–9.5／8–15／15–25 s 2.06／1.96／1.81%、en_long 1.73／1.57／0.29%)，
+# 實錄 A/B (CER＋分說話人) 前先不開。
+REFINE_QWEN_GROUP_S = float(os.environ.get("PI5_REFINE_QWEN_GROUP_S", "0") or 0)
 
 
 def refine_asr_path() -> str:
@@ -551,6 +555,11 @@ def decode_alt_engine(samples, engine: str, live_text: Optional[Sequence[Dict[st
     lives: List[Optional[Dict[str, Any]]] = list(live_text) if live_text else [None] * len(slices)
     same_engine = live_text_engine(live_text) == engine
     is_qwen = engine in ("qwen06", "qwen17")
+    n_slices, split_s = len(slices), ALT_SLICE_SPLIT_S
+    if is_qwen and not same_engine and REFINE_QWEN_GROUP_S > 0:
+        slices = group_slices(slices, REFINE_QWEN_GROUP_S)
+        lives = [None] * len(slices)
+        split_s = max(ALT_SLICE_SPLIT_S, REFINE_QWEN_GROUP_S)
     worker = None
     if transcribe_fn is None and is_qwen:
         import qwen_worker as _qw
@@ -576,7 +585,7 @@ def decode_alt_engine(samples, engine: str, live_text: Optional[Sequence[Dict[st
                 reused += 1
             elif is_qwen and i1 > i0:
                 parts = ([(i0 + a, i0 + b) for a, b in pause_slices(samples[i0:i1])]
-                         if i1 - i0 > ALT_SLICE_SPLIT_S * SAMPLE_RATE else [(i0, i1)])
+                         if i1 - i0 > split_s * SAMPLE_RATE else [(i0, i1)])
                 for a, b in parts:
                     if should_stop is not None and should_stop():
                         return None
@@ -593,9 +602,22 @@ def decode_alt_engine(samples, engine: str, live_text: Optional[Sequence[Dict[st
         if worker is not None:
             worker.shutdown()   # 做完就放掉模型記憶體 (接著分說話人、紀要要用)
     if stats is not None:
-        stats.update(reused_slices=reused, decoded_slices=len(slices) - reused)
-    logger.info("[refine] %s: %d slices, reused live text for %d", engine, len(slices), reused)
+        stats.update(reused_slices=reused, decoded_slices=n_slices - reused)
+        if len(slices) != n_slices:
+            stats.update(groups=len(slices))
+    logger.info("[refine] %s: %d slices (%d groups), reused live text for %d", engine, n_slices, len(slices), reused)
     return decoded
+
+
+def group_slices(slices: Sequence[Tuple[int, int]], max_s: float) -> List[Tuple[int, int]]:
+    """相鄰 (前一片的結尾＝下一片的開頭) 的切片合併成不超過 max_s 秒的組；中間有空隙或單片已超過 max_s 的自成一組。"""
+    groups: List[Tuple[int, int]] = []
+    for i0, i1 in slices:
+        if groups and groups[-1][1] == i0 and i1 - groups[-1][0] <= max_s * SAMPLE_RATE:
+            groups[-1] = (groups[-1][0], i1)
+        else:
+            groups.append((i0, i1))
+    return groups
 _LIVE_FILE_ENV = {LIVE_ASR_SUFFIX: "PI5_REFINE_LIVE_ASR_FILE", LIVE_WHISPER_SUFFIX: "PI5_REFINE_LIVE_WHISPER_FILE"}
 
 

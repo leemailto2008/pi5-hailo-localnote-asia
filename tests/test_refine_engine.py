@@ -123,6 +123,39 @@ def test_decode_alt_engine_stops_and_uses_pause_slices_without_live(monkeypatch)
     assert rt.decode_alt_engine(samples, "qwen06", None, "zh", should_stop=lambda: True, transcribe_fn=lambda a, e, lang: "x") is None
 
 
+def test_group_slices_merges_adjacent_up_to_limit():
+    s = [(0, 5 * SR), (5 * SR, 10 * SR), (10 * SR, 15 * SR), (15 * SR, 20 * SR), (20 * SR, 25 * SR), (25 * SR, 30 * SR)]
+    assert rt.group_slices(s, 25) == [(0, 25 * SR), (25 * SR, 30 * SR)]
+    assert rt.group_slices(s, 12) == [(0, 10 * SR), (10 * SR, 20 * SR), (20 * SR, 30 * SR)]
+    assert rt.group_slices([(0, 5 * SR), (6 * SR, 9 * SR)], 25) == [(0, 5 * SR), (6 * SR, 9 * SR)]          # 中間有空隙不合併
+    assert rt.group_slices([(0, 30 * SR), (30 * SR, 35 * SR)], 25) == [(0, 30 * SR), (30 * SR, 35 * SR)]    # 單片已超過自成一組
+    assert rt.group_slices([], 25) == []
+
+
+def test_decode_alt_engine_groups_slices_only_when_redecoding(monkeypatch):
+    """PI5_REFINE_QWEN_GROUP_S (預設 0＝不合併)：Qwen3-ASR 重新辨識時相鄰即時切片合併送；沿用同一個模型的即時稿時不合併。"""
+    samples = _loud(30.0)
+    live = [{"s": i * 5 * SR, "n": 5 * SR, "wtext": f"w{i}"} for i in range(6)]          # 即時稿是 Hailo Whisper
+    seen = []
+    fn = lambda a, e, lang: seen.append(len(a) // SR) or "字"   # noqa: E731
+    stats = {}
+    rt.decode_alt_engine(samples, "qwen17", live, "zh", stats=stats, transcribe_fn=fn)
+    assert seen == [5] * 6 and stats == {"reused_slices": 0, "decoded_slices": 6}         # 預設照舊
+    monkeypatch.setattr(rt, "REFINE_QWEN_GROUP_S", 25.0)
+    seen.clear(); stats.clear()
+    out = rt.decode_alt_engine(samples, "qwen17", live, "zh", stats=stats, transcribe_fn=fn)
+    assert seen == [25, 5] and [(d[0], d[1]) for d in out] == [(0, 25 * SR), (25 * SR, 30 * SR)]
+    assert stats == {"reused_slices": 0, "decoded_slices": 6, "groups": 2}
+    same = [dict(x, eng="qwen17") for x in live]
+    seen.clear()
+    out = rt.decode_alt_engine(samples, "qwen17", same, "zh", transcribe_fn=fn)
+    assert not seen and [d[2] for d in out] == [f"w{i}" for i in range(6)]                 # 沿用：不合併、不重跑
+    monkeypatch.setattr(rt, "REFINE_QWEN_GROUP_S", 15.0)
+    seen.clear()
+    rt.decode_alt_engine(_loud(60.0), "qwen06", [{"s": 0, "n": 60 * SR, "src": "tail"}], "zh", transcribe_fn=fn)
+    assert len(seen) > 1 and max(seen) <= 15                                                  # 一大片照舊照停頓切開
+
+
 def test_decode_alt_engine_splits_long_tail_slice(monkeypatch):
     samples = _loud(40.0)
     live = [{"s": 0, "n": 6 * SR, "wtext": "有字", "eng": "qwen06"},
