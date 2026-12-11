@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "title": "Cantonese test meeting 2 (yue_talk，口語粵語，書店會議)",
- "minutes": 3.2,
+ "minutes": 3.8,
  "lang": "yue",
  "facts": {
   "T1系統-停機時間": [
@@ -281,6 +281,8 @@
   "file": "meeting_yue_talk.wav",
   "sr": 16000,
   "tts": "edge-tts",
-  "gen": "tools/e2e/gen_lang_audio.py"
+  "gen": "tools/e2e/gen_lang_audio.py",
+    "duration_s": 226.68,
+    "sha256": "d7cbc2b91339df30b7203665d00b9e51e4be749732a93ac89eeeb76c2615bb47"
  }
 }
