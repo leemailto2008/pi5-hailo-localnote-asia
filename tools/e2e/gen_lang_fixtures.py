@@ -1,8 +1,9 @@
-"""產生 ja／es／ar／ms 測試會議 fixture (en_short 的翻譯版；12-02 Andrew「做日文、西班牙文、阿拉伯文、馬來文的測試會議」)。
-人名、日期、數字、檢查點照 en_short；檢查點同時接受當地寫法與原文。執行：python tools/e2e/gen_lang_fixtures.py (會覆寫 audio 的 sha256／長度，合成後要重填) → tools/e2e/fixtures/meeting_<lang>_short.json
+"""產生 ja／es／ar／ms／yue／ko 測試會議 fixture (en_short 的翻譯版；12-02 Andrew「做日文、西班牙文、阿拉伯文、馬來文的測試會議」)。
+人名、日期、數字、檢查點照 en_short；檢查點同時接受當地寫法與原文。執行：python tools/e2e/gen_lang_fixtures.py [語言…] (不給語言＝全部；會覆寫 audio 的 sha256／長度，合成後要重填) → tools/e2e/fixtures/meeting_<lang>_short.json
 """
 import json
 import os
+import sys
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
 SPK = ["A", "A", "B", "B", "B", "B", "C", "C", "C", "C", "C", "A", "A", "A", "A", "B", "B", "B", "B", "B", "B", "C", "C", "C", "C", "C"]
@@ -181,6 +182,96 @@ LANGS = {
         "recap_facts": {"R訓練-負責人": ["Mary"], "R韌體-日期": ["15 Mac", "March 15"], "R韌體-負責人": ["Kevin"],
                         "R訂單-客戶": ["Lotus"], "R訂單-負責人": ["John"], "R訂單-期限": ["Rabu", "Wednesday"]},
     },
+    "yue": {
+        "title": "Cantonese test meeting (yue_short，en_short 的粵語版)",
+        # 只有兩個聲線：A 和 C 同聲 (聲音相同的 A、C 只在第 11→12 句相鄰)
+        "voices": {"A": "zh-HK-HiuMaanNeural", "B": "zh-HK-WanLungNeural", "C": "zh-HK-HiuMaanNeural"},
+        "topic_keywords": ["培訓", "安全", "韌體", "訂單"],
+        "lines": [
+            "好，我哋開始今日嘅每週會議。",
+            "今日有幾個議題要講。",
+            "第一個議題係培訓。",
+            "9月2號有一個簡報技巧課程，名額有30個。",
+            "到而家已經有22個人報名，所以仲剩返8個名額。",
+            "請喺星期四之前將你哋嘅名交畀Mary。",
+            "第二個議題係安全。",
+            "上星期，喺三樓嘅生產線有一宗小意外。",
+            "冇人受傷。",
+            "我哋已經裝咗8盞警告燈，所有人一定要喺8月15號之前完成安全重溫課程。",
+            "呢件事由David負責。",
+            "第三個議題係電源供應器嘅韌體更新。",
+            "收到嘅問題係藍牙會斷線。",
+            "修正版預計喺3月15號推出。",
+            "Kevin會安排測試，最少要做10輪回歸測試，全面推出之前，我哋會喺100部機上面試行3日。",
+            "第四個議題係客戶訂單。",
+            "Lotus Tech想喺2月28號之前攞到200部電源供應器樣品。",
+            "佢哋覺得價錢太貴，要求6%嘅折扣。",
+            "我建議先簽一張30部嘅試用訂單，同時維持新嘅報價。",
+            "大家都同意。",
+            "John會喺星期三之前回覆客戶。",
+            "好，總結一下。",
+            "培訓方面，星期四之前將名交畀Mary。",
+            "韌體方面，我哋決定做完10輪回歸測試之後，喺3月15號推出修正版，測試由Kevin負責。",
+            "客戶訂單方面，我哋同意以新價錢落30部嘅試用訂單，John會喺星期三之前回覆Lotus Tech。",
+            "今日就係咁多，多謝大家。",
+        ],
+        "facts": {
+            "T1訓練-日期": ["9月2號", "9月2日"], "T1訓練-名額": ["30個", "30"], "T1訓練-已報名": ["22"],
+            "T1訓練-剩餘": ["8個名額", "8個位"], "T1訓練-負責人": ["Mary", "瑪麗"],
+            "T2工安-警示燈": ["8盞", "八盞", "8個警告燈"], "T2工安-期限": ["8月15號", "8月15日"], "T2工安-負責人": ["David", "大衛"],
+            "T3韌體-上線": ["3月15號", "3月15日"], "T3韌體-輪數": ["10輪", "十輪"], "T3韌體-台數": ["100部", "100台", "一百部"],
+            "T3韌體-負責人": ["Kevin", "凱文"],
+            "T4訂單-客戶": ["Lotus"], "T4訂單-數量": ["200"], "T4訂單-日期": ["2月28號", "2月28日"],
+            "T4訂單-折扣": ["6%", "百分之六", "百分之6"], "T4訂單-試單": ["30部", "三十部"], "T4訂單-負責人": ["John", "約翰"],
+            "T4訂單-回覆": ["星期三", "禮拜三", "週三"],
+        },
+        "recap_facts": {"R訓練-負責人": ["Mary"], "R韌體-日期": ["3月15號", "3月15日"], "R韌體-負責人": ["Kevin"],
+                        "R訂單-客戶": ["Lotus"], "R訂單-負責人": ["John"], "R訂單-期限": ["星期三", "禮拜三"]},
+    },
+    "ko": {
+        "title": "Korean test meeting (ko_short，en_short 的韓文版)",
+        "voices": {"A": "ko-KR-InJoonNeural", "B": "ko-KR-SunHiNeural", "C": "ko-KR-InJoonNeural"},      # 只有兩個聲線，同 yue
+        "topic_keywords": ["교육", "안전", "펌웨어", "주문"],
+        "lines": [
+            "네, 그럼 오늘 주간 회의를 시작하겠습니다.",
+            "오늘은 논의할 안건이 몇 가지 있습니다.",
+            "첫 번째 안건은 교육입니다.",
+            "9월 2일에 프레젠테이션 기술 교육이 있고, 정원은 30명입니다.",
+            "지금까지 22명이 신청해서 8자리가 남았습니다.",
+            "목요일까지 메리 씨에게 이름을 보내 주세요.",
+            "두 번째 안건은 안전입니다.",
+            "지난주에 3층 생산 라인에서 작은 사고가 있었습니다.",
+            "다친 사람은 없었습니다.",
+            "경고등을 8개 설치했고, 모두 8월 15일까지 안전 재교육을 마쳐야 합니다.",
+            "담당자는 데이비드 씨입니다.",
+            "세 번째 안건은 전원 공급 장치의 펌웨어 업데이트입니다.",
+            "보고된 문제는 블루투스 연결 끊김입니다.",
+            "수정 버전은 3월 15일에 출시할 예정입니다.",
+            "케빈 씨가 테스트를 준비해서 회귀 테스트를 최소 10회 진행하고, 전면 배포 전에 100대에서 3일 동안 돌려 보겠습니다.",
+            "네 번째 안건은 고객 주문입니다.",
+            "로터스 테크는 2월 28일까지 전원 공급 장치 샘플 200대를 원합니다.",
+            "가격이 너무 비싸다고 하면서 6퍼센트 할인을 요청했습니다.",
+            "먼저 30대 시험 주문을 체결하고 새 견적은 그대로 유지할 것을 제안합니다.",
+            "모두 동의했습니다.",
+            "존 씨가 수요일까지 고객에게 답변할 것입니다.",
+            "그럼 정리하겠습니다.",
+            "교육은 목요일까지 메리 씨에게 이름을 보내 주세요.",
+            "펌웨어는 회귀 테스트를 10회 진행한 뒤 3월 15일에 수정 버전을 출시하기로 했고, 테스트는 케빈 씨가 담당합니다.",
+            "고객 주문은 새 가격으로 30대 시험 주문을 하기로 합의했고, 존 씨가 수요일까지 로터스 테크에 답변할 것입니다.",
+            "오늘은 여기까지입니다. 모두 감사합니다.",
+        ],
+        "facts": {
+            "T1訓練-日期": ["9월 2일", "구월 이일"], "T1訓練-名額": ["30명", "서른 명", "삼십 명"], "T1訓練-已報名": ["22", "스물두 명", "이십이 명"],
+            "T1訓練-剩餘": ["8자리", "여덟 자리"], "T1訓練-負責人": ["메리", "Mary"],
+            "T2工安-警示燈": ["8개", "여덟 개"], "T2工安-期限": ["8월 15일", "팔월 십오일"], "T2工安-負責人": ["데이비드", "데이빗", "David"],
+            "T3韌體-上線": ["3월 15일", "삼월 십오일"], "T3韌體-輪數": ["10회", "십 회"], "T3韌體-台數": ["100대", "백 대"], "T3韌體-負責人": ["케빈", "Kevin"],
+            "T4訂單-客戶": ["로터스", "Lotus"], "T4訂單-數量": ["200", "이백 대"], "T4訂單-日期": ["2월 28일", "이월 이십팔일"],
+            "T4訂單-折扣": ["6퍼센트", "6%", "육 퍼센트", "6프로"], "T4訂單-試單": ["30대", "서른 대", "삼십 대"], "T4訂單-負責人": ["존 씨", "John"],
+            "T4訂單-回覆": ["수요일"],
+        },
+        "recap_facts": {"R訓練-負責人": ["메리"], "R韌體-日期": ["3월 15일"], "R韌體-負責人": ["케빈"],
+                        "R訂單-客戶": ["로터스"], "R訂單-負責人": ["존 씨"], "R訂單-期限": ["수요일"]},
+    },
 }
 
 # 紀要不一定用會議的語言寫 (12-02：fr／es／ms 的紀要是英文、ja／ar 是中文)：recap 檢查點另收英文與中文紀要的寫法
@@ -195,16 +286,30 @@ RECAP_ANY = {"R訓練-負責人": ["Mary", "Marie", "瑪麗", "瑪莉", "麥莉"
 # es_short 的英文紀要議題覆蓋率永遠 0.25 (12-04 smoke：只有 firmware 同形)
 TOPIC_ANY = [["training", "訓練", "研修"], ["safety", "security", "安全", "公安"], ["firmware", "韌體"], ["order", "訂單"]]
 
-for lang, d in LANGS.items():
+
+def build(lang):
+    d = LANGS[lang]
     assert len(d["lines"]) == len(SPK), lang
     for k, vs in RECAP_ANY.items():
         d["recap_facts"][k] = d["recap_facts"].get(k, []) + [v for v in vs if v not in d["recap_facts"].get(k, [])]
-    fx = {"schema": 1, "title": d["title"], "minutes": 2.3, "lang": lang, "facts": d["facts"], "recap_facts": d["recap_facts"],
-          "topic_keywords": d["topic_keywords"], "topic_keywords_alt": TOPIC_ANY, "n_topics": 4, "voices": d["voices"],
-          "lines": [[s, t] for s, t in zip(SPK, d["lines"])],
-          "audio": {"file": f"meeting_{lang}_short.wav", "sr": 16000, "tts": "edge-tts", "gen": "tools/e2e/gen_lang_audio.py"}}
-    path = os.path.join(OUT, f"meeting_{lang}_short.json")
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(fx, f, ensure_ascii=False, indent=1)
-        f.write("\n")
-    print("wrote", path)
+    return {"schema": 1, "title": d["title"], "minutes": 2.3, "lang": lang, "facts": d["facts"], "recap_facts": d["recap_facts"],
+            "topic_keywords": d["topic_keywords"], "topic_keywords_alt": TOPIC_ANY, "n_topics": 4, "voices": d["voices"],
+            "lines": [[s, t] for s, t in zip(SPK, d["lines"])],
+            "audio": {"file": f"meeting_{lang}_short.wav", "sr": 16000, "tts": "edge-tts", "gen": "tools/e2e/gen_lang_audio.py"}}
+
+
+def main(argv=None):
+    langs = sys.argv[1:] if argv is None else argv
+    unknown = [x for x in langs if x not in LANGS]
+    if unknown:
+        raise SystemExit(f"沒有這個語言：{' '.join(unknown)} (有 {' '.join(LANGS)})")
+    for lang in langs or LANGS:
+        path = os.path.join(OUT, f"meeting_{lang}_short.json")
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(build(lang), f, ensure_ascii=False, indent=1)
+            f.write("\n")
+        print("wrote", path)
+
+
+if __name__ == "__main__":
+    main()
