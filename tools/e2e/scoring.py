@@ -1,4 +1,5 @@
 """LocalNote e2e 評分函式 (純函式，無硬體相依，可在 CI 離線測試)。"""
+import os
 import re
 import unicodedata
 from decimal import Decimal
@@ -22,9 +23,100 @@ SECTIONS = ("## 摘要", "## 待辦", "## 決議")
 SECTIONS_EN = ("## Summary", "## Action Items", "## Decisions")   # 英文會議的紀要 (2026-11-03 起跟著逐字稿語言)
 
 
+# 嚴格模式 (P161，PI5_SCORING_STRICT_TW=1，預設關)：s2twp 對已經是正體的字也會再轉一次 (鄰里 → 鄰裡、干擾 → 幹擾)，
+# 參考稿和辨識稿都被轉，所以這些字寫錯不算錯。嚴格模式把下面的字保留成原字，其他照舊。
+# (正體字, s2twp 換成的字, 意思差在哪)。只收意思不同的；兩種寫法都有人用的 (占領／佔領、公布／公佈) 不收。
+# 預設不開：會動到所有歷史 CER。限制：簡體輸入的「里面」「干净」也會留成「里」「干」，所以只適合兩邊都已經是正體的稿。
+_STRICT_TW = (
+    # 單獨一個字就會被換
+    ("丑", "醜", "地支、小丑；醜是難看"),
+    ("丰", "豐", "丰采（神態）；豐是多"),
+    ("么", "麼", "么兒、么喝（ㄧㄠ）；麼是什麼"),
+    ("于", "於", "姓于；於是介詞（「于是」是簡體寫法）"),
+    ("云", "雲", "云云、人云亦云（說）；雲是天上的雲"),
+    ("仆", "僕", "前仆後繼（倒下）；僕是僕人"),
+    ("余", "餘", "姓余、我；餘是剩下"),
+    ("佣", "傭", "佣金；傭是雇工"),
+    ("准", "準", "准許；準是標準、準備"),
+    ("几", "幾", "茶几；幾是數量"),
+    ("划", "劃", "划船、划算；劃是計劃"),
+    ("吁", "籲", "長吁短歎；籲是呼籲"),
+    ("后", "後", "皇后；後是前後"),
+    ("咸", "鹹", "咸豐、老少咸宜（都）；鹹是味道"),
+    ("夸", "誇", "夸父、夸克；誇是誇獎"),
+    ("岳", "嶽", "岳父、姓岳；嶽是高山（「五嶽」也寫「五岳」，這點有重疊）"),
+    ("干", "幹", "干擾、干涉；幹是做事、樹幹"),
+    ("征", "徵", "征服、遠征；徵是徵求、特徵"),
+    ("斗", "鬥", "漏斗、北斗；鬥是打鬥"),
+    ("朴", "樸", "姓朴、朴子市；樸是樸素"),
+    ("游", "遊", "游泳、姓游；遊是旅遊"),
+    ("筑", "築", "古樂器、貴陽簡稱；築是建築"),
+    ("苧", "薴", "苧麻；薴是另一種植物（薴烯）"),
+    ("范", "範", "姓范；範是模範、範圍"),
+    ("辟", "闢", "復辟；闢是開闢"),
+    ("郁", "鬱", "濃郁、姓郁；鬱是憂鬱"),
+    ("采", "採", "風采、神采；採是採取"),
+    ("里", "裡", "公里、鄰里；裡是裡面"),
+    ("涂", "塗", "姓涂；塗是塗抹"),
+    # 單獨不換，在某些詞裡才換 (一只 → 一隻、面包 → 麵包)
+    ("只", "隻", "只有；隻是量詞（「一只」是錯字）"),
+    ("系", "係", "系統；係是關係"),
+    ("系", "繫", "系統；繫是聯繫、綁（「系上」在台灣也可能是「系所上」）"),
+    ("面", "麵", "表面、吃面子；麵是麵條"),
+    ("胡", "鬍", "胡說、姓胡；鬍是鬍子"),
+    ("谷", "穀", "山谷；穀是穀物"),
+    ("卷", "捲", "考卷、卷子；捲是捲起"),
+    ("舍", "捨", "宿舍；捨是捨棄"),
+    ("松", "鬆", "松樹；鬆是放鬆"),
+    ("制", "製", "制度；製是製造"),
+    ("表", "錶", "表格；錶是手錶"),
+    ("姜", "薑", "姓姜；薑是生薑"),
+    ("沈", "瀋", "姓沈；瀋是瀋陽"),
+    ("回", "迴", "回來；迴是迂迴（P159 就列為不同；「回文／迴文」這類有重疊）"),
+    ("出", "齣", "出去；齣是量詞"),
+    ("干", "乾", "干涉；乾是乾燥"),
+    ("御", "禦", "御用、皇帝的；禦是抵抗"),
+    ("致", "緻", "致謝；緻是精緻"),
+    ("曲", "麴", "歌曲；麴是酒麴"),
+    ("苔", "薹", "青苔；薹是菜薹"),
+)
+_STRICT_PAIRS = {(c, t) for c, t, _ in _STRICT_TW}
+_STRICT_RE = re.compile("[" + "".join(sorted({c for c, _, _ in _STRICT_TW})) + "]")
+
+
+def _strict_restore(text: str, out: str) -> str:
+    """out 是 text 轉完的結果：把 _STRICT_TW 的字換回原字。長度一樣就逐字對；詞彙轉換讓長度變了 (線程 → 執行緒) 才做對齊。"""
+    res = list(out)
+    if len(text) == len(out):
+        spans = [(0, 0, len(out))]
+    else:
+        from difflib import SequenceMatcher
+        spans = [(i1, j1, i2 - i1) for tag, i1, i2, j1, j2 in SequenceMatcher(None, text, out, autojunk=False).get_opcodes()
+                 if tag == "replace" and i2 - i1 == j2 - j1]
+    for i, j, n in spans:
+        for k in range(n):
+            if (text[i + k], res[j + k]) in _STRICT_PAIRS:
+                res[j + k] = text[i + k]
+    return "".join(res)
+
+
+_STRICT_SPLIT_RE = re.compile(r"([^\u4e00-\u9fff]+)")
+
+
+def _to_tw_strict(text: str) -> str:
+    whole = _CC.convert(text)
+    parts = _STRICT_SPLIT_RE.split(text)                 # 切成一段段中文各自對，別處的長度變化不會影響
+    outs = [_CC.convert(x) if x else x for x in parts]
+    if "".join(outs) != whole:                           # 切開會改變轉換結果 (詞跨過標點)：整份對
+        return _strict_restore(text, whole)
+    return "".join(_strict_restore(x, o) for x, o in zip(parts, outs))
+
+
 def to_tw(text: str) -> str:
     if _CC and text:
         try:
+            if os.environ.get("PI5_SCORING_STRICT_TW", "").strip() == "1" and _STRICT_RE.search(text):
+                return _to_tw_strict(text)
             return _CC.convert(text)
         except Exception as _exc:
             _log.debug("scoring.py:27 略過：%s", _exc)
