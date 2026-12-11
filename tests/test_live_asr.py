@@ -184,3 +184,14 @@ def test_bt_short_slices_for_cjk():
         assert vp.live_chunk_sec_bt("whisper", M, lang) == 8.0
         assert vp.live_split_override(BT, "whisper", M, lang) == 0.0
     assert vp.live_chunk_sec("whisper", M, "ja") == 8.0                        # 預設 langs＝中文 (USB)
+
+
+def test_digital_short_slices_for_korean():
+    """12-11：數位直送／檔案直送＋Whisper-Medium＋韓文 3–7 s (FLEURS 韓文 原音＋4 擾動 5／5 場 3–7 s 較好，平均 -4.66 點)；其他語系照舊 4–9.5 s。"""
+    M = "Whisper-Medium.hef"
+    assert vp.live_chunk_sec_digital("whisper", M, "ko") == 5.5
+    assert vp.live_chunk_sec_digital("qwen06", M, "ko", qwen_available=False) == 5.5     # 回退到 Whisper 也一樣
+    assert vp.live_chunk_sec_digital("sensevoice", M, "ko") == 8.0                       # SenseVoice 照常
+    for lang in ("auto", "zh", "yue", "en", "ja", "fr", "es", "ms", "ar"):
+        assert vp.live_chunk_sec_digital("whisper", M, lang) == 8.0, lang
+    assert vp.live_chunk_sec_digital("whisper", "Whisper-Small.hef", "ko") == 8.0

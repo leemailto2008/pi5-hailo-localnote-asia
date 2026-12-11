@@ -117,6 +117,20 @@ def live_chunk_sec_usb(expected: str, whisper_model: str, language: str = "auto"
     return live_chunk_sec(engine, whisper_model, language)
 
 
+# 數位直送／檔案直送 (12-11)：Whisper-Medium＋韓文 3–7 s。FLEURS 韓文 40 句 (檔案)，原音＋4 種不改頻譜的小擾動 (音量 ×0.97／×1.01、
+#   延遲 1／3 個樣本) 各重放一次 S0 CER：3–7 s 11.38／10.13／12.67／9.38／9.83%，4–9.5 s＋切兩半 (原本) 15.92／14.02／16.07／14.92／15.77%
+#   (成對差 -4.66±1.07，5／5 場 3–7 s 較好)；差別幾乎都是長片整段漏掉。其他語系照舊 4–9.5 s (中文數位 3–7 s 單場較好但在抽籤範圍內，12-03 數位直送 5.04 → 5.39%)。
+LIVE_CHUNK_LANGS_DIGITAL = ("ko",)
+DIGITAL_SOURCE_PROBE = "ln_null_sink.monitor"
+
+
+def live_chunk_sec_digital(expected: str, whisper_model: str, language: str = "auto",
+                           sv_available: bool = True, qwen_available: bool = True) -> float:
+    """藍牙、USB 以外 (數位直送、檔案直送) 的切片長度 (record_audio_from_mic 的 chunk_sec)：看實際會用的引擎，Whisper-Medium＋韓文 3–7 s。"""
+    engine = live_asr_engine(expected, DIGITAL_SOURCE_PROBE, sv_available=sv_available, qwen_available=qwen_available)
+    return live_chunk_sec(engine, whisper_model, language, LIVE_CHUNK_LANGS_DIGITAL)
+
+
 def live_split_override(source: str, engine: str, whisper_model: str, language: str = "auto") -> Optional[float]:
     """即時切片送 Hailo Whisper 時要不要切兩半：Medium＋藍牙收音＋非中日韓粵語系、或 Medium＋英文 (任何收音) → 0 (不切)；其他 None (引擎預設)。
     英文數位也不切 (12-04)：同母帶重放 en_long WER 6.75 → 6.20%、en_short 3.00 → 2.25% (CER 7.11／7.17、2.39／1.96)；

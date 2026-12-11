@@ -50,8 +50,8 @@ def cell(pref, lang, src, model, sv_on_bt=True, sv_available=True, qwen_availabl
         chunk = vp.live_chunk_sec_bt(expected, model, lang, sv_on_bt=sv_on_bt, sv_available=sv_available, qwen_available=qwen_available)
     elif vp.is_usb_source(src):   # 12-11 起 USB 也看實際會用的引擎 (live_chunk_sec_usb；Whisper-Medium＋中文 3–7 s)
         chunk = vp.live_chunk_sec_usb(expected, model, lang, sv_available=sv_available, qwen_available=qwen_available)
-    else:
-        chunk = 8.0
+    else:                         # 12-11 起數位／檔案直送也看實際會用的引擎 (live_chunk_sec_digital；Whisper-Medium＋韓文 3–7 s)
+        chunk = vp.live_chunk_sec_digital(expected, model, lang, sv_available=sv_available, qwen_available=qwen_available)
     (lo, hi), (flo, fhi) = vp.slice_bounds(chunk), vp.slice_bounds(chunk, first=True)
     split = "-"
     if eng == "whisper":
@@ -67,7 +67,7 @@ MATRIX = {
     ("M", "whisper", "yue"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7'),
     ("M", "whisper", "en"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
     ("M", "whisper", "ja"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7'),
-    ("M", "whisper", "ko"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7'),
+    ("M", "whisper", "ko"): ('whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:3-7/3-7:7'),
     ("M", "whisper", "fr"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
     ("M", "whisper", "es"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
     ("M", "whisper", "ms"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
@@ -196,6 +196,7 @@ def test_slicing_constants():
     assert (vp.LIVE_CHUNK_SEC, vp.LIVE_CHUNK_SEC_MEDIUM, vp.FIRST_SLICE_MAX_S) == (8.0, 5.5, 7.0)
     assert vp.LIVE_CHUNK_LANGS == ("zh", "auto")
     assert vp.LIVE_CHUNK_LANGS_BT == ("zh", "auto", "yue", "ja", "ko")
+    assert vp.LIVE_CHUNK_LANGS_DIGITAL == ("ko",)
     assert vp.slice_bounds(8.0) == (4.0, 9.5) and vp.slice_bounds(8.0, first=True) == (5.0, 7.0)
     assert vp.slice_bounds(5.5) == (3.0, 7.0) and vp.slice_bounds(5.5, first=True) == (3.0, 7.0)
     assert vp.slice_window_bytes(9.5) == 304000 and vp.slice_window_bytes(7.0) == 224000
@@ -255,5 +256,5 @@ def test_recording_loop_rules_in_source():
             in msrc)   # 12-10 起看藍牙時實際會用的引擎 (P143 #2／#12)
     assert ("chunk_sec_usb = live_chunk_sec_usb(live_expected, whisper_model, asr_lang, sv_available=ok[\"sv\"], qwen_available=ok[\"qwen\"])"
             in msrc and "chunk_sec_usb=chunk_sec_usb," in msrc)   # 12-11 USB
-    assert "chunk_sec=8.0," in msrc and 'live_split[0] = live_split_override(rec_stats["source"], live_engine, whisper_model, asr_lang)' in msrc
+    assert "chunk_sec=chunk_sec_digital," in msrc and 'live_split[0] = live_split_override(rec_stats["source"], live_engine, whisper_model, asr_lang)' in msrc
     assert "if live_slice_is_quiet(pcm_np):" in msrc and "len(pcm_bytes) >= 16000" in msrc
