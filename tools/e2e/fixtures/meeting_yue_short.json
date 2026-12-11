@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "title": "Cantonese test meeting (yue_short，en_short 的粵語版)",
- "minutes": 2.3,
+ "minutes": 2.2,
  "lang": "yue",
  "facts": {
   "T1訓練-日期": [
@@ -280,6 +280,8 @@
   "file": "meeting_yue_short.wav",
   "sr": 16000,
   "tts": "edge-tts",
-  "gen": "tools/e2e/gen_lang_audio.py"
+  "gen": "tools/e2e/gen_lang_audio.py",
+  "duration_s": 134.06,
+  "sha256": "fb10d54687462ee2c3fb1a8b957a411fd6981ffc14fe0a4c25c4aac6fbd5c852"
  }
 }

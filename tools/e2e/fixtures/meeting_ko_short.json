@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "title": "Korean test meeting (ko_short，en_short 的韓文版)",
- "minutes": 2.3,
+ "minutes": 2.5,
  "lang": "ko",
  "facts": {
   "T1訓練-日期": [
@@ -288,6 +288,8 @@
   "file": "meeting_ko_short.wav",
   "sr": 16000,
   "tts": "edge-tts",
-  "gen": "tools/e2e/gen_lang_audio.py"
+  "gen": "tools/e2e/gen_lang_audio.py",
+  "duration_s": 147.35,
+  "sha256": "fb9728a1845da5f9cf8f4155c5614702e150b73fc80ac3a19b31639bd2169ced"
  }
 }
