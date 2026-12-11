@@ -543,7 +543,7 @@ _KO_SINO_RUN = re.compile(r"[일이삼사오육륙칠팔구십백천만억조]+(
 _KO_END = (r"(?=(?:에서|에게|에는|에도|에만|에|의|을|를|이나|이며|이고|이다|입니다|이었[가-힣]*|였[가-힣]*|이에요|예요|이라고|이라는|이라|인데|"
            r"이|가|은|는|과|와|으로|로|까지|부터|도|만|마다|씩|쯤|가량|정도|간|짜리|보다|당|들|동안|전|후|뒤|내){0,3}(?![가-힣]))")
 _KO_PCT = r"(?:퍼센트|프로|%)"
-_KO_SINO_UNIT = re.compile(r"(?:여)?\s?(?:명|개월|개|대|원|년대|년|분기|분|초|번째|번|회|" + _KO_PCT + r"|층|살|주년|주|권|장|건|마리|곳|배|달러|유로|엔|위안|세기|세|도|점|위|"
+_KO_SINO_UNIT = re.compile(r"(?:여)?\s?(?:명|개월|개|대|원|년대|년생|년경|년|분기|분|초|번째|번|회|" + _KO_PCT + r"|층|살|주년|주|권|장|건|마리|곳|배|달러|유로|엔|위안|세기|세|도|점|위|"
                            r"호실|호|인|석|킬로미터|킬로그램|킬로|미터|센티미터|밀리미터|그램|톤|리터|시간|쪽|페이지|차례|차|팀|평|일)" + _KO_END)
 _KO_AFTER = r"\s?(?:전|후|뒤|동안|간|만에|이내|차)" + _KO_END
 # 單獨一個漢字詞 (이、삼、일、천…)：只認不會和同形詞混淆的量詞
@@ -575,6 +575,8 @@ _KO_N_LIMIT = {("한", True): "명 개 시간 시 대 권 살 마리 잔 달", (
                ("네", True): "명 개 시간 시 번째 번 살 장 대 권 마리 잔 곳 가지 달 군데 건 배 분 병", ("열", False): "명 개 시간 시 번째 번 살 마리"}
 _KO_DIGIT_SCALE = re.compile(r"(?<![\d.,가-힣])\d[\d,]*(?:\.\d+)?[십백천]?[만억조]?(?:\s?\d[\d,]*[십백천]?[만억조]?)*(?=여?\s?(?:명|개|대|원|년|달러|유로|엔|위안|톤|번|건|장|권|배)"
                              + _KO_END + "|" + _KO_END + ")")
+_KO_MIXED = re.compile(r"(?<![\d.,가-힣])([1-9])([천만])(?=\s?[일이삼사오육칠팔구]?[천백십])")
+_KO_DIGIT_HANGUL = "영일이삼사오육칠팔구"
 _KO_JOINED = re.compile(r"\d\s?(?:년|월|시|시간|분)$")      # 「이천이십육년삼월십오일」：前面剛換成數字的日期、時間，可以直接接下去
 
 
@@ -622,8 +624,13 @@ def _ko_sino_at(t: str, i: int):
             continue
         chunks = s.split(" ")
         # 中間的空格：前一塊要以 만／억／조 結尾，或是兩個字以上、以 천／백 結尾 (「이 삼십 명」的 이 是「這」)；「오 조 원」也可以
-        if any(not (c[-1] in "만억조" or (len(c) > 1 and c[-1] in "천백") or (c in "삼사오육칠팔구" and d in "만억조"))
+        # P162b：單獨的 천／백 (也是「布」「包」) 後面是 ○백／○십 可以接 (천 구백구십 년)，條件在下面的 alone；「천구백 구십 구년」的 구십＋구 也可以
+        if any(not (c[-1] in "만억조" or (len(c) > 1 and c[-1] in "천백") or (c in "삼사오육칠팔구" and d in "만억조")
+                    or (c in "천백" and re.search("[백십]", d)) or (len(c) > 1 and c[-1] == "십" and d in "삼사오육칠팔구" and re.match("[일이삼사오육칠팔구]?[천백]", s)))
                for c, d in zip(chunks, chunks[1:])):
+            continue
+        alone = len(chunks) > 1 and chunks[0] in "천백"
+        if alone and re.search(r"(?:^|[^가-힣])(?:이|그|저|몇|수)\s$", t[:i]):          # 이 천 (這塊布)、몇 천 (幾千)
             continue
         v = _ko_sino_int(s)
         if v is None:
@@ -639,8 +646,16 @@ def _ko_sino_at(t: str, i: int):
             # 「이십일」：21 或 20 日分不出來 → 整串已經是數字時，不再拆最後的「일」
             if s[-1] == "일":
                 return None
+            # P162b：後面沒有量詞，但有兩個以上位數詞的 (천오백、만이천) 不會是別的詞。이／만 結尾可能是助詞：이 留給下一輪拆，만 不換
+            if len(s) >= 3 and sum(c in "십백천만억조" for c in s) >= 2 and not alone and v >= 1000 and re.match(_KO_END, t[end:]):
+                if s[-1] == "만":
+                    return None
+                if s[-1] != "이":
+                    return v, end
             continue
         unit = u.group(0).strip()
+        if alone and unit in ("장", "개", "건", "미터", "센티미터"):       # 천 이백 장 (布、包也用這些量詞)
+            continue
         if len(s) == 2 and s[0] in "백천만" and s[1] in "일이":            # 백일 장 (作文比賽)、천이 (布＋助詞)、만일 (如果)
             return None
         if s[-1] == "조" and len(s) == 2 and (s == "구조" or unit not in ("원", "달러")):      # 구조 (救援)、백조 (天鵝)、이조 (李朝)
@@ -659,12 +674,19 @@ def ko_num_norm(text: str) -> str:
     t = unicodedata.normalize("NFKC", text or "")
     t = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", t)
 
+    def mixed(m: "re.Match") -> str:                 # P162b：「1천 구백구십년」「3만 오천 원」→ 先換成全韓文，確定整串是數字＋量詞才換
+        rest = t[m.end():]
+        w = _KO_DIGIT_HANGUL[int(m.group(1))] + m.group(2) + rest
+        r = _ko_sino_at(w, 0)
+        return w[:len(w) - len(rest)] if r and r[1] > len(w) - len(rest) else m.group(0)
+
     def scale(m: "re.Match") -> str:
         run = m.group(0)
         if not re.search(r"[십백천만억조]", run) or re.fullmatch(r"\d{1,2}조", run) and not re.match(r"\s?(?:원|달러)", t[m.end():]):
             return run                                                            # 3조 (第 3 組)
         v = mixed_cjk_int("".join(_KO_SCALE_CJK.get(c, c) for c in run))
         return run if v is None else str(v)
+    t = _KO_MIXED.sub(mixed, t)
     t = _KO_DIGIT_SCALE.sub(scale, t)
     t = re.sub(r"(?<![\d.])(\d+)\.(\d+)(?![\d.])", r"\1점\2", t)
 
