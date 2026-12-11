@@ -5,8 +5,8 @@
 新的 CER 只會變低或不變；有變高的會印出來、最後回傳 1。
 
 來源：e2e_*.json 的 "transcript" 對 fixture 的 "lines" (和 rescore_lang.py 相同)。fixture 依序這樣找：
-  1. --fixture；2. 同資料夾 suite.json 裡 job 相同的案例；3. label 就是 fixture 名稱而且 minutes 相同；
-  4. 哪一份 fixture 用舊算法重算，會得到檔裡存的字數 (ref_chars 相同) 和 cer (差 0.5% 以內)，而且只有一份。找不到的列在 stderr。
+  1. --fixture；2. e2e json 的 fixture 欄 (P166c 起)；3. 同資料夾 suite.json 裡 job 相同的案例；4. label 就是 fixture 名稱而且 minutes 相同；
+  5. 哪一份 fixture 用舊算法重算，會得到檔裡存的字數 (ref_chars 相同) 和 cer (差 0.5% 以內)，而且只有一份。找不到的列在 stderr。
 stage_cer.py 的 stage.json 只有數字、沒有逐字稿，不能重算：用裡面的 job 找 e2e json，找不到的列出來。
 要重算各階段 (S0～S3) 時給 --run，和 stage_cer.py 相同的三個檔 (要在 Pi 上跑，需要 jieba、opencc 等)。
 
@@ -24,6 +24,7 @@ from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import fixture_lookup  # noqa: E402
 import scoring  # noqa: E402
 import stage_cer  # noqa: E402
 
@@ -145,19 +146,13 @@ def _good_fixture(fx):
 
 
 def pick_fixture(path, res, fixtures):
-    """這份 e2e json 是哪一份 fixture：(名稱, fixture)；不知道回傳 (None, None)。"""
-    cases = _quiet(os.path.join(os.path.dirname(os.path.abspath(path)), "suite.json")).get("cases")
-    for c in cases if isinstance(cases, list) else []:
-        if isinstance(c, dict) and isinstance(c.get("result"), dict) and res.get("job") and c["result"].get("job") == res["job"] and isinstance(c.get("fixture"), str):
-            name = re.split(r"[/\\]", c["fixture"])[-1][:-len(".json")]
-            if name in fixtures:
-                return name, fixtures[name]
-    name = f"meeting_{res.get('label')}"
-    if name in fixtures and res.get("minutes") == fixtures[name].get("minutes"):
-        return name, fixtures[name]
+    """這份 e2e json 是哪一份 fixture：(名稱, fixture, 提示)；不知道是 (None, None, "")，知道名稱但 fixtures 裡沒有是 (名稱, None, 提示)。"""
+    name, note = fixture_lookup.lookup(os.path.dirname(os.path.abspath(path)), res.get("job"), [res], fixtures.get)
+    if name:
+        return name, fixtures.get(name), note
     ev = res.get("transcript_eval")
     if not isinstance(ev, dict) or not isinstance(ev.get("cer"), (int, float)):
-        return None, None
+        return None, None, ""
     hits = []
     for name, fx in fixtures.items():
         with latin_lower(False):
@@ -165,7 +160,7 @@ def pick_fixture(path, res, fixtures):
             ref = sep.join(t for _, t in fx["lines"])
             if len(scoring.norm(ref)) == ev.get("ref_chars") and abs(scoring.cer(ref, res["transcript"]) - ev["cer"]) <= 0.005:
                 hits.append(name)
-    return (hits[0], fixtures[hits[0]]) if len(hits) == 1 else (None, None)
+    return (hits[0], fixtures[hits[0]], "") if len(hits) == 1 else (None, None, "")
 
 
 # ---------- 比較
@@ -250,21 +245,24 @@ def main(argv=None):
                 empty += 1
                 print(f"| {name} | 空檔 | | | | | | | |")
                 continue
+            note = ""
             if a.fixture:
                 fname, fx = os.path.splitext(os.path.basename(a.fixture))[0], _json(a.fixture)
                 if not _good_fixture(fx):
                     raise ValueError("fixture 沒有 lines")
             else:
-                fname, fx = pick_fixture(p, res, fixtures)
+                fname, fx, note = pick_fixture(p, res, fixtures)
             if fx is None:
                 bad += 1
-                print(f"略過 {name}：不知道是哪一份 fixture (label={res.get('label')})，請用 --fixture 或 --fixtures 指定", file=sys.stderr)
+                why = f"e2e json 記的 fixture {fname} 不在這裡，請用 --fixtures 指定它的資料夾" if fname else \
+                    f"不知道是哪一份 fixture (label={res.get('label')})，請用 --fixture 或 --fixtures 指定"
+                print(f"略過 {name}：{why}", file=sys.stderr)
                 continue
         except (OSError, ValueError) as e:
             bad += 1
             print(f"讀不了 {name}：{type(e).__name__}: {e}", file=sys.stderr)
             continue
-        r = {"file": name, "fixture": fname, **compare(res, fx, a.lang)}
+        r = {"file": name, "fixture": fname, "note": note, **compare(res, fx, a.lang)}
         rows.append(r)
         print(f"| {name} | {fname} | {r['lang']} | {_move(r['cer_old'], r['cer_new'])} | {_move(r['cer_num_old'], r['cer_num_new'])} |")
     changed = [r for r in rows if r["changed"]]
@@ -275,6 +273,8 @@ def main(argv=None):
         pairs = "、".join(k + (f" ×{n}" if n > 1 else "") for k, n in r["pairs"].items())
         print(f"- {r['file']}：{pairs or '(找不到只差大小寫的字，請回報)'}")
     for r in rows:
+        if r["note"]:
+            print(f"- 注意 {r['file']}：{r['note']}")
         if r["saved_cer"] is not None and abs(r["saved_cer"] - r["cer_old"]) > 0.0001:
             print(f"- 注意 {r['file']}：存的 cer 是 {_pct(r['saved_cer'])}，舊算法現在算是 {_pct(r['cer_old'])} (存檔後 fixture 或其他評分規則改過)")
         if r["higher"] or r["ref_chars"][0] != r["ref_chars"][1]:

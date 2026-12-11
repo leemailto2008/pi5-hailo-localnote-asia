@@ -28,6 +28,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import audio_level  # noqa: E402
+import fixture_lookup  # noqa: E402
 import scoring  # noqa: E402
 import logging
 _log = logging.getLogger(__name__)
@@ -255,7 +256,8 @@ def run_case(wav, fixture_path, label, bypass_summary=False, out_dir="/tmp", pla
     rows = [x for x in rows if "t" in x]
     m = s.get("metrics") or {}
     res = {
-        "label": label, "job": job, "state": s.get("state"), "msg": s.get("msg"), "bypass_summary": bool(bypass_summary),
+        "label": label, "fixture": fixture_lookup.name_of(fixture_path),   # 名稱 (meeting_ja_short)，不記路徑 (P166c)
+        "job": job, "state": s.get("state"), "msg": s.get("msg"), "bypass_summary": bool(bypass_summary),
         "route": {"record": force_source, "play": play_device, "acoustic": not use_null_sink and not feed_file,
                   "feed": "file" if feed_file else "pipewire"},
         "minutes": fixture.get("minutes"), "audio_s": round(dur, 1), "total_s": total, "rec_end_s": rec_end, "phases_t": phases,

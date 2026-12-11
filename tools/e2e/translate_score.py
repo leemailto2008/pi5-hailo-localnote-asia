@@ -24,6 +24,7 @@ from collections import Counter
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "..", "code_dispatcher"))
+import fixture_lookup  # noqa: E402
 import scoring  # noqa: E402
 import transcript_translate as tt  # noqa: E402
 
@@ -208,57 +209,32 @@ def find(paths):
     return out
 
 
-def _report(path):
-    """資料夾裡的報告 json；讀不了或不是物件當作沒有。"""
-    try:
-        with open(path, encoding="utf-8") as f:
-            d = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    return d if isinstance(d, dict) else {}
+_report = fixture_lookup.read_report
 
 
-def _stem(v, ext):
-    """路徑 (POSIX 或 Windows) → 檔名去掉副檔名；不是 fixtures 裡的測試會議 (meeting_*) 回傳 None。"""
-    name = re.split(r"[/\\]", v)[-1] if isinstance(v, str) else ""
-    if not re.fullmatch(r"meeting_\w+" + re.escape(ext), name):
+def _meeting_fixture(name):
+    """repo 的 fixtures 裡的測試會議 (meeting_*)；不是回傳 None。"""
+    if not re.fullmatch(r"meeting_\w+", name):
         return None
-    return name[:-len(ext)] if os.path.isfile(os.path.join(HERE, "fixtures", name[:-len(ext)] + ".json")) else None
+    return _report(os.path.join(HERE, "fixtures", name + ".json")) or None
+
+
+def meeting_info(path):
+    """這份 live_tr 是哪一份 fixture 的會議：(名稱, 提示)，例：("meeting_ja_short", "")；不知道是 (None, "")。
+    檔名是 <job>.live_tr.json，用 job 對同一個資料夾裡的報告 (e2e.py 複製 live_tr 的地方)；找法見 fixture_lookup.py。"""
+    folder, job = os.path.dirname(os.path.abspath(path)), os.path.basename(path)[:-len(".live_tr.json")]
+    reports = [_report(os.path.join(folder, n)) for n in sorted(os.listdir(folder)) if n.startswith("e2e_") and n.endswith(".json")]
+    return fixture_lookup.lookup(folder, job, [d for d in reports if d.get("job") == job], _meeting_fixture, wav=True)
 
 
 def meeting_of(path):
-    """這份 live_tr 是哪一份 fixture 的會議 (例：meeting_ja_short)；不知道回傳 None。
-    檔名是 <job>.live_tr.json，用 job 對同一個資料夾裡的報告 (e2e.py 複製 live_tr 的地方)：
-    1. suite.json (run_suite.py)：cases[].result.job 相同的那個案例的 fixture。
-    2. e2e_*.json (e2e.py)：沒有記 fixture。檔案直送看 route.record 的 wav 檔名；不然看 label (run_suite 的 label 就是 fixture 名稱)，
-       而且 minutes 要和那份 fixture 相同 (手動跑的 label 是自己取的)。"""
-    folder, job = os.path.dirname(os.path.abspath(path)), os.path.basename(path)[:-len(".live_tr.json")]
-    cases = _report(os.path.join(folder, "suite.json")).get("cases")
-    for c in cases if isinstance(cases, list) else []:
-        if isinstance(c, dict) and isinstance(c.get("result"), dict) and c["result"].get("job") == job:
-            name = _stem(c.get("fixture"), ".json")
-            if name:
-                return name
-    for n in sorted(os.listdir(folder)):
-        if not (n.startswith("e2e_") and n.endswith(".json")):
-            continue
-        d = _report(os.path.join(folder, n))
-        if d.get("job") != job:
-            continue
-        record = (d.get("route") or {}).get("record") if isinstance(d.get("route"), dict) else None
-        name = _stem(record, ".wav") if isinstance(record, str) and record.startswith("file:") else None
-        if name:
-            return name
-        name = _stem(f"meeting_{d.get('label')}.json", ".json")
-        if name and d.get("minutes") == _report(os.path.join(HERE, "fixtures", name + ".json")).get("minutes"):
-            return name
-    return None
+    return meeting_info(path)[0]
 
 
 def score_file(path, fixture=None):
     """score() 加上「是不是 short 那場會議」：知道是別場會議時不給 chrF、事實保住率。有 fixture 時以它為準。"""
     r = score(_read(path), fixture)
-    r["meeting"] = None if fixture or not path.endswith(".live_tr.json") else meeting_of(path)
+    r["meeting"], r["meeting_note"] = (None, "") if fixture or not path.endswith(".live_tr.json") else meeting_info(path)
     r["not_short"] = r["meeting"] is not None and r["meeting"] not in SHORT_MEETINGS
     if r["not_short"]:
         r.update(ref=None, chrf=None, fact_rate=None, facts_missing=[], facts_total=0, len_ratio=None)
@@ -316,6 +292,8 @@ def main(argv=None):
         if r["empty"]:
             continue
         notes = []
+        if r["meeting_note"]:
+            notes.append(r["meeting_note"])
         if r["not_short"]:
             notes.append(f"不是 short 那場會議（fixture={r['meeting']}），只算保留原文和延遲")
         elif r["ref"] is None:
