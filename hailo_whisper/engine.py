@@ -900,7 +900,7 @@ def fix_meeting_terms(text: str) -> str:
     text = _FIRMWARE_FIX_RE.sub("韌體", text)
     text = _VERIFY_FIX_RE.sub("驗證", _YIELD_FIX_RE.sub("良率", text))
     text = _SUPPLIER_FIX_RE.sub("供應商", text)
-    text = _ascii_punct_if_english(_fix_product_terms(_fix_hiring_and_order_terms(_fix_latin_in_cjk(text))))
+    text = _fix_product_terms(_fix_hiring_and_order_terms(_fix_latin_in_cjk(text)))
     # 要在英文碎片拿掉之後 (「前回 er 客，」「第428個 er 體是」)，否則第二次修才會改到
     text = _COMPLAINT_FIX_RE.sub("客訴", _REPLY_CUSTOMER_FIX_RE.sub(r"\1回覆客戶", text))
     text = _TOPIC_FIX_RE.sub(r"\1議題", text)
@@ -915,7 +915,10 @@ def fix_meeting_terms(text: str) -> str:
     text = _DATE_LAUNCH_RE.sub("上線", _DOUBLE_DAY_RE.sub("", text))        # 日期的空白先收掉 (「6 月 18 日 日 拿到」)
     # 結尾總結的「決議／待辦事項」與「預計」在英文碎片、日期整理完之後再看一次 (否則第二次修才會改到)
     text = _COURSE_QUOTA_FIX_RE.sub(r"\1名額", text)
-    return _fix_recap_decisions(_EXPECTED_FIX_RE.sub("預計", text))
+    text = _fix_recap_decisions(_EXPECTED_FIX_RE.sub("預計", text))
+    # 換標點放最後 (P149b)：要看整理完的文字，和 detect_language 同一份。原本在中間，後面的規則再增減中文字，門檻上兩邊判斷不同，
+    # 錄音中預先整理的前段會一下全形一下半形 (字數不同，已切的段錯位)
+    return _ascii_punct_if_english(text)
 
 
 try:

@@ -163,10 +163,9 @@ def test_english_segments_concatenate_to_final_prefix(slices, alt):
     assert "".join(s["raw"] for s in r["segs"]) == r["final"][:r["done"]]
 
 
-# P149b (mac dr 抽查：seed 99、1000 例)：語言沒換、前段也會變的情形——在 detect_language 的門檻上 (英文字母剛好是中文字的 2 倍)，
+# P149b (mac dr 抽查：seed 99、1000 例)：原本語言沒換、前段也會變——在 detect_language 的門檻上 (英文字母剛好是中文字的 2 倍)，
 # fix_meeting_terms 換不換標點 (_ascii_punct_if_english) 量的是整理到一半的文字，之後的規則 (例：「由許經理主，」補成「主持，」)
-# 再改中文字數，兩邊落在門檻兩側。見下面的 xfail 和報告。
-LANG_BAND = 20      # 離門檻這麼近 (英文字母×比例 − 2×中文字) 才可能發生；之後的規則一次改的中文字數遠小於 10
+# 再改中文字數，兩邊落在門檻兩側。P169 已修：換標點移到最後，兩邊看同一份文字。
 
 
 @HEAVY
@@ -175,14 +174,13 @@ def test_language_switch_stops_before_prefix_drifts(en, zh, alt):
     """英文 (句子裡有全形逗號，Whisper 常見) 開場、後面轉中文：fix_meeting_terms 的全形→半形 (_ascii_punct_if_english) 看整份的
     英中比例，比例翻過去時前段的「，」「, 」會變 (字數也變)。
     一定成立的 (安全性質)：前段變了就不沿用 (premap_reusable 的 startswith)，紀要不會用到錯位的段。
-    通常靠「語言跟第一段不同就停」避開；語言沒換卻變了，只會發生在切某一段時剛好落在 detect_language 門檻上 (P149b，xfail 見下)。"""
+    而且前段變的時候語言一定也換了，「語言跟第一段不同就停」會停 (P169 起；之前門檻上有例外，P149b)。"""
     en = [l.replace(", ", "，") for l in en]
     r = run_premap(en + zh, alt=alt)
     if "".join(s["raw"] for s in r["segs"]) != r["final"][:r["done"]]:
         lang = mm.minutes_language(r["final"])
         assert not mm.premap_reusable(["x"], r["prefix"], r["lang"], r["final_glossed"], lang)
-        if r["stopped"] != "lang":
-            assert any(abs(s["margin"]) <= LANG_BAND for s in r["segs"]), [s["margin"] for s in r["segs"]]
+        assert r["stopped"] == "lang", [s["margin"] for s in r["segs"]]
 
 
 _P149B_EN = "We will review the plan with the team，and we will send it to the vendor. "    # 全形逗號 (Whisper 常見)
@@ -190,7 +188,7 @@ _P149B_STUB = "面試由許經理主，持。"        # fix_meeting_terms 在換
 
 
 def _p149b_text():
-    """英文字母剛好是 (整理完的) 中文字的 2 倍：detect_language 判 zh；換標點的判斷量的是少 1 個中文字的文字 → 判英文、換成半形。"""
+    """英文字母剛好是 (整理完的) 中文字的 2 倍：detect_language 判 zh；換標點的判斷原本量的是少 1 個中文字的文字 → 判英文、換成半形。"""
     en = _P149B_EN * 20
     target = len(su._LATIN_RE.findall(en)) // 2
     fill = target - len(su._CJK_RE.findall(mm.fix_meeting_terms(_P149B_STUB)))
@@ -198,15 +196,15 @@ def _p149b_text():
 
 
 def test_p149b_minimal_case_is_on_the_threshold():
-    """最小重現的前提 (不是 xfail)：整理完剛好在門檻上、判 zh，但前段的全形逗號已經被換成半形。"""
+    """最小重現的前提：整理完剛好在門檻上、判 zh，前段的全形逗號照留 (P169 修之前被換成半形「, and we will」)。"""
     live = mm.fix_meeting_terms(su.tidy_live_transcript(_p149b_text()))
     assert _lang_margin(live) == 0 and su.detect_language(live) == "zh"
-    assert "，" not in live[:300] and ", and we will" in live[:300]
-    assert su.take_stable_chunk(live, 0, mm.LANG_LIMITS["zh"]["chunk"], mm.premap_lag(False, live, 0)) == 1000
+    assert ", and we will" not in live[:300] and "，and we will" in live[:300]
+    assert su.take_stable_chunk(live, 0, mm.LANG_LIMITS["zh"]["chunk"], mm.premap_lag(False, live, 0)) == 987
 
 
-@pytest.mark.xfail(strict=True, reason="P149b：detect_language 門檻上 (英文字母＝2×中文字)，換標點的判斷看整理到一半的文字 (少 1 個中文字) 判英文、"
-                                       "detect_language 看整理完的判中文；語言沒換、不會停，下一次整理時前段的逗號換回全形，已切的段錯位")
+# P149b 已修 (P169)：原本 detect_language 門檻上 (英文字母＝2×中文字)，換標點的判斷看整理到一半的文字 (少 1 個中文字) 判英文、
+# detect_language 看整理完的判中文；語言沒換、不會停，下一次整理時前段的逗號換回全形，已切的段錯位
 def test_prefix_stable_while_language_unchanged_on_threshold():
     t1 = _p149b_text()
     live1 = mm.fix_meeting_terms(su.tidy_live_transcript(t1))

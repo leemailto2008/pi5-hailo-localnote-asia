@@ -52,11 +52,14 @@ from meeting_glossary import apply_to_text as apply_meeting_glossary
 try:
     # 部署後 hailo_whisper 在 code_dispatcher 底下。NPU 每個切片 (約 6 秒) 已各自修過一次術語，
     # 但「最後總結一下，｜舊一是…」「交給吳｜父裡」這類跨切片的句型要等整份逐字稿接起來才看得到，所以全文再修一次 (規則可重複套用)。
-    from hailo_whisper.engine import fix_meeting_terms as _engine_fix_terms
+    from hailo_whisper.engine import _ascii_punct_if_english, fix_meeting_terms as _engine_fix_terms
 except Exception as _fix_err:   # 開發環境找不到時，只是少了跨切片的修正
     print(f"[MeetingMinutes] fix_meeting_terms unavailable: {_fix_err}")
 
     def _engine_fix_terms(text: str) -> str:
+        return text
+
+    def _ascii_punct_if_english(text: str) -> str:
         return text
 
 
@@ -64,7 +67,10 @@ def fix_meeting_terms(text: str) -> str:
     """引擎的術語／日期修正，再把 ITN 混寫的數字換成阿拉伯數字 (「加裝十0只」→10、「第1三個議題」→13)。
     12-01 已存 58 份逐字稿有 132 處 (「十0」71)，原本只在送翻譯前換 (transcript_translate.prepare_source)，
     逐字稿、紀要、待辦表照樣寫「十0只」。stage_cer.finish_stages 的 S2 用同一套。"""
-    return fix_mixed_numbers(_engine_fix_terms(text))
+    fixed = _engine_fix_terms(text)
+    out = fix_mixed_numbers(fixed)
+    # 「十0只」→「10只」會少中文字，原本判中文的可能變成英文為主：再看一次標點，和 detect_language 一致 (P149b)
+    return out if out == fixed else _ascii_punct_if_english(out)
 from summary_utils import (assemble_long_minutes, clean_summary_markdown, compact_notes, ensure_sections, fill_decisions_from_transcript,
                            cut_glued_topic_numbers, detect_language, drop_listed_todos_from_summary, drop_meeting_meta_bullets, drop_placeholder_items, drop_recap_echo_bullets,
                            drop_duplicate_bullets,
