@@ -208,12 +208,14 @@ def test_d_en_num_norm_alone_is_idempotent_except_stuttered_dollars(t):
         assert "dollar" in once, (t, once, twice)
 
 
-@pytest.mark.xfail(strict=True, reason="P142 反例：en_num_norm 單獨做兩次不冪等 (「100 dollars dollars」→「100 dollars」→「100」)；"
-                                       "n() 去掉空白後冪等，compare 只做一次，沒有實際影響；不改程式，等 PC 決定")
-@pytest.mark.parametrize("t", ["100 dollars dollars", "zero dollars dollars", "one hundred dollars dollars"])
-def test_d_en_num_norm_stuttered_dollars_repro(t):
-    once = scoring.en_num_norm(t)
-    assert scoring.en_num_norm(once) == once
+# P142 反例 (12-12 PC 決定：不改程式)：en_num_norm 只吃掉數字後面的第一個 dollars，「N dollars dollars」做一次留下一個 dollars。
+# 這是要的行為——參考稿只有一個 dollars，辨識稿多念的那個 dollars 照樣算一個插入錯；改成冪等 (連續的 dollars 全吃掉) 會把口吃藏掉。
+# compare／cer 每段文字只做一次 en_num_norm，n() 去掉空白後也冪等 (test_d_n_is_idempotent_on_stuttered_dollars)。
+@pytest.mark.parametrize("t,once", [("100 dollars dollars", "100 dollars"), ("zero dollars dollars", "0 dollars"),
+                                    ("one hundred dollars dollars", "100 dollars")])
+def test_d_en_num_norm_stuttered_dollars_keeps_the_extra_dollars(t, once):
+    assert scoring.en_num_norm(t) == once
+    assert scoring.en_num_norm(once) == once.split()[0]          # 做第二次才吃掉：compare 只做一次，所以多念的 dollars 算錯
 
 
 @pytest.mark.parametrize("t", ["100 dollars dollars", "zero dollars dollars", "5 dollar dollars", "one hundred dollars dollars"])
