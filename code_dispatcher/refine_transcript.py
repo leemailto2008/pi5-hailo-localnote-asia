@@ -34,6 +34,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from summary_utils import is_japanese_sentence, to_taiwan_traditional
+from yue_colloquial import fix_for_language
 _log = logging.getLogger(__name__)
 
 logger = logging.getLogger(__name__)
@@ -1530,6 +1531,12 @@ def split_by_windows(samples, sentences: List[Sentence], extractor, centroids: D
     return out
 
 
+def yue_fix_sentences(sentences: List[Sentence], language: str) -> None:
+    """粵語的繫詞「系」換回「係」(P172，yue_colloquial)：language 是 yue 時每句都換；auto 時只換有粵語專用字的句子；其他語系不動。"""
+    for s in sentences:
+        s.text = fix_for_language(s.text, language)
+
+
 def assign_speakers(sentences: List[Sentence], turns: Sequence[Turn]) -> None:
     """每句取重疊時間最長的說話人；沒有重疊就借 NEAREST_TURN_MAX_GAP_S 內最近的說話人。"""
     for s in sentences:
@@ -1692,6 +1699,7 @@ def refine(path: str, should_stop: StopFn = None,
     if asr_lang not in ("ja", "ko"):
         for s in sentences:
             s.text = to_taiwan_traditional(s.text)
+    yue_fix_sentences(sentences, asr_lang)
     if on_partial is not None:
         text, _ = format_transcript(sentences)
         on_partial({**out, "phase": "diarize", "transcript": text, "speakers": 0,
@@ -1706,6 +1714,7 @@ def refine(path: str, should_stop: StopFn = None,
     else:
         done = diarize_sentences(samples, sentences, should_stop, lambda f: report("diarize", f))
     out["diarize_s"] = round(time.time() - t1, 1)
+    yue_fix_sentences(sentences, asr_lang)   # 長段切開時從 token 重組文字 (split_by_windows)，要再換一次
     out["diarize_method"] = DIARIZE_METHOD
     if not done:
         # 分說話人被打斷：仍交出辨識結果（不分人）。

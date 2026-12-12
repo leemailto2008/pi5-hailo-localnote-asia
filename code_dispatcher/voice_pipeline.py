@@ -878,6 +878,18 @@ def speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: O
                         info_out: Optional[Dict[str, str]] = None,
                         sv_out: Optional[Dict[str, Any]] = None,
                         lang_guard: Optional[Any] = None, language: str = "auto", split_sec: Optional[float] = None) -> Optional[str]:
+    """錄音中的即時切片 (見 _speech_to_text_live)。語系是粵語時 (auto 時這段有粵語專用字)，繫詞「系」換回「係」(P172，yue_colloquial)；
+    其他語系原樣回傳。sv_out 裡的原始結果不改 (高精度稿從原始輸出重做，最後一樣會換)。"""
+    from yue_colloquial import fix_for_language
+    text = _speech_to_text_live(audio_np, engine, cancellation_event, info_out=info_out, sv_out=sv_out,
+                                lang_guard=lang_guard, language=language, split_sec=split_sec)
+    return fix_for_language(text, language) if text else text
+
+
+def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: Optional[Any] = None,
+                         info_out: Optional[Dict[str, str]] = None,
+                         sv_out: Optional[Dict[str, Any]] = None,
+                         lang_guard: Optional[Any] = None, language: str = "auto", split_sec: Optional[float] = None) -> Optional[str]:
     """錄音中的即時切片。engine = whisper → speech_to_text (Hailo Whisper，失敗退 CPU)；
     sensevoice → sv_worker，這段失敗就改走 speech_to_text (逐字稿區的 ASR 會列出兩種引擎各幾段)；
     qwen06／qwen17 → qwen_worker (Qwen3-ASR，CPU)，這段失敗一樣改走 speech_to_text；成功時 sv_out 填 {"qtext": 文字, "qraw": 模型原始輸出}。

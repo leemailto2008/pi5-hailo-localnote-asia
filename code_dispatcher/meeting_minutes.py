@@ -71,6 +71,7 @@ def fix_meeting_terms(text: str) -> str:
     out = fix_mixed_numbers(fixed)
     # 「十0只」→「10只」會少中文字，原本判中文的可能變成英文為主：再看一次標點，和 detect_language 一致 (P149b)
     return out if out == fixed else _ascii_punct_if_english(out)
+from yue_colloquial import yue_colloquial_fix
 from summary_utils import (assemble_long_minutes, clean_summary_markdown, compact_notes, ensure_sections, fill_decisions_from_transcript,
                            cut_glued_topic_numbers, detect_language, drop_listed_todos_from_summary, drop_meeting_meta_bullets, drop_placeholder_items, drop_recap_echo_bullets,
                            drop_duplicate_bullets,
@@ -2014,6 +2015,9 @@ class MeetingJobManager:
                 self.status.metrics.update(stt_combo.describe())
                 transcript_live = (master_res or "").strip().replace("\ufffd", "")
                 transcript = fix_meeting_terms((master_res or "").strip().replace("\ufffd", "").replace("\uFFFD", "")) if master_res else "（未能辨識出清晰人聲語音）"
+            if asr_lang == "yue":
+                # 粵語：繫詞「系」換回「係」(P172)。即時切片已經換過 (speech_to_text_live)，這裡補母帶保底那條；auto 只在切片層判斷
+                transcript = yue_colloquial_fix(transcript)
 
             if self._cancellation_token.is_set():
                 print("[MeetingMinutes] Transcribe aborted by cancellation token.")
