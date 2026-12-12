@@ -979,6 +979,97 @@ def cer_num(ref: str, hyp: str, lang=None):
     return round(levenshtein(r, h) / max(1, len(r)), 4)
 
 
+def _assign_min(cost):
+    """方陣指派問題 (Hungarian，O(n^3)，整數代價)：回傳 (最小總代價, 每一列選的欄)。自己寫，不加套件 (scipy 沒有)。"""
+    n = len(cost)
+    if n == 0:
+        return 0, []
+    inf = float("inf")
+    u, v, match, way = [0] * (n + 1), [0] * (n + 1), [0] * (n + 1), [0] * (n + 1)      # match[j]＝第 j 欄 (1 起算) 配到哪一列
+    for i in range(1, n + 1):
+        match[0], j0 = i, 0
+        minv, used = [inf] * (n + 1), [False] * (n + 1)
+        while True:
+            used[j0] = True
+            i0, delta, j1 = match[j0], inf, 0
+            for j in range(1, n + 1):
+                if not used[j]:
+                    cur = cost[i0 - 1][j - 1] - u[i0] - v[j]
+                    if cur < minv[j]:
+                        minv[j], way[j] = cur, j0
+                    if minv[j] < delta:
+                        delta, j1 = minv[j], j
+            for j in range(n + 1):
+                if used[j]:
+                    u[match[j]] += delta
+                    v[j] -= delta
+                else:
+                    minv[j] -= delta
+            j0 = j1
+            if match[j0] == 0:
+                break
+        while j0:
+            j1 = way[j0]
+            match[j0] = match[j1]
+            j0 = j1
+    assign = [0] * n
+    for j in range(1, n + 1):
+        assign[match[j] - 1] = j - 1
+    return sum(cost[i][assign[i]] for i in range(n)), assign
+
+
+def _sent_fields(x):
+    """一句的 (說話人, 文字)：dict (refine 結果的 sentences，鍵 speaker、text)、(說話人, 文字) 二元組／fixture 的 lines 項、有 speaker／text 屬性的物件。"""
+    if isinstance(x, dict):
+        return x.get("speaker"), x.get("text") or ""
+    if isinstance(x, (list, tuple)) and len(x) == 2:
+        return x[0], x[1] or ""
+    return getattr(x, "speaker", None), getattr(x, "text", "") or ""
+
+
+def _by_speaker(items):
+    """依說話人把句子依輸入 (時間) 順序接起來：{說話人: 文字}。沒有說話人 (None) 的句子算同一個人。"""
+    out = {}
+    for x in items:
+        spk, text = _sent_fields(x)
+        out[spk] = out.get(spk, "") + text
+    return out
+
+
+def cp_cer_detail(ref_lines, hyp_sentences, lang=None):
+    """cpCER (CHiME 的 cpWER 改成字：concatenated minimum-permutation)：參考稿、辨識稿各自把同一個說話人的字依輸入順序 (＝時間) 接成一串，
+    試所有「參考說話人↔辨識說話人」的對應 (Hungarian 求最小，等於試過全部)，取總編輯距離最小的；說話人數不同時少的那邊補空字串；分母是參考稿總字數。
+    ref_lines＝fixture 的 "lines" ([[說話人, 文字], …])；hyp_sentences＝refine 結果的 "sentences" ([{"speaker", "text"}, …]) 或 (說話人, 文字) 二元組。
+    數字寫法統一同 cer_num (ko／ja／yue 先 lang_num_norm、去掉參考稿「(拉丁字)」，再 num_norm)；沒有 speaker 的句子算同一個人。
+    說話人只有一位時等於 cer_num；多位時分組對齊和整份對齊不同，只有「說話人都對、錯只在替換」才等於 cer_num。沒裝 cn2an 回傳 None。
+    回傳 dict：cer、distance、ref_chars、n_ref_speakers、n_hyp_speakers、mapping ({參考說話人: 辨識說話人或 None})。"""
+    if cn2an is None:
+        return None
+    f = lang_num_norm(lang) if lang and lang.lower() in CER_NUM_LANGS else None
+
+    def prep(text, is_ref):
+        if lang and is_ref:
+            text = strip_ref_paren_latin(text, lang)
+        return num_norm(f(text) if f else text)
+    rg = {k: prep(v, True) for k, v in _by_speaker(ref_lines).items()}
+    hg = {k: prep(v, False) for k, v in _by_speaker(hyp_sentences).items()}
+    rk, hk = list(rg), list(hg)
+    n = max(len(rk), len(hk))
+    rt = [rg[k] for k in rk] + [""] * (n - len(rk))
+    ht = [hg[k] for k in hk] + [""] * (n - len(hk))
+    total, assign = _assign_min([[levenshtein(r, h) for h in ht] for r in rt])
+    ref_chars = sum(len(r) for r in rt)
+    return {"cer": round(total / max(1, ref_chars), 4), "distance": total, "ref_chars": ref_chars,
+            "n_ref_speakers": len(rk), "n_hyp_speakers": len(hk),
+            "mapping": {rk[i]: (hk[assign[i]] if assign[i] < len(hk) else None) for i in range(len(rk))}}
+
+
+def cp_cer(ref_lines, hyp_sentences, lang=None):
+    """cp_cer_detail 的 cer (說明見那裡)；沒裝 cn2an 回傳 None。"""
+    d = cp_cer_detail(ref_lines, hyp_sentences, lang)
+    return None if d is None else d["cer"]
+
+
 # 事實比對另加的數字寫法 (只用在 fact_hits，cer_num 不變)：cn2an 不轉單獨的「百台」，「2百台」也不轉 (12-02 日文測試會議
 # SenseVoice 寫「百台で三日間」「サンプルを2百台」，事實「100台」「200」算沒抓到)。單獨的「千萬」「百萬」不換 (「千萬不要」)。
 _FACT_BARE_UNIT_RE = re.compile(r"(?<![零〇一二兩两三四五六七八九十百千萬万億亿0-9])([百千])(?=[台臺人名個个件位家張张輛辆])")
