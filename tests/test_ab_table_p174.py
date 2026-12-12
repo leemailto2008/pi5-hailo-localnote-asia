@@ -35,7 +35,7 @@ def put(tmp_path, name, rows):
 
 def test_parse_basic_and_loose():
     r = ab.parse_line("PS es_short orig A RESLICE 3-7 cer_num 0.0512 wer 0.1034")
-    assert r == {"name": "es_short", "pert": "orig", "arm": "A", "cer_num": 0.0512, "wer": 0.1034}
+    assert r == {"name": "es_short", "pert": "orig", "arm": "A", "cer_num": 0.0512, "wer": 0.1034, "lang": None}     # P174b：多了 lang 欄
     r = ab.parse_line("   PS   es_short    p1   B   RESLICE   4-9.5   extra  fields  here cer_num   0.05   wer   0.1  tail")
     assert (r["name"], r["pert"], r["arm"], r["cer_num"], r["wer"]) == ("es_short", "p1", "B", 0.05, 0.1)
     r = ab.parse_line("12:00:01 PS ko_short p2 C RESLICE x cer_num=3.5% wer=7.25%")

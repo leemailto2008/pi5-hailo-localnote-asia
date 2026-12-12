@@ -7,7 +7,12 @@
   同一個 (名稱, 擾動, 切法) 出現多次時取最後一行 (stderr 說重複幾筆)。
   對每份測資、每一組「左:右」印成對差 (左−右，負＝左邊誤差較低、較好)：平均 ± 標準差 (樣本標準差，n−1)、t 值 (平均／(標準差／√n))、左邊較好的場數、每個擾動的差。
   場數不足 (n<2) 或標準差 0 時 t 印 n/a。
-  量法 (--metric auto)：名稱裡有 zh／ja／ko／yue／cmn 這種語系字 (以 _ - 數字 . 分開，或開頭) 用 cer_num，其他用 wer；缺那一欄就用另一欄。
+  量法 (--metric auto)：先看行裡的 lang=xx (PC 的實際行有)：zh／ja／ko／yue／cmn (含 zh-TW、zh_cn 這種寫法) 用 cer_num，其他語系用 wer；
+  同一份測資的各行 lang= 不一致時印警告、用多數；整份測資都沒有 lang= 才看名稱 (有 zh／ja／ko／yue／cmn 這種字，以 _ - 數字 . 分開) ；缺那一欄就用另一欄。
+  略過的行：被打斷的 (PS … RESLICE STOP …) 和其他不是 PS 結果的行 (例 [pslice2 …]、ffmpeg 錯誤、PSLICE2 DONE) 各幾行，印在 stderr (空行不算)。
+  FLEURS 原音那場有時不在 .out 而在 JSON (欄位 cer_num、wer，可選 lang)：--json-runs 檔…；名稱、擾動、切法從檔名取：
+    <名稱>_<切法>_chunk<數字>.json，例 fslice1211/fleurs_es_A_chunk55.json → 名稱 fleurs_es、切法 A、擾動 orig (--json-pert 改)；
+    檔名不是這樣時用 --json-name／--json-arm (--json-pert) 指定 (一次給的檔共用)。重複時取最後 (JSON 在 .out 之後讀)，stderr 說明。
   單位 (--unit auto)：所有值都 ≤ 1 當成比例、差用百分點印 (×100)；有 >1 的值或帶 % 以外的大數當成已經是百分比。--unit frac／pct 強制。
   --pairs 預設 A:B,C:B (PC 的用法：A＝3–7 s、B＝4–9.5 s 切兩半 (多數語系現行)、C＝不切)，例 --pairs A:C。
 
@@ -35,6 +40,8 @@ _PS_RE = re.compile(r"(?<!\S)PS\s+(\S+)\s+(\S+)\s+(\S+)(?:\s+(.*))?$")
 _VAL = r"[=:\s]\s*([0-9]*\.?[0-9]+(?:[eE][-+]?\d+)?)\s*(%?)"
 _CER_RE = re.compile(r"(?<![\w])cer_num" + _VAL)
 _WER_RE = re.compile(r"(?<![\w])wer(?![\w])" + _VAL)
+_LANG_RE = re.compile(r"(?<![\w])lang=([A-Za-z][\w-]*)")
+_JSON_NAME_RE = re.compile(r"^(?P<name>.+?)_(?P<arm>[A-Za-z0-9])_chunk\d+(?:\.\d+)?$")
 
 
 def _value(rx, rest):
@@ -54,7 +61,21 @@ def parse_line(line):
     cer, wer = _value(_CER_RE, rest), _value(_WER_RE, rest)
     if cer is None and wer is None:
         return None
-    return {"name": m.group(1), "pert": m.group(2), "arm": m.group(3), "cer_num": cer, "wer": wer}
+    lm = _LANG_RE.search(rest)
+    return {"name": m.group(1), "pert": m.group(2), "arm": m.group(3), "cer_num": cer, "wer": wer, "lang": lm.group(1).lower() if lm else None}
+
+
+def classify_line(line):
+    """一行是什麼：'blank'、'ps' (有結果)、'stop' (PS … RESLICE STOP …，被打斷)、'other' (其他不是 PS 結果的行)。"""
+    t = line.strip()
+    if not t:
+        return "blank"
+    if parse_line(t):
+        return "ps"
+    m = _PS_RE.search(t)
+    if m and re.match(r"RESLICE\s+STOP\b", m.group(4) or ""):
+        return "stop"
+    return "other"
 
 
 def pair_stats(diffs):
@@ -69,16 +90,22 @@ def pair_stats(diffs):
     return out
 
 
-def metric_for(name, metric):
+def metric_for(name, metric, lang=None):
+    """量法：--metric 指定的；auto 先看 lang (zh／ja／ko／yue／cmn，含 zh-TW、zh_cn)，沒有 lang 才看名稱。"""
     if metric != "auto":
         return metric
+    if lang:
+        return "cer_num" if re.split(r"[-_]", lang.lower())[0] in CJK_TOKENS else "wer"
     toks = [t for t in re.split(r"[_\-.\d]+", name.lower()) if t]
     return "cer_num" if toks and (toks[0] in CJK_TOKENS or CJK_TOKENS & set(toks)) else "wer"
 
 
-def read_runs(paths):
-    """{(名稱, 擾動, 切法): 一行}，另回傳 (讀不了的檔數, 重複筆數, 讀到的 PS 行數)。"""
+def read_runs(paths, stats=None):
+    """{(名稱, 擾動, 切法): 一行}，另回傳 (讀不了的檔數, 重複筆數, 讀到的 PS 行數)。stats (dict) 會加上 stop、other (略過的行數)。"""
     runs, bad, dup, n = {}, 0, 0, 0
+    stats = stats if stats is not None else {}
+    stats.setdefault("stop", 0)
+    stats.setdefault("other", 0)
     for p in paths:
         try:
             if p == "-":
@@ -91,13 +118,61 @@ def read_runs(paths):
             bad += 1
             continue
         for line in text.splitlines():
-            r = parse_line(line)
-            if r:
+            kind = classify_line(line)
+            if kind in ("stop", "other"):
+                stats[kind] += 1
+            if kind == "ps":
+                r = parse_line(line)
                 n += 1
                 key = (r["name"], r["pert"], r["arm"])
                 dup += key in runs
                 runs[key] = r
     return runs, bad, dup, n
+
+
+def read_json_runs(paths, runs, name=None, pert="orig", arm=None):
+    """FLEURS 原音那場的 JSON (cer_num、wer，可選 lang) 併進 runs；回傳 (讀不了的檔數, 重複筆數)。"""
+    bad, dup = 0, 0
+    for p in paths:
+        try:
+            with open(p, encoding="utf-8-sig") as f:
+                d = json.load(f)
+            if not isinstance(d, dict):
+                raise ValueError("不是物件")
+            base = os.path.splitext(os.path.basename(p))[0]
+            m = _JSON_NAME_RE.match(base)
+            nm = name or (m.group("name") if m else None)
+            am = arm or (m.group("arm") if m else None)
+            if not nm or not am:
+                raise ValueError("檔名不是 <名稱>_<切法>_chunk<數字>.json，請用 --json-name 和 --json-arm 指定")
+            cer, wer = d.get("cer_num"), d.get("wer")
+            if not isinstance(cer, (int, float)) and not isinstance(wer, (int, float)):
+                raise ValueError("沒有 cer_num 也沒有 wer")
+            lang = d.get("lang")
+            key = (nm, pert, am)
+            dup += key in runs
+            runs[key] = {"name": nm, "pert": pert, "arm": am, "lang": lang.lower() if isinstance(lang, str) else None,
+                         "cer_num": float(cer) if isinstance(cer, (int, float)) else None,
+                         "wer": float(wer) if isinstance(wer, (int, float)) else None}
+        except (OSError, ValueError) as e:
+            print(f"讀不了 {p}：{type(e).__name__}: {e}", file=sys.stderr)
+            bad += 1
+    return bad, dup
+
+
+def name_langs(runs):
+    """{名稱: lang}：各行 lang= 取多數；不一致印警告。沒有 lang= 的名稱不在裡面。"""
+    from collections import Counter
+    votes = {}
+    for (name, _, _), r in runs.items():
+        if r.get("lang"):
+            votes.setdefault(name, Counter())[r["lang"]] += 1
+    out = {}
+    for name, c in votes.items():
+        out[name] = c.most_common(1)[0][0]
+        if len(c) > 1:
+            print(f"警告：{name} 各行的 lang= 不一致 ({', '.join(f'{k}×{v}' for k, v in c.most_common())})，用多數的 {out[name]}", file=sys.stderr)
+    return out
 
 
 def _scale(runs, unit):
@@ -117,12 +192,13 @@ def table(runs, pairs, metric, unit):
     """印表；回傳列數 (有資料的組合)。"""
     k = _scale(runs, unit)
     names = sorted({r[0] for r in runs})
+    langs = name_langs(runs)
     print(f"成對差＝左−右，單位：{'百分點' if k == 100.0 else '％ (原值)'}；負＝左邊誤差較低 (較好)；t＝平均／(標準差／√n)")
     print("| 測資 | 比較 | 量法 | 場數 | 平均差 | 標準差 | t | 左邊較好 | 每場 |\n|---|---|---|---|---|---|---|---|---|")
     rows = 0
     for name in names:
         for left, right in pairs:
-            m = metric_for(name, metric)
+            m = metric_for(name, metric, langs.get(name))
             perts = sorted({p for (n, p, a) in runs if n == name and a == left} & {p for (n, p, a) in runs if n == name and a == right})
             if not perts:
                 print(f"| {name} | {left}−{right} | {m} | 0 | 沒有 {left}、{right} 都有的擾動 | | | | |")
@@ -207,6 +283,10 @@ def main(argv=None):
     ap.add_argument("--pairs", default="A:B,C:B", help="左:右，逗號分開 (預設 A:B,C:B)")
     ap.add_argument("--metric", choices=("auto", "cer_num", "wer"), default="auto")
     ap.add_argument("--unit", choices=("auto", "frac", "pct"), default="auto")
+    ap.add_argument("--json-runs", nargs="+", default=[], metavar="JSON", help="FLEURS 原音那場的 JSON (cer_num、wer)，檔名 <名稱>_<切法>_chunk<數字>.json")
+    ap.add_argument("--json-name", default=None, help="--json-runs 的名稱 (檔名不合格式時)")
+    ap.add_argument("--json-arm", default=None, help="--json-runs 的切法 (檔名不合格式時)")
+    ap.add_argument("--json-pert", default="orig", help="--json-runs 的擾動名 (預設 orig)")
     ap.add_argument("--refine", nargs="+", default=None, metavar="REFINE_JSON", help="refine 結果 json (要 --fixture)")
     ap.add_argument("--fixture", default=None)
     ap.add_argument("--lang", default=None, help="refine 模式的語系 (預設用 fixture 的 lang)")
@@ -225,17 +305,23 @@ def main(argv=None):
         except (OSError, ValueError, KeyError) as e:
             print(f"讀不了 fixture：{type(e).__name__}: {e}", file=sys.stderr)
             return 1
-    if not a.files:
-        ap.error("請給 .out 檔或 --refine")
+    if not a.files and not a.json_runs:
+        ap.error("請給 .out 檔、--json-runs 或 --refine")
     try:
         pairs = [tuple(p.split(":", 1)) for p in a.pairs.split(",") if p]
         if not pairs or any(len(p) != 2 or not p[0] or not p[1] for p in pairs):
             raise ValueError
     except ValueError:
         ap.error("--pairs 格式是 左:右[,左:右…]")
-    runs, bad, dup, n = read_runs(a.files)
+    stats = {}
+    runs, bad, dup, n = read_runs(a.files, stats)
+    if a.json_runs:
+        jbad, jdup = read_json_runs(a.json_runs, runs, a.json_name, a.json_pert, a.json_arm)
+        bad, dup = bad + jbad, dup + jdup
+    if stats["stop"] or stats["other"]:
+        print(f"略過的行：被打斷 (RESLICE STOP) {stats['stop']} 行、其他不是 PS 結果的行 {stats['other']} 行；讀到 PS 結果 {n} 行", file=sys.stderr)
     if dup:
-        print(f"重複 {dup} 筆 (同名稱、擾動、切法)：取最後一行", file=sys.stderr)
+        print(f"重複 {dup} 筆 (同名稱、擾動、切法)：取最後一行 (JSON 在 .out 之後讀，所以 JSON 優先)", file=sys.stderr)
     if not runs:
         print("沒有讀到任何 PS 行", file=sys.stderr)
         return 1
