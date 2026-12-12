@@ -64,7 +64,7 @@ def cell(pref, lang, src, model, sv_on_bt=True, sv_available=True, qwen_availabl
 MATRIX = {
     ("M", "whisper", "auto"): ('whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7'),
     ("M", "whisper", "zh"): ('whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7'),
-    ("M", "whisper", "yue"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7'),
+    ("M", "whisper", "yue"): ('whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:3-7/3-7:7'),
     ("M", "whisper", "en"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
     ("M", "whisper", "ja"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7'),
     ("M", "whisper", "ko"): ('whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:3-7/3-7:7'),
@@ -196,7 +196,7 @@ def test_slicing_constants():
     assert (vp.LIVE_CHUNK_SEC, vp.LIVE_CHUNK_SEC_MEDIUM, vp.FIRST_SLICE_MAX_S) == (8.0, 5.5, 7.0)
     assert vp.LIVE_CHUNK_LANGS == ("zh", "auto")
     assert vp.LIVE_CHUNK_LANGS_BT == ("zh", "auto", "yue", "ja", "ko")
-    assert vp.LIVE_CHUNK_LANGS_DIGITAL == ("ko", "es")
+    assert vp.LIVE_CHUNK_LANGS_DIGITAL == ("ko", "es", "yue")
     assert vp.slice_bounds(8.0) == (4.0, 9.5) and vp.slice_bounds(8.0, first=True) == (5.0, 7.0)
     assert vp.slice_bounds(5.5) == (3.0, 7.0) and vp.slice_bounds(5.5, first=True) == (3.0, 7.0)
     assert vp.slice_window_bytes(9.5) == 304000 and vp.slice_window_bytes(7.0) == 224000

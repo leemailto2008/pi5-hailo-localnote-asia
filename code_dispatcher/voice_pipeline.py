@@ -122,7 +122,8 @@ def live_chunk_sec_usb(expected: str, whisper_model: str, language: str = "auto"
 #   (成對差 -4.66±1.07，5／5 場 3–7 s 較好)；差別幾乎都是長片整段漏掉。西文：FLEURS 西文 40 句 4 種擾動 3–7 s 8.13／8.97／8.76／10.53% WER
 #   vs 15.64／17.21／9.91／12.83% (成對差 -4.80±3.59，4／4)，es_short 單場 4.47 vs 7.56。中文 10 分 5 場只有 2 場較好 (-0.26±0.53) → 照舊 4–9.5 s；
 #   馬來／阿拉伯單場 3–7 s 較好但沒做擾動 → 照舊。
-LIVE_CHUNK_LANGS_DIGITAL = ("ko", "es")
+# 12-12：數位／檔案＋粵語也 3–7 s (會議測資 yue_short 原音＋4 擾動 A 對 B 5／5 較好、平均 -2.81 點、t≈-11；yue_talk 見 CLAUDE.md 重點十一)
+LIVE_CHUNK_LANGS_DIGITAL = ("ko", "es", "yue")
 DIGITAL_SOURCE_PROBE = "ln_null_sink.monitor"
 
 
