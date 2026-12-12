@@ -1532,7 +1532,8 @@ def split_by_windows(samples, sentences: List[Sentence], extractor, centroids: D
 
 
 def yue_fix_sentences(sentences: List[Sentence], language: str) -> None:
-    """粵語的繫詞「系」換回「係」(P172，yue_colloquial)：language 是 yue 時每句都換；auto 時只換有粵語專用字的句子；其他語系不動。"""
+    """粵語的繫詞「系」換回「係」(P172，yue_colloquial)：language 是 yue 時每句都換；auto 時逐句判斷 (yue_colloquial.auto_reason，
+    句子沒有 SenseVoice 的語言標記，只看專用字個數)；其他語系不動。"""
     for s in sentences:
         s.text = fix_for_language(s.text, language)
 

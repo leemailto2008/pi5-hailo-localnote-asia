@@ -114,8 +114,11 @@ def test_yue_always_fixes():
 
 
 def test_auto_needs_cantonese_only_chars():
-    assert yc.fix_for_language("佢系我朋友。", "auto") == "佢係我朋友。"            # 佢
-    assert yc.fix_for_language("系咪漏咗？", "auto") == "係咪漏咗？"                # 咗
+    # P172b：短段只有 1 個專用字不算 (P172 原本有就算)；2 個才算
+    assert yc.fix_for_language("佢系我朋友。", "auto") == "佢系我朋友。"            # 佢 1 個
+    assert yc.fix_for_language("系咪漏咗？", "auto") == "系咪漏咗？"                # 咗 1 個
+    assert yc.fix_for_language("佢系我朋友嚟㗎。", "auto") == "佢係我朋友嚟㗎。"    # 佢嚟㗎 3 個
+    assert yc.fix_for_language("系咪漏咗佢？", "auto") == "係咪漏咗佢？"            # 咗佢 2 個
     assert yc.fix_for_language("第一件事系網上訂書系統。", "auto") == "第一件事系網上訂書系統。"   # 沒有粵語專用字：不換 (已知會漏)
     assert yc.fix_for_language(ZH_TEXT, "auto") == ZH_TEXT                          # 判成中文／誤判成粵語的中文：沒有粵語專用字
     assert yc.fix_for_language(JA_TEXT, "auto") == JA_TEXT
@@ -241,9 +244,10 @@ def test_refine_zh_untouched(monkeypatch, tmp_path):
 
 
 def test_refine_auto_only_cantonese_sentences(monkeypatch, tmp_path):
-    rt = _refine_setup(monkeypatch, tmp_path, "auto", ["佢系我朋友", ZH_TEXT, "第一件事系網上訂書系統"])
+    # P172b：「佢系我朋友」只有 1 個專用字，auto 不換 (P172 原本會換)；「佢系我朋友嚟㗎」3 個照換
+    rt = _refine_setup(monkeypatch, tmp_path, "auto", ["佢系我朋友嚟㗎", ZH_TEXT, "第一件事系網上訂書系統", "佢系我朋友"])
     out = rt.refine("x.ogg")
-    assert [s["text"] for s in out["sentences"]] == ["佢係我朋友", rt.to_taiwan_traditional(ZH_TEXT), "第一件事系網上訂書系統"]
+    assert [s["text"] for s in out["sentences"]] == ["佢係我朋友嚟㗎", rt.to_taiwan_traditional(ZH_TEXT), "第一件事系網上訂書系統", "佢系我朋友"]
 
 
 def test_refine_language_override_to_yue(monkeypatch, tmp_path):

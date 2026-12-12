@@ -878,12 +878,15 @@ def speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: O
                         info_out: Optional[Dict[str, str]] = None,
                         sv_out: Optional[Dict[str, Any]] = None,
                         lang_guard: Optional[Any] = None, language: str = "auto", split_sec: Optional[float] = None) -> Optional[str]:
-    """錄音中的即時切片 (見 _speech_to_text_live)。語系是粵語時 (auto 時這段有粵語專用字)，繫詞「系」換回「係」(P172，yue_colloquial)；
-    其他語系原樣回傳。sv_out 裡的原始結果不改 (高精度稿從原始輸出重做，最後一樣會換)。"""
+    """錄音中的即時切片 (見 _speech_to_text_live)。語系是粵語時 (auto 時這片判成粵語，見 yue_colloquial.auto_reason)，
+    繫詞「系」換回「係」(P172)；其他語系原樣回傳。sv_out 裡的原始結果不改 (高精度稿從原始輸出重做，最後一樣會換)。
+    auto 時 SenseVoice 這片的語言標記 (sv_out 的 lang) 也算依據；改用 Whisper 文字的片、Qwen3-ASR、Whisper 沒有標記。"""
     from yue_colloquial import fix_for_language
-    text = _speech_to_text_live(audio_np, engine, cancellation_event, info_out=info_out, sv_out=sv_out,
+    out: Dict[str, Any] = sv_out if sv_out is not None else {}
+    text = _speech_to_text_live(audio_np, engine, cancellation_event, info_out=info_out, sv_out=out,
                                 lang_guard=lang_guard, language=language, split_sec=split_sec)
-    return fix_for_language(text, language) if text else text
+    sv_lang = out.get("lang", "") if out.get("use") != "whisper" else ""   # 只有 SenseVoice 的結果有 lang
+    return fix_for_language(text, language, sv_lang) if text else text
 
 
 def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: Optional[Any] = None,
