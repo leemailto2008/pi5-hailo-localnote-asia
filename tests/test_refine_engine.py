@@ -84,7 +84,8 @@ def test_decode_alt_engine_reuses_same_engine_live_text():
     assert stats == {"reused_slices": 2, "decoded_slices": 0}
 
 
-def test_decode_alt_engine_redecodes_other_engine_and_skips_quiet_slices():
+def test_decode_alt_engine_redecodes_other_engine_and_skips_quiet_slices(monkeypatch):
+    monkeypatch.setattr(rt, "REFINE_QWEN_GROUP_S", {})             # 不合併時的行為 (合併＋靜音片另外測)
     samples = np.concatenate([_loud(6.0), np.zeros(6 * SR, dtype=np.float32), _loud(6.0)])
     live = [{"s": 0, "n": 6 * SR, "wtext": "whisper 的字"},                 # 即時稿是 Hailo Whisper (沒有 eng)
             {"s": 6 * SR, "n": 6 * SR, "src": "other"},                     # 靜音片
@@ -117,6 +118,7 @@ def test_decode_alt_engine_whisper_only_uses_live_text():
 
 def test_decode_alt_engine_stops_and_uses_pause_slices_without_live(monkeypatch):
     samples = _loud(12.0)
+    monkeypatch.setattr(rt, "REFINE_QWEN_GROUP_S", {})             # 這裡只看 pause_slices (合併另外測)
     monkeypatch.setattr(rt, "pause_slices", lambda s: [(0, 6 * SR), (6 * SR, 12 * SR)])
     out = rt.decode_alt_engine(samples, "qwen06", None, "zh", transcribe_fn=lambda a, e, lang: "重新辨識")
     assert [(d[0], d[1], d[2]) for d in out] == [(0, 6 * SR, "重新辨識"), (6 * SR, 12 * SR, "重新辨識")]
@@ -139,6 +141,7 @@ def test_decode_alt_engine_groups_slices_only_when_redecoding(monkeypatch):
     seen = []
     fn = lambda a, e, lang: seen.append(len(a) // SR) or "字"   # noqa: E731
     stats = {}
+    monkeypatch.setattr(rt, "REFINE_QWEN_GROUP_S", {})
     rt.decode_alt_engine(samples, "qwen17", live, "zh", stats=stats, transcribe_fn=fn)
     assert seen == [5] * 6 and stats == {"reused_slices": 0, "decoded_slices": 6}         # 預設照舊
     monkeypatch.setattr(rt, "REFINE_QWEN_GROUP_S", {"*": 25.0})
@@ -154,6 +157,24 @@ def test_decode_alt_engine_groups_slices_only_when_redecoding(monkeypatch):
     seen.clear()
     rt.decode_alt_engine(_loud(60.0), "qwen06", [{"s": 0, "n": 60 * SR, "src": "tail"}], "zh", transcribe_fn=fn)
     assert len(seen) > 1 and max(seen) <= 15                                                  # 一大片照舊照停頓切開
+
+
+def test_grouping_keeps_quiet_slices_out(monkeypatch):
+    """合併時靜音片照舊不送，也不把前後的片接起來。"""
+    monkeypatch.setattr(rt, "REFINE_QWEN_GROUP_S", {"zh": 25.0})
+    samples = np.concatenate([_loud(6.0), _loud(6.0), np.zeros(6 * SR, dtype=np.float32), _loud(6.0)])
+    live = [{"s": i * 6 * SR, "n": 6 * SR, "wtext": "x"} for i in range(4)]
+    seen = []
+    rt.decode_alt_engine(samples, "qwen17", live, "zh", transcribe_fn=lambda a, e, lang: seen.append(len(a) // SR) or "字")
+    assert seen == [12, 6]
+
+
+def test_group_seconds_default_per_language():
+    """12-12 qgab 量出來的預設：中文 15 s、英西法 25 s、日文和沒量過的語系不合併；環境變數設 0 可全部關掉。"""
+    d = rt.parse_group_seconds(rt.REFINE_QWEN_GROUP_DEFAULT)
+    assert d == {"zh": 15.0, "en": 25.0, "es": 25.0, "fr": 25.0}
+    assert all(d.get(x, d.get("*", 0.0)) == 0.0 for x in ("ja", "ko", "yue", "ms", "ar", "auto"))
+    assert rt.parse_group_seconds("0") == {"*": 0.0}
 
 
 def test_group_seconds_setting_per_language(monkeypatch):

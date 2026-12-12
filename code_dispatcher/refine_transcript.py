@@ -283,7 +283,13 @@ def parse_group_seconds(value: str) -> Dict[str, float]:
     return out
 
 
-REFINE_QWEN_GROUP_S = parse_group_seconds(os.environ.get("PI5_REFINE_QWEN_GROUP_S", ""))
+# 12-12 .228 qgab (高精度稿 Qwen3-ASR-1.7B 從母帶重新辨識，同一份 wav，不合併／15／25 s；cer_num／cpCER／辨識秒數)：
+#   中文 10 分 2.01／1.76／1.81%，cpCER 49.45／49.35／49.40，1543／1375／1273 s → 15 s (同音字靠上下文改對)
+#   英文 en_long 0.07／0.07／0.07%，cpCER 30.40 都一樣，817／741／715 s；數字寫成字 85／42／36 處 → 25 s (辨識一樣、較快、較常寫阿拉伯數字)
+#   西文 es_short 7.04／6.45／4.55%、法文 fr_short 6.54／3.63／2.61%：差別幾乎都是數字寫成字 (quince／trente)，真錯持平 → 25 s
+#   日文 ja_short 1.23／1.85／2.92% (長片多錯「3階→産業」等) → 不合併；韓文、粵語、其他語系沒量過 → 不合併
+REFINE_QWEN_GROUP_DEFAULT = "zh=15,en=25,es=25,fr=25"
+REFINE_QWEN_GROUP_S = parse_group_seconds(os.environ.get("PI5_REFINE_QWEN_GROUP_S", REFINE_QWEN_GROUP_DEFAULT))
 
 
 def group_seconds_for(language: str) -> float:
@@ -578,7 +584,8 @@ def decode_alt_engine(samples, engine: str, live_text: Optional[Sequence[Dict[st
     n_slices, split_s = len(slices), ALT_SLICE_SPLIT_S
     group_s = group_seconds_for(language) if is_qwen and not same_engine else 0.0
     if group_s > 0:
-        slices = group_slices(slices, group_s)
+        # 靜音片照舊不送，也不併進前後的組 (拿掉之後前後就不相鄰，group_slices 不會跨過去)
+        slices = group_slices([(a, b) for a, b in slices if not live_slice_is_quiet(samples[a:b])], group_s)
         lives = [None] * len(slices)
         split_s = max(ALT_SLICE_SPLIT_S, group_s)
     worker = None
