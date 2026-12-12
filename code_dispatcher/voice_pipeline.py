@@ -84,7 +84,7 @@ LIVE_CHUNK_LANGS_BT = ("zh", "auto", "yue", "ja", "ko", "ar")
 
 def live_chunk_sec(engine: str, whisper_model: str, language: str = "auto", langs: Tuple[str, ...] = LIVE_CHUNK_LANGS) -> float:
     """藍牙／USB 收音的切片長度 (chunk_sec_bt／chunk_sec_usb)：預期的即時引擎是 Hailo Whisper、模型是 Medium、語系在 langs
-    (USB＝LIVE_CHUNK_LANGS 中文；藍牙＝LIVE_CHUNK_LANGS_BT 中日韓粵阿) → LIVE_CHUNK_SEC_MEDIUM，其他 LIVE_CHUNK_SEC。"""
+    (USB＝LIVE_CHUNK_LANGS_USB 中文、西文；藍牙＝LIVE_CHUNK_LANGS_BT 中日韓粵阿) → LIVE_CHUNK_SEC_MEDIUM，其他 LIVE_CHUNK_SEC。"""
     if engine == "whisper" and "medium" in (whisper_model or "").lower() and (language or "auto") in langs:
         return LIVE_CHUNK_SEC_MEDIUM
     return LIVE_CHUNK_SEC
@@ -103,6 +103,9 @@ def live_chunk_sec_bt(expected: str, whisper_model: str, language: str = "auto",
 # USB 收音 (12-11)：Whisper-Medium＋中文也用 3–7 s。.228 12-10 晚上 USB 麥克風 (GS3) 錄的三份 10 分中文母帶，同母帶離線重放 S0：
 #   3–7 s 7.80／7.25／8.71%、4–9.5 s＋切兩半 (原本，同數位) 8.96／10.17／11.13%、4–9.5 s 不切 8.11／9.37／—。
 # 只量過中文 → 一樣只給 LIVE_CHUNK_LANGS (zh／auto)；數位直送／檔案直送照舊 4–9.5 s。
+# 12-13：USB＋西文也 3–7 s (GS3 麥克風錄 es_short 母帶，原音＋4 擾動：3–7 s 對 4–9.5 s＋切兩半 WER 5／5 較好 -1.51 點 t≈-4.5、
+#   CER 5／5 -1.22；不切 1／5)。同一批 USB 母帶：韓 (3–7 s 平手 3／5)、日 (2／5) 維持 4–9.5 s＋切兩半；粵 4／5 但 1 場變差、補量中。
+LIVE_CHUNK_LANGS_USB = ("zh", "auto", "es")
 USB_SOURCE_PROBE = "alsa_input.usb"
 
 
@@ -116,7 +119,7 @@ def live_chunk_sec_usb(expected: str, whisper_model: str, language: str = "auto"
                        sv_available: bool = True, qwen_available: bool = True) -> float:
     """USB 收音的切片長度 (chunk_sec_usb)：和藍牙一樣看 USB 收音時實際會用的引擎 (選的引擎這台用不了會退回 Whisper)。"""
     engine = live_asr_engine(expected, USB_SOURCE_PROBE, sv_available=sv_available, qwen_available=qwen_available)
-    return live_chunk_sec(engine, whisper_model, language)
+    return live_chunk_sec(engine, whisper_model, language, LIVE_CHUNK_LANGS_USB)
 
 
 # 數位直送／檔案直送 (12-11)：Whisper-Medium＋韓文 3–7 s。FLEURS 韓文 40 句 (檔案)，原音＋4 種不改頻譜的小擾動 (音量 ×0.97／×1.01、
