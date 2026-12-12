@@ -125,7 +125,7 @@ def test_duplicate_runs_last_wins(tmp_path, capsys):
 
 def test_percent_values_not_rescaled(tmp_path, capsys):
     rows = [f"PS es_short {p} {arm} RESLICE x cer_num 1 wer {v}" for p, a, b in zip(PERT, A, B) for arm, v in (("A", a * 100), ("B", b * 100))]
-    ab.main([put(tmp_path, "x.out", rows), "--pairs", "A:B"])
+    ab.main([put(tmp_path, "x.out", rows), "--pairs", "A:B", "--unit", "pct"])      # P174c：不再靠值猜，輸入是百分比要明講 --unit pct
     assert "-2.80" in capsys.readouterr().out
 
 

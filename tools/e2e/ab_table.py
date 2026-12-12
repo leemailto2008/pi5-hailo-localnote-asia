@@ -11,9 +11,10 @@
   同一份測資的各行 lang= 不一致時印警告、用多數；整份測資都沒有 lang= 才看名稱 (有 zh／ja／ko／yue／cmn 這種字，以 _ - 數字 . 分開) ；缺那一欄就用另一欄。
   略過的行：被打斷的 (PS … RESLICE STOP …) 和其他不是 PS 結果的行 (例 [pslice2 …]、ffmpeg 錯誤、PSLICE2 DONE) 各幾行，印在 stderr (空行不算)。
   FLEURS 原音那場有時不在 .out 而在 JSON (欄位 cer_num、wer，可選 lang)：--json-runs 檔…；名稱、擾動、切法從檔名取：
-    <名稱>_<切法>_chunk<數字>.json，例 fslice1211/fleurs_es_A_chunk55.json → 名稱 fleurs_es、切法 A、擾動 orig (--json-pert 改)；
-    檔名不是這樣時用 --json-name／--json-arm (--json-pert) 指定 (一次給的檔共用)。重複時取最後 (JSON 在 .out 之後讀)，stderr 說明。
-  單位 (--unit auto)：所有值都 ≤ 1 當成比例、差用百分點印 (×100)；有 >1 的值或帶 % 以外的大數當成已經是百分比。--unit frac／pct 強制。
+    <名稱>_<切法>_chunk<數字>[_任何字].json，例 fslice1211/fleurs_es_A_chunk55.json → 名稱 fleurs_es、切法 A、擾動 orig (--json-pert 改)；
+    fleurs_fr_B_chunk8_split.json → 名稱 fleurs_fr、切法 B。檔名對不上時印錯誤 (含檔名)、最後回傳 1，不會悄悄略過；改用用 --json-name／--json-arm (--json-pert) 指定 (一次給的檔共用)。重複時取最後 (JSON 在 .out 之後讀)，stderr 說明。
+  單位：.out、JSON 的值一律當比例 (帶 % 的在解析時已除以 100；wer 本來就可以 >1，所以不能靠「值有沒有 >1」猜)，差和標準差乘 100、印百分點兩位小數。
+  輸入真的已經是百分比 (例 5.04 代表 5.04%) 時才給 --unit pct (不乘)。(P174c：auto 原本看全部資料最大值，有一場 wer >1 整張表就不乘 100。)
   --pairs 預設 A:B,C:B (PC 的用法：A＝3–7 s、B＝4–9.5 s 切兩半 (多數語系現行)、C＝不切)，例 --pairs A:C。
 
 二、refine 結果 json (--refine 檔… --fixture fixture.json [--lang zh])：每檔印整份 cer_num 和 cpCER (scoring.cp_cer：說話人分沒分對都算)、說話人數。
@@ -41,7 +42,7 @@ _VAL = r"[=:\s]\s*([0-9]*\.?[0-9]+(?:[eE][-+]?\d+)?)\s*(%?)"
 _CER_RE = re.compile(r"(?<![\w])cer_num" + _VAL)
 _WER_RE = re.compile(r"(?<![\w])wer(?![\w])" + _VAL)
 _LANG_RE = re.compile(r"(?<![\w])lang=([A-Za-z][\w-]*)")
-_JSON_NAME_RE = re.compile(r"^(?P<name>.+?)_(?P<arm>[A-Za-z0-9])_chunk\d+(?:\.\d+)?$")
+_JSON_NAME_RE = re.compile(r"^(?P<name>.+?)_(?P<arm>[A-Za-z0-9])_chunk\d+(?:\.\d+)?(?:_.*)?$")
 
 
 def _value(rx, rest):
@@ -126,6 +127,7 @@ def read_runs(paths, stats=None):
                 n += 1
                 key = (r["name"], r["pert"], r["arm"])
                 dup += key in runs
+                r["src"] = p
                 runs[key] = r
     return runs, bad, dup, n
 
@@ -150,8 +152,10 @@ def read_json_runs(paths, runs, name=None, pert="orig", arm=None):
                 raise ValueError("沒有 cer_num 也沒有 wer")
             lang = d.get("lang")
             key = (nm, pert, am)
-            dup += key in runs
-            runs[key] = {"name": nm, "pert": pert, "arm": am, "lang": lang.lower() if isinstance(lang, str) else None,
+            if key in runs:
+                dup += 1
+                print(f"重複：{p} 和 {runs[key].get('src', '?')} 都是 {nm} {pert} {am}，取 {p} (最後讀的)", file=sys.stderr)
+            runs[key] = {"src": p, "name": nm, "pert": pert, "arm": am, "lang": lang.lower() if isinstance(lang, str) else None,
                          "cer_num": float(cer) if isinstance(cer, (int, float)) else None,
                          "wer": float(wer) if isinstance(wer, (int, float)) else None}
         except (OSError, ValueError) as e:
@@ -176,12 +180,8 @@ def name_langs(runs):
 
 
 def _scale(runs, unit):
-    if unit == "frac":
-        return 100.0
-    if unit == "pct":
-        return 1.0
-    vals = [v for r in runs.values() for v in (r["cer_num"], r["wer"]) if v is not None]
-    return 100.0 if vals and max(vals) <= 1.0 else 1.0
+    """差乘幾倍變成百分點：值是比例 (預設，auto＝frac) 乘 100；--unit pct (輸入已經是百分比) 不乘。不看資料內容猜 (wer 可以 >1)。"""
+    return 1.0 if unit == "pct" else 100.0
 
 
 def _f(v, fmt):
@@ -193,7 +193,7 @@ def table(runs, pairs, metric, unit):
     k = _scale(runs, unit)
     names = sorted({r[0] for r in runs})
     langs = name_langs(runs)
-    print(f"成對差＝左−右，單位：{'百分點' if k == 100.0 else '％ (原值)'}；負＝左邊誤差較低 (較好)；t＝平均／(標準差／√n)")
+    print(f"成對差＝左−右，單位：{'百分點' if k == 100.0 else '百分點 (輸入已是百分比，不乘)'}；負＝左邊誤差較低 (較好)；t＝平均／(標準差／√n)")
     print("| 測資 | 比較 | 量法 | 場數 | 平均差 | 標準差 | t | 左邊較好 | 每場 |\n|---|---|---|---|---|---|---|---|---|")
     rows = 0
     for name in names:
@@ -282,7 +282,8 @@ def main(argv=None):
     ap.add_argument("files", nargs="*", help="PS 行的 .out 檔 (-＝stdin)")
     ap.add_argument("--pairs", default="A:B,C:B", help="左:右，逗號分開 (預設 A:B,C:B)")
     ap.add_argument("--metric", choices=("auto", "cer_num", "wer"), default="auto")
-    ap.add_argument("--unit", choices=("auto", "frac", "pct"), default="auto")
+    ap.add_argument("--unit", choices=("auto", "frac", "pct"), default="auto",
+                    help="auto／frac＝輸入是比例、差乘 100 印百分點 (預設)；pct＝輸入已經是百分比、不乘")
     ap.add_argument("--json-runs", nargs="+", default=[], metavar="JSON", help="FLEURS 原音那場的 JSON (cer_num、wer)，檔名 <名稱>_<切法>_chunk<數字>.json")
     ap.add_argument("--json-name", default=None, help="--json-runs 的名稱 (檔名不合格式時)")
     ap.add_argument("--json-arm", default=None, help="--json-runs 的切法 (檔名不合格式時)")
