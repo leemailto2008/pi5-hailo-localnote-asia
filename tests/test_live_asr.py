@@ -193,6 +193,8 @@ def test_digital_short_slices_for_korean():
     assert vp.live_chunk_sec_digital("qwen06", M, "ko", qwen_available=False) == 5.5     # 回退到 Whisper 也一樣
     assert vp.live_chunk_sec_digital("sensevoice", M, "ko") == 8.0                       # SenseVoice 照常
     assert vp.live_chunk_sec_digital("whisper", M, "yue") == 5.5                          # 12-12 粵語 (yue_short 5／5)
-    for lang in ("auto", "zh", "en", "ja", "fr", "ms", "ar"):
+    for lang in ("ms", "ar"):                                                             # 12-13 馬來、阿拉伯 (ms_short／ar_short 5／5)
+        assert vp.live_chunk_sec_digital("whisper", M, lang) == 5.5, lang
+    for lang in ("auto", "zh", "en", "ja", "fr"):
         assert vp.live_chunk_sec_digital("whisper", M, lang) == 8.0, lang
     assert vp.live_chunk_sec_digital("whisper", "Whisper-Small.hef", "ko") == 8.0
