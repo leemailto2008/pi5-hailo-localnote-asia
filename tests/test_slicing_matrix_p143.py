@@ -71,7 +71,7 @@ MATRIX = {
     ("M", "whisper", "fr"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
     ("M", "whisper", "es"): ('whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:3-7/3-7:7'),
     ("M", "whisper", "ms"): ('whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:3-7/3-7:7'),
-    ("M", "whisper", "ar"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
+    ("M", "whisper", "ar"): ('whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:3-7/3-7:7'),
     ("M", "sensevoice", "auto"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
     ("M", "sensevoice", "zh"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
     ("M", "sensevoice", "yue"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
@@ -81,7 +81,7 @@ MATRIX = {
     ("M", "sensevoice", "fr"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
     ("M", "sensevoice", "es"): ('whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:3-7/3-7:7'),
     ("M", "sensevoice", "ms"): ('whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:3-7/3-7:7'),
-    ("M", "sensevoice", "ar"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
+    ("M", "sensevoice", "ar"): ('whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:3-7/3-7:7'),
     ("M", "qwen06", "auto"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("M", "qwen06", "zh"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("M", "qwen06", "yue"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
@@ -196,7 +196,7 @@ def test_slicing_constants():
     assert (vp.LIVE_CHUNK_SEC, vp.LIVE_CHUNK_SEC_MEDIUM, vp.FIRST_SLICE_MAX_S) == (8.0, 5.5, 7.0)
     assert vp.LIVE_CHUNK_LANGS == ("zh", "auto")
     assert vp.LIVE_CHUNK_LANGS_BT == ("zh", "auto", "yue", "ja", "ko")
-    assert vp.LIVE_CHUNK_LANGS_DIGITAL == ("ko", "es", "yue", "ms")
+    assert vp.LIVE_CHUNK_LANGS_DIGITAL == ("ko", "es", "yue", "ms", "ar")
     assert vp.slice_bounds(8.0) == (4.0, 9.5) and vp.slice_bounds(8.0, first=True) == (5.0, 7.0)
     assert vp.slice_bounds(5.5) == (3.0, 7.0) and vp.slice_bounds(5.5, first=True) == (3.0, 7.0)
     assert vp.slice_window_bytes(9.5) == 304000 and vp.slice_window_bytes(7.0) == 224000
