@@ -348,6 +348,44 @@ except ImportError:
                            fr_num_norm, mixed_cjk_int, ms_num_norm)
 
 
+# ---- 西、法文 wer_num 用 (P173)：產品的 fr／es_num_norm (num_words.py，P109／P153) 再補它漏掉的寫法。只統一寫法、不判對錯，兩邊同一套。
+ESFR_WER_NORM = True      # False＝照舊直接用 fr_num_norm／es_num_norm (rescore_esfr.py 在同一個樹裡切換新舊)
+_FR_REGION = {"septante": "soixante-dix", "huitante": "quatre-vingt", "octante": "quatre-vingt", "nonante": "quatre-vingt-dix"}
+_FR_ORD = {"unième": "un", "deuxième": "deux", "troisième": "trois", "quatrième": "quatre", "cinquième": "cinq", "sixième": "six",
+           "septième": "sept", "huitième": "huit", "neuvième": "neuf", "dixième": "dix", "onzième": "onze", "douzième": "douze",
+           "treizième": "treize", "quatorzième": "quatorze", "quinzième": "quinze", "seizième": "seize", "vingtième": "vingt",
+           "trentième": "trente", "quarantième": "quarante", "cinquantième": "cinquante", "soixantième": "soixante",
+           "centième": "cent", "millième": "mille"}
+_FR_ORD_MARK = "\ue003"      # 序數詞換成基數後留的記號 (讓「vingt-deux」不接到後面)，數字轉完拿掉
+
+
+def fr_wer_norm(text: str, keep_articles: bool = False) -> str:
+    """法文 wer_num 用 (P173)：fr_num_norm 加 (1) septante／huitante／octante／nonante (比、瑞，換成 soixante-dix／quatre-vingt／quatre-vingt-dix 再轉，
+    septante-cinq → 75)；(2) 序數詞 deuxième／vingt-deuxième／trente et unième／premier(ère)(s) → 數字 (premier ministre、second／seconde 不動：
+    有一般字的意思)；(3) 「six %」(字後面接 %) → 6 pourcent，冪等。冠詞 un／une 照 fr_num_norm 兩邊都換 1 (不換的話，一邊寫 un 一邊寫 1 會多算錯字)；
+    keep_articles=True 才照產品翻譯用的規則 (冠詞、序數詞原樣；vingt et un 仍是 21)。"""
+    t = unicodedata.normalize("NFKC", text or "").lower().replace("\u2019", "'")
+    if keep_articles:
+        return fr_num_norm(t, required=True)
+    t = re.sub(r"(?<![^\W\d_])(" + "|".join(_FR_REGION) + r")(?![^\W\d_])", lambda m: _FR_REGION[m.group(1)], t)
+    t = re.sub(r"(?<![^\W\d_])([^\W\d_]+ièmes?)(?![^\W\d_])",
+               lambda m: _FR_ORD[m.group(1).rstrip("s") if m.group(1).endswith("s") else m.group(1)] + _FR_ORD_MARK
+               if (m.group(1).rstrip("s") if m.group(1).endswith("s") else m.group(1)) in _FR_ORD else m.group(1), t)
+    t = re.sub(r"(?<![^\W\d_])premi(?:er|ère|ers|ères)(?![^\W\d_])(?!\s+ministres?\b)", "1", t)
+    t = re.sub(r"\b(\d+)ere\b", r"\1", t)
+    t = fr_num_norm(t).replace(_FR_ORD_MARK, "")
+    t = re.sub(r"(?<=\d)\s*%", " pourcent", t)
+    return re.sub(r" {2,}", " ", t).strip()
+
+
+def es_wer_norm(text: str, keep_articles: bool = False) -> str:
+    """西文 wer_num 用 (P173)：es_num_norm 加不換行空白、窄不換行空白、細空白的千分位 (800 000 → 800000)；一般空白不當千分位 (P153 的決定)。
+    其他 (veintidós、treinta y dos、doscientas、primero／1.º、por ciento) es_num_norm 本來就有。冠詞 uno／un／una 照產品兩邊都換 1；
+    keep_articles=True 才照產品翻譯用的規則 (冠詞、序數詞原樣)。"""
+    t = re.sub(r"(?<=\d)[\u00a0\u202f\u2009](?=\d{3}\b)", "", text or "")
+    return es_num_norm(t, required=keep_articles)
+
+
 # ---- 阿拉伯文 (先做 _AR_NORM：hamza 的 alef 都算 ا、ى 算 ي、東阿拉伯數字算阿拉伯數字；母音符號拿掉)
 _AR_HARAKAT_RE = re.compile(r"[ً-ْٰـ]")
 _AR_PERSIAN_DIGITS = str.maketrans({chr(0x06F0 + i): str(i) for i in range(10)})
@@ -906,14 +944,17 @@ def yue_num_norm(text: str) -> str:
     return re.sub(r"百分之\s?(\d+)", r"\1%", t)
 
 
-_LANG_NUM_NORM = {"en": en_num_norm, "fr": fr_num_norm, "es": es_num_norm, "ms": ms_num_norm, "ar": ar_wer_norm, "ko": ko_num_norm,
+_LANG_NUM_NORM = {"en": en_num_norm, "fr": fr_wer_norm, "es": es_wer_norm, "ms": ms_num_norm, "ar": ar_wer_norm, "ko": ko_num_norm,
                   "ja": ja_num_norm, "yue": yue_num_norm}
 CER_NUM_LANGS = ("ko", "ja", "yue")      # 不用空白分字、cer_num 給 lang 時要先統一數字寫法的語系 (P162、P164)；中文沒有
 
 
 def lang_num_norm(lang):
     """依語系挑 wer_num 的數字寫法統一 (P153)；不認得的語系照原本用 en_num_norm。阿拉伯文另外統一書寫變體 (ar_wer_norm，P154)。"""
-    return _LANG_NUM_NORM.get((lang or "").lower(), en_num_norm)
+    f = _LANG_NUM_NORM.get((lang or "").lower(), en_num_norm)
+    if not ESFR_WER_NORM:                                   # P173 的新舊切換 (比較用)
+        return {fr_wer_norm: fr_num_norm, es_wer_norm: es_num_norm}.get(f, f)
+    return f
 
 
 def num_norm(text: str) -> str:
