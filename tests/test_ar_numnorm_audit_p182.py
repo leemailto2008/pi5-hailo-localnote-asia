@@ -212,8 +212,10 @@ def test_candidate_fixes_ordinal_teens_and_tens(text, exp):
     assert aud.candidate_norm(text) == exp
 
 
-def test_current_gets_ordinal_wrong():
-    assert scoring.ar_wer_norm("الخامس عشر") == "الخامس 10"          # 現行：值錯 (這就是候選要修的點)
+def test_current_gets_ordinal_right_after_p182b():
+    """P182b 把序數修正收進 scoring.py 之後：現行版也換對 (修正前是「الخامس 10」，值錯)。"""
+    assert scoring.ar_wer_norm("الخامس عشر") == "15"
+    assert scoring.ar_wer_norm("الثامن والعشرين") == "28"
 
 
 @pytest.mark.parametrize("text", [
@@ -237,11 +239,13 @@ def test_candidate_same_as_current_on_repo_fixture():
     assert aud.candidate_norm(ref) == scoring.ar_wer_norm(ref)
 
 
-def test_candidate_makes_ordinal_hyp_match_digit_ref():
+def test_current_and_candidate_both_make_ordinal_hyp_match_digit_ref():
+    """P182b 之後現行版和候選版都對上；--candidate 保留，序數那一步冪等，套兩次結果相同。"""
     _rapidfuzz()
     ref, hyp = "قررنا في 15 مارس", "قررنا في الخامس عشر مارس"
-    assert aud.metrics(ref, hyp, aud.current_norm)["wer_num"] > 0
+    assert aud.metrics(ref, hyp, aud.current_norm)["wer_num"] == 0
     assert aud.metrics(ref, hyp, aud.candidate_norm)["wer_num"] == 0
+    assert aud.candidate_norm(hyp) == scoring.ar_wer_norm(hyp)
 
 
 # ---- 探針與主程式
