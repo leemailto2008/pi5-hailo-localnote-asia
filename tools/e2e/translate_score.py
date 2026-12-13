@@ -10,7 +10,7 @@
    夾法／西／馬來文 (residue_latin，功能詞判斷)。舊欄位照舊。
 4. 數字漏網 (P179，num_leak／num_leak_ratio／num_leak_list，表格最後一欄)：產品的原則是數值對不上就保留原文 (numbers_ok)，但守門之後還有 postfix 等後處理，
    最後輸出的譯文仍可能和原文數字對不上；這項把這種段數出來。
-   檢查範圍 (分母)：有翻出來 (out 非空)、產品沒有記 kept (任何原因)、不是照抄 (_copied：原文本來就是目標語言) 的段。
+   檢查範圍 (分母)：有翻出來 (out 非空)、產品沒有記 kept (任何原因)、譯文不等於原文 (_same；含照抄、舊檔沒記 kept 的保留原文) 的段。
    判斷：產品實際的守門 tt._numbers_ok_for(原文, 最後的譯文, 段的 target)＝False 就算漏網 (先 prepare_source，外語原文走 _foreign_check＋譯文整串讀法)；
    取不到時退回 numbers_ok(原文, 譯文)，stderr 說明一次。這項量的是「後處理把守門會擋的段放出去」。
    注意守門只看原文的數譯文有沒有 (單向)：譯文純多一個數字不算 (產品另有 invented_in_translation)。
@@ -282,8 +282,10 @@ def num_leaked(seg):
 
 
 def num_checked(seg):
-    """要不要檢查：有翻出來、產品沒記 kept (任何原因)、不是照抄 (原文本來就是目標語言)。"""
-    return bool(_text(seg, "out").strip()) and not seg.get("kept") and not _copied(seg)
+    """要不要檢查：有翻出來、產品沒記 kept (任何原因)、譯文不等於原文。
+    P179b (12-13 PC 收件)：舊的 *.live_tr.json (11 月) 保留原文的段沒有 kept 欄位、只有 out＝src，原本會被算成漏網
+    (.cc_scratch/ltr 77 份 173 段裡大半是這種)；譯文＝原文 (_same，含照抄) 就是顯示原文，不檢查。"""
+    return bool(_text(seg, "out").strip()) and not seg.get("kept") and not _same(seg)
 
 
 # ---------- 整份
