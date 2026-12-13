@@ -587,11 +587,24 @@ def ar_text_norm(text: str, taa_marbuta: bool = True, hamza: bool = False) -> st
     return re.sub(r"[ \t]{2,}", " ", t).strip()
 
 
+# 序數十幾／幾十幾 (P182)：「الخامس عشر」(15 號)、「الثامن والعشرين」(28 號)。原本只有 عشر 被換成 10 →「الخامس 10」(值錯，也對不上參考稿的「15」)。
+_AR_ORD_UNITS = {"حادي": 1, "ثاني": 2, "ثالث": 3, "رابع": 4, "خامس": 5, "سادس": 6, "سابع": 7, "ثامن": 8, "تاسع": 9}
+_AR_ORD_RE = "|".join(_AR_ORD_UNITS)
+_AR_ORD_TEEN = re.compile(r"(?<![^\W\d_])ال(" + _AR_ORD_RE + r")ه?\s+عشر(?:ه)?(?![^\W\d_])")
+_AR_ORD_TENS = re.compile(r"(?<![^\W\d_])ال(" + _AR_ORD_RE + r")ه?\s+و\s*ال(عشرين|ثلاثين)(?![^\W\d_])")
+
+
+def _ar_ordinal_num(t1: str) -> str:
+    """t1＝ar_text_norm 之後 (ة 已是 ه)：序數＋عشر(ة) → 11–19；序數＋و＋ال(عشرين／ثلاثين) → 21–29、31–39。單獨的序數不動。"""
+    t = _AR_ORD_TEEN.sub(lambda m: str(10 + _AR_ORD_UNITS[m.group(1)]), t1)
+    return _AR_ORD_TENS.sub(lambda m: str((2 if m.group(2) == "عشرين" else 3) * 10 + _AR_ORD_UNITS[m.group(1)]), t)
+
+
 def ar_wer_norm(text: str) -> str:
     """阿拉伯文 wer_num 用：書寫變體統一 (ar_text_norm，P154；ة → ه 開、hamza 座關) → 數字寫法統一 (ar_num_norm，P153) →
     再統一一次。前面那次：看不見的字元夾在數字和「%」之間 (「0\u200f%」) 時 ar_num_norm 認不出百分比 (hypothesis 冪等抓到)；
     後面那次：ar_num_norm 補上的「بالمئة」要再換成 ه。"""
-    return ar_text_norm(ar_num_norm(ar_text_norm(text)))
+    return ar_text_norm(ar_num_norm(_ar_ordinal_num(ar_text_norm(text))))
 
 
 # ---- 韓文 (P162)：評分用，和 num_words.ko_num_norm (翻譯的數字保護用) 是兩份，這份比較嚴格。
