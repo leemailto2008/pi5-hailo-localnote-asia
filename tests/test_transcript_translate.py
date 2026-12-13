@@ -1,5 +1,6 @@
 """完整逐字稿翻譯 (transcript_translate)：切單位、保留說話人、已是目標語言照抄、對不上的單位重翻、錄音開始時停下。"""
 import asyncio
+import logging
 import re
 import sys
 import types
@@ -143,7 +144,8 @@ def test_number_values_and_prepare_source():
     assert not tt.numbers_ok(tt.prepare_source("預算200萬", "en"), "Budget 200,000")
 
 
-def test_wrong_number_is_retried_then_source_kept(monkeypatch):
+def test_wrong_number_is_retried_then_source_kept(monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
     calls = []
 
     async def complete(prompt, target, num_predict, *, hailo_only, cpu_first, should_stop):
@@ -157,6 +159,7 @@ def test_wrong_number_is_retried_then_source_kept(monkeypatch):
     assert lines[2] == "• 好的12人"                      # 「ok 好的12人」幾乎還是中文：保留原文
     assert res["number_fallback_units"] == 1 and res["fallback_units"] == 1
     assert any("2,000,000" in p for p in calls)          # 送模型的是換算好的阿拉伯數字
+    assert any("數值都不對" in r.getMessage() and "Budget 200,000" in r.getMessage() for r in caplog.records)   # 12-13：被擋的譯文記進 log
 
 
 def test_minutes_translation_lines_headers_empty_items_and_foreign_lines(monkeypatch):

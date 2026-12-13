@@ -1840,6 +1840,10 @@ async def _translate_flat(flat: Sequence[str], target: str,
             elif any(t and not _numbers_ok_for(src, t, target) for t in (got.get(n), single, other)) and not any(
                     t and _numbers_ok_for(src, t, target) for t in (got.get(n), single, other)):
                 stats["number_fallback_units"] += 1   # 數值都不對：保留原文，不讓錯的數字出現
+                # 12-13：記下被擋的譯文 (只記 journal)。要量「守門擋錯」(例：22人 → Twenty-two people，數字詞不算數值) 得看到原始譯文，
+                #   *.live_tr.json 只存保留後的原文。
+                logger.info("[Translate] 數值都不對，保留原文：%r → %r", src[:80],
+                            [t[:120] for t in (got.get(n), single, other) if t])
             else:
                 stats["fallback_units"] += 1
         return True
