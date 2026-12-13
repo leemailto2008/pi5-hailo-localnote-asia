@@ -15,6 +15,10 @@ FLEURS 粵語 (書面語) 0／0。反例「系統」5、「系列」1 都沒動�
 - 每個詞為什麼收、為什麼不收，見 mac_reports/P172-localnote-yue-hai.md。
 只換「系」一個字，其他字一律不動；做兩次結果相同。
 
+P172c (12-13)：粵語「動詞＋返」(＝回、再) 被寫成「反」的固定錯法也換回 (FAN_FIXES)：剩反、傾反、總結反、講反聲。
+.228 全部已存輸出 (SenseVoice、Qwen3-ASR，數位／藍牙／USB) 這 4 種共 30 多處，對照參考稿全是「返」，沒有一處是「反」的正確用法；
+「總結反思／反省／反饋…」不換。「擺反」(擺反咗＝放反了) 和「講反」單獨 (講反咗＝說反了) 有正確用法，不收。
+
 語系 (asr_language)：yue 一律換；zh、ja、ko、en 等其他語系一律原樣回傳；auto 看這一段的粵語專用字 (YUE_ONLY_CHARS) 夠不夠多
 (P172b，見 yue_reason 和下面的門檻)。只有 1 個專用字不算：P172 原本「有就算」，PC 在 .228 重放時，中文 30 分鐘會議
 (night9_m30，auto，5865 字) 只因辨識雜訊「固固固固囉」的 1 個「囉」，整份被當粵語，「管理系練系統」被改成「管理係練」。
@@ -70,9 +74,24 @@ def _kept(text: str) -> set:
     return keep
 
 
+# P172c：「動詞＋返」寫成「反」的固定錯法 (見上面說明)；(regex, 換成)。
+FAN_FIXES: Tuple[Tuple[str, str], ...] = (
+    ("剩反", "剩返"),
+    ("傾反", "傾返"),
+    ("總結反(?![思省饋應映對覆而])", "總結返"),
+    ("講反聲", "講返聲"),
+)
+_FAN_RES = tuple((re.compile(p), r) for p, r in FAN_FIXES)
+
+
 def yue_colloquial_fix(text: str) -> str:
-    """粵語辨識稿：例外詞以外的「系」換成「係」。沒有「系」時原樣回傳。"""
-    if not text or "系" not in text:
+    """粵語辨識稿：例外詞以外的「系」換成「係」；「剩反、傾反、總結反、講反聲」換回「返」(P172c)。都沒有時原樣回傳。"""
+    if not text:
+        return text
+    if "反" in text:
+        for rx, rep in _FAN_RES:
+            text = rx.sub(rep, text)
+    if "系" not in text:
         return text
     keep = _kept(text)
     return "".join("係" if c == "系" and i not in keep else c for i, c in enumerate(text))
@@ -120,6 +139,6 @@ def yue_reason(text: str, language: str, sv_lang: str = "") -> str:
 
 def fix_for_language(text: str, language: str, sv_lang: str = "") -> str:
     """language＝語音語系設定 (asr_language)：yue 一律修；auto 只修判成粵語的段 (auto_reason)；其他語系原樣回傳。"""
-    if not text or "系" not in text:
+    if not text or ("系" not in text and "反" not in text):
         return text
     return yue_colloquial_fix(text) if yue_reason(text, language, sv_lang) else text
