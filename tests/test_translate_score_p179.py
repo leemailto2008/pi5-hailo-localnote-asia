@@ -50,19 +50,35 @@ def test_missing_source_number_counted():
     assert leak([seg("共 22 個", "There are many")]) == (1, 1, [0])
 
 
-def test_en_compound_not_counted():
-    assert leak([seg("22 人", "Twenty-two people"), seg("200 台", "two hundred units"), seg("一百五十個", "one hundred and fifty items")]) == (0, 3, [])
-    assert leak([seg("22 人", "Twenty-three people")]) == (1, 1, [0])
+def test_english_source_number_words_to_zh_not_counted():
+    # 原文英文「Twenty-two people」、譯文中文「22 人」、target zh：產品判 True
+    assert leak([seg("Twenty-two people", "22 人", target="zh")]) == (0, 1, [])
+    assert leak([seg("Twenty-two people", "23 人", target="zh")]) == (1, 1, [0])
 
 
-def test_en_compound_big_numbers_printed_as_integers():
-    assert ts._num_str(1e6) == "1000000" and ts._num_str(22.0) == "22" and ts._num_str(2.5) == "2.5"
-    assert leak([seg("共 1000000 人", "one million people")])[0] == 0
-    assert leak([seg("共 150000 人", "one hundred and fifty thousand people")])[0] == 0
+def test_uses_product_guard_not_plain_numbers_ok():
+    # 「加裝十0只警示燈」→ install 10 warning lights：產品的守門 (prepare_source) 放行，numbers_ok 會判 False
+    src, out = "加裝十0只警示燈", "install 10 warning lights"
+    assert ts.tt._numbers_ok_for(src, out, "en") is True and ts.tt.numbers_ok(src, out) is False
+    assert leak([seg(src, out)]) == (0, 1, [])
 
 
-def test_compound_only_for_english_target():
-    assert leak([seg("22 人", "Twenty-two personas", target="es")])[0] == 1
+def test_target_passed_to_guard(monkeypatch):
+    seen = []
+    monkeypatch.setattr(ts.tt, "_numbers_ok_for", lambda s, o, t: seen.append(t) or True)
+    leak([seg("a 1", "b 1", target="es"), seg("a 1", "b 1", target="zh")])
+    leak([seg("a 1", "b 1", target="zh")], live_tr_engine="whisper")
+    assert seen == ["es", "zh", "en"]
+
+
+def test_fallback_to_numbers_ok_with_one_stderr_note(monkeypatch, capsys):
+    monkeypatch.delattr(ts.tt, "_numbers_ok_for")
+    monkeypatch.setattr(ts, "_FALLBACK_NOTED", False)
+    assert leak([seg("加裝十0只警示燈", "install 10 warning lights"), seg("共 22 個", "23 items")]) == (2, 2, [0, 1])   # 退回後前一段被算進去
+    err = capsys.readouterr().err
+    assert err.count("找不到 transcript_translate._numbers_ok_for") == 1 and "numbers_ok" in err
+    leak([seg("共 22 個", "23 items")])
+    assert "找不到" not in capsys.readouterr().err
 
 
 def test_kept_segment_not_counted():
@@ -81,7 +97,8 @@ def test_empty_out_not_counted_in_denominator():
 
 def test_whisper_engine_target_is_en():
     # Whisper 引擎：沒翻成的段 target 記 zh，score() 已改成 en，所以英文數字詞也認
-    assert leak([seg("22 人", "Twenty-two people", target="zh")], live_tr_engine="whisper") == (0, 1, [])
+    assert leak([seg("5 個", "5 items", target="zh")], live_tr_engine="whisper") == (0, 1, [])
+    assert leak([seg("5 個", "6 items", target="zh")], live_tr_engine="whisper") == (1, 1, [0])
 
 
 def test_ratio_and_json_fields(tmp_path, capsys):
@@ -135,7 +152,7 @@ def test_scan_num_english_translation_shows_compound(tmp_path, capsys):
     p = write(tmp_path, dump([seg("共 22 人，5 個", "Twenty-two people, 6 items")]))
     ts.main([p, "--scan-num"])
     out = capsys.readouterr().out
-    assert "原文數字 ['22', '5']" in out and "'22'" in out and "'6'" in out
+    assert "原文數字 ['22', '5']" in out and "譯文數字 ['2', '6', '20', '22']" in out
 
 
 def test_scan_num_limit_and_other_count(tmp_path, capsys):
@@ -153,12 +170,10 @@ def test_scan_num_nothing_to_list(tmp_path, capsys):
 
 
 def test_no_effect_on_existing_columns(tmp_path):
-    r = ts.score(dump([seg("共 22 個", "共 22 個", kept="numbers"), seg("22 人", "Twenty-two people")]))
+    r = ts.score(dump([seg("共 22 個", "共 22 個", kept="numbers"), seg("Twenty-two people", "22 人", target="zh")]))
     assert r["kept"] == 1 and r["kept_v2"] == 1 and r["num_leak"] == 0
 
 
 def test_known_limits_documented():
-    # numbers_ok 是單向的：譯文純多一個數字、原文的數都在 → 不算 (產品另有 invented_in_translation，待決)
+    # 守門是單向的：譯文純多一個數字、原文的數都在 → 不算 (產品另有 invented_in_translation，待決)
     assert leak([seg("共 22 人", "22 people and 5 others")])[0] == 0
-    # 產品的 _numbers_ok_for 會先 prepare_source：「1億2千萬」→「120 million」產品放過，這裡照 PC 定義直接用 numbers_ok(原文) 會算漏網 (待決)
-    assert leak([seg("1億2千萬", "120 million")])[0] == 1

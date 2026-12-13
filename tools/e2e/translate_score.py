@@ -11,9 +11,9 @@
 4. 數字漏網 (P179，num_leak／num_leak_ratio／num_leak_list，表格最後一欄)：產品的原則是數值對不上就保留原文 (numbers_ok)，但守門之後還有 postfix 等後處理，
    最後輸出的譯文仍可能和原文數字對不上；這項把這種段數出來。
    檢查範圍 (分母)：有翻出來 (out 非空)、產品沒有記 kept (任何原因)、不是照抄 (_copied：原文本來就是目標語言) 的段。
-   判斷：tt.numbers_ok(原文, 最後的譯文)＝False 就算漏網。英文譯文另把 en_compound_numbers (twenty-two → 22) 的值寫成整數字串當 alt 傳進去，
-   「22 人」→「Twenty-two people」不算漏網。注意 numbers_ok 是單向的 (原文的每個數譯文要有)：譯文純多一個數字、原文的數都在，不算；
-   要看這種得另用產品的 invented_in_translation (待決)。
+   判斷：產品實際的守門 tt._numbers_ok_for(原文, 最後的譯文, 段的 target)＝False 就算漏網 (先 prepare_source，外語原文走 _foreign_check＋譯文整串讀法)；
+   取不到時退回 numbers_ok(原文, 譯文)，stderr 說明一次。這項量的是「後處理把守門會擋的段放出去」。
+   注意守門只看原文的數譯文有沒有 (單向)：譯文純多一個數字不算 (產品另有 invented_in_translation)。
 另印延遲 p50／p90 (秒)。參考稿依目標語言選 fixtures/meeting_<en|zh>_short.json (同一場會議)；其他目標語言沒有參考稿，只算 3 和延遲。
 同一個資料夾的 suite.json／e2e_*.json 看得出是別場會議時，也只算 3 和延遲 (meeting_of)；看不出來而事實保住率 < 20% 時印警告。
 
@@ -264,11 +264,21 @@ def _out_numbers(seg):
     return sorted(vals)
 
 
+_FALLBACK_NOTED = False
+
+
 def num_leaked(seg):
-    """這段的數字漏網了嗎：numbers_ok(原文, 譯文)＝False。英文譯文把 en_compound_numbers 的值當 alt。(要不要檢查見 num_checked。)"""
-    out = _text(seg, "out")
-    alt = " ".join(_num_str(v) for v in tt.en_compound_numbers(out)) if seg.get("target") == "en" else None
-    return not tt.numbers_ok(_text(seg, "src"), out, alt=alt or None)
+    """這段的數字漏網了嗎：產品實際的守門 tt._numbers_ok_for(原文, 最後譯文, 段的 target)＝False (它會先 prepare_source，外語原文走 _foreign_check)。
+    en_compound_numbers 不另外處理，產品怎麼判就怎麼算。取不到 _numbers_ok_for 時退回 tt.numbers_ok(原文, 譯文)，stderr 說明一次。"""
+    global _FALLBACK_NOTED
+    src, out, target = _text(seg, "src"), _text(seg, "out"), seg.get("target") or ""
+    fn = getattr(tt, "_numbers_ok_for", None)
+    if fn is None:
+        if not _FALLBACK_NOTED:
+            _FALLBACK_NOTED = True
+            print("[translate_score] 找不到 transcript_translate._numbers_ok_for，數字漏網改用 numbers_ok(原文, 譯文) (不含 prepare_source、外語原文處理)", file=sys.stderr)
+        return not tt.numbers_ok(src, out)
+    return not fn(src, out, target)
 
 
 def num_checked(seg):
