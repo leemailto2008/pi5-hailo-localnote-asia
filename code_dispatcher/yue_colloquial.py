@@ -138,7 +138,11 @@ def yue_reason(text: str, language: str, sv_lang: str = "") -> str:
 
 
 def fix_for_language(text: str, language: str, sv_lang: str = "") -> str:
-    """language＝語音語系設定 (asr_language)：yue 一律修；auto 只修判成粵語的段 (auto_reason)；其他語系原樣回傳。"""
+    """language＝語音語系設定 (asr_language)：yue 一律修；auto 只修判成粵語的段 (auto_reason)；
+    ms 把印尼文拼法改回馬來西亞拼法 (ms_spelling，12-14)；其他語系原樣回傳。"""
+    if language == "ms":
+        from ms_spelling import ms_spelling_fix
+        return ms_spelling_fix(text)
     if not text or ("系" not in text and "反" not in text):
         return text
     return yue_colloquial_fix(text) if yue_reason(text, language, sv_lang) else text
