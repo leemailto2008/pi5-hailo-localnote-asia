@@ -135,7 +135,8 @@ def test_usb_chunk_follows_engine_actually_used_on_usb():
     assert not vp.is_usb_source("file:/tmp/usb.wav") and not vp.is_usb_source("alsa_input.platform-sound.analog-stereo")
     assert not vp.is_usb_source("") and not vp.is_usb_source(None)
     assert vp.live_chunk_sec_usb("whisper", M, "zh") == 5.5 and vp.live_chunk_sec_usb("whisper", M, "auto") == 5.5
-    assert vp.live_chunk_sec_usb("whisper", M, "en") == 8.0 and vp.live_chunk_sec_usb("whisper", M, "ja") == 8.0
+    assert vp.live_chunk_sec_usb("whisper", M, "en") == 5.5                         # 12-13 晚 USB＋英文 (en_short 5／5)
+    assert vp.live_chunk_sec_usb("whisper", M, "ja") == 8.0
     assert vp.live_chunk_sec_usb("whisper", M, "es") == 5.5                         # 12-13 USB＋西文 (es_short 5／5)
     assert vp.live_chunk_sec_usb("sensevoice", M, "zh") == 8.0                      # USB 照樣用 SenseVoice
     assert vp.live_chunk_sec_usb("sensevoice", M, "zh", sv_available=False) == 5.5  # 用不了 → Whisper-Medium＋中文
