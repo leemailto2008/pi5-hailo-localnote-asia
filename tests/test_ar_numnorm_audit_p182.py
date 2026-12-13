@@ -172,6 +172,16 @@ def test_pair_diff_same_error_in_other_spelling_is_not_gone():
     assert not gone and not new
 
 
+def test_pair_diff_new_error_created_by_normalisation():
+    """正規化後才有的錯：參考稿「6%」被統一成「6 بالمئه」，辨識稿只有「6」→ 多一個漏字；只做書寫變體時兩邊都是 6，沒有錯。"""
+    _rapidfuzz()
+    gone, new = aud.pair_diff("خصم 6% اليوم", "خصم 6 اليوم", aud.current_norm, "text")
+    assert not gone
+    assert dict(new) == {("بالمئه", "∅"): 1}
+    gone, new = aud.pair_diff("خصم 6% اليوم", "خصم 6 اليوم", aud.current_norm, "raw")
+    assert not gone and dict(new) == {("بالمئه", "∅"): 1}
+
+
 # ---- 勝負、PS 行
 def _row(name, pert, arm, v):
     return {"name": name, "pert": pert, "arm": arm, "m": {"k": v}}
