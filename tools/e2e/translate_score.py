@@ -8,6 +8,12 @@
    原文本來就是目標語言的照抄不算 (產品的 in_target_language)，另外列出段數。
    v2 (P171，kept_v2／kept_ratio_v2／kept_list_v2，表格最後一欄)：英文譯文再加夾韓文／假名／阿拉伯文 (other_script)、
    夾法／西／馬來文 (residue_latin，功能詞判斷)。舊欄位照舊。
+4. 數字漏網 (P179，num_leak／num_leak_ratio／num_leak_list，表格最後一欄)：產品的原則是數值對不上就保留原文 (numbers_ok)，但守門之後還有 postfix 等後處理，
+   最後輸出的譯文仍可能和原文數字對不上；這項把這種段數出來。
+   檢查範圍 (分母)：有翻出來 (out 非空)、產品沒有記 kept (任何原因)、不是照抄 (_copied：原文本來就是目標語言) 的段。
+   判斷：tt.numbers_ok(原文, 最後的譯文)＝False 就算漏網。英文譯文另把 en_compound_numbers (twenty-two → 22) 的值寫成整數字串當 alt 傳進去，
+   「22 人」→「Twenty-two people」不算漏網。注意 numbers_ok 是單向的 (原文的每個數譯文要有)：譯文純多一個數字、原文的數都在，不算；
+   要看這種得另用產品的 invented_in_translation (待決)。
 另印延遲 p50／p90 (秒)。參考稿依目標語言選 fixtures/meeting_<en|zh>_short.json (同一場會議)；其他目標語言沒有參考稿，只算 3 和延遲。
 同一個資料夾的 suite.json／e2e_*.json 看得出是別場會議時，也只算 3 和延遲 (meeting_of)；看不出來而事實保住率 < 20% 時印警告。
 
@@ -15,6 +21,7 @@
   python3 tools/e2e/translate_score.py <*.live_tr.json 或資料夾…> [--fixture 參考.json] [--json 輸出.json]
   python3 tools/e2e/translate_score.py <資料夾> --scan          # 另列每份算成「保留原文」的前 5 段 (只印編號、長度)；加 --show-text 印內容
   python3 tools/e2e/translate_score.py <資料夾> --scan-v2       # 只列保留原文 v2 新算進去的段 (P171)；加 --show-text 印譯文片段
+  python3 tools/e2e/translate_score.py <資料夾> --scan-num      # 列每份的數字漏網段 (編號、原文和譯文各自抽到的數字；前 5 段)；加 --show-text 另印原文、譯文
 空檔 (沒有翻過的段) 印「空檔」；讀不了的檔印到 stderr，最後回傳 1。
 """
 import argparse
@@ -241,6 +248,34 @@ def kept_reason_v2(seg):
     return "residue_latin" if residue_latin(out, _text(seg, "src")) else ""
 
 
+# ---------- 數字漏網 (P179)
+
+def _num_str(v):
+    """數值寫成字串：整數印 22 (不印 22.0、1e+06)，小數印 2.5。"""
+    return str(int(v)) if float(v).is_integer() else format(v, "f").rstrip("0").rstrip(".")
+
+
+def _out_numbers(seg):
+    """譯文裡的數值 (排序、去重)：number_values(words=True)；英文譯文再加 en_compound_numbers。"""
+    out = _text(seg, "out")
+    vals = set(tt.number_values(out, words=True))
+    if seg.get("target") == "en":
+        vals |= set(tt.en_compound_numbers(out))
+    return sorted(vals)
+
+
+def num_leaked(seg):
+    """這段的數字漏網了嗎：numbers_ok(原文, 譯文)＝False。英文譯文把 en_compound_numbers 的值當 alt。(要不要檢查見 num_checked。)"""
+    out = _text(seg, "out")
+    alt = " ".join(_num_str(v) for v in tt.en_compound_numbers(out)) if seg.get("target") == "en" else None
+    return not tt.numbers_ok(_text(seg, "src"), out, alt=alt or None)
+
+
+def num_checked(seg):
+    """要不要檢查：有翻出來、產品沒記 kept (任何原因)、不是照抄 (原文本來就是目標語言)。"""
+    return bool(_text(seg, "out").strip()) and not seg.get("kept") and not _copied(seg)
+
+
 # ---------- 整份
 
 def chrf_form(text, target):
@@ -282,7 +317,8 @@ def score(d, fixture=None):
     r = {"segments": len(segs), "done": len(done), "empty": not done, "lat_p50": d.get("live_tr_lat_p50"), "lat_p90": d.get("live_tr_lat_p90"),
          "target": None, "mixed": None, "ref": None, "chrf": None, "fact_rate": None, "facts_missing": [], "facts_total": 0, "len_ratio": None,
          "kept": 0, "copied": 0, "kept_ratio": None, "kept_list": [], "other_script": [],
-         "kept_v2": 0, "kept_ratio_v2": None, "kept_list_v2": []}
+         "kept_v2": 0, "kept_ratio_v2": None, "kept_list_v2": [],
+         "num_leak": 0, "num_checked": 0, "num_leak_ratio": None, "num_leak_list": []}
     if not done:
         return r
     targets = Counter(s.get("target") or "?" for _, s in done)
@@ -299,6 +335,13 @@ def score(d, fixture=None):
         why2 = kept_reason_v2(s)
         if why2:
             r["kept_list_v2"].append((i, why2, len(_text(s, "src")), len(_text(s, "out")), _text(s, "src"), _text(s, "out")))
+    for i, s in done:
+        if num_checked(s):
+            r["num_checked"] += 1
+            if num_leaked(s):
+                r["num_leak_list"].append((i, tt.number_values(_text(s, "src")), _out_numbers(s), _text(s, "src"), _text(s, "out")))
+    r["num_leak"] = len(r["num_leak_list"])
+    r["num_leak_ratio"] = round(r["num_leak"] / r["num_checked"], 4) if r["num_checked"] else None
     r["kept"] = len(r["kept_list"])
     r["kept_ratio"] = round(r["kept"] / len(done), 4)
     r["kept_v2"] = len(r["kept_list_v2"])
@@ -419,6 +462,7 @@ def main(argv=None):
     ap.add_argument("--scan", action="store_true", help=f"另列每份算成「保留原文」的前 {SCAN_SHOW} 段 (編號、長度)")
     ap.add_argument("--show-text", action="store_true", help="--scan 時連內容一起印 (真實會議的內容會出現在畫面上)")
     ap.add_argument("--scan-v2", action="store_true", help="只列保留原文 v2 新算進去、舊算法沒算的段 (P171；不印總表)；加 --show-text 印譯文 (證據前後 30 字)")
+    ap.add_argument("--scan-num", action="store_true", help=f"另列每份的數字漏網段 (前 {SCAN_SHOW} 段：編號、原文和譯文各自抽到的數字)；加 --show-text 另印原文、譯文")
     ap.add_argument("--json", default=None, help="另存結果 (不含段落內容)")
     a = ap.parse_args(argv)
     for st in (sys.stdout, sys.stderr):          # Windows 的 cp950 印不出外語
@@ -437,15 +481,16 @@ def main(argv=None):
     if a.scan_v2:
         scan_v2(rows, a.show_text)
         return 1 if bad else 0
-    print("| 檔案 | 目標 | 段數 (翻過／全部) | chrF | 事實保住率 | 保留原文 | 照抄 (原文已是目標語言) | 長度比 | 延遲 p50／p90 (s) | 保留原文 v2 |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
+    print("| 檔案 | 目標 | 段數 (翻過／全部) | chrF | 事實保住率 | 保留原文 | 照抄 (原文已是目標語言) | 長度比 | 延遲 p50／p90 (s) | 保留原文 v2 | 數字漏網 |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
     for name, r in rows:
         if r["empty"]:
-            print(f"| {name} | 空檔 | 0／{r['segments']} | n/a | n/a | n/a | n/a | n/a | {_val(r['lat_p50'])}／{_val(r['lat_p90'])} | n/a |")
+            print(f"| {name} | 空檔 | 0／{r['segments']} | n/a | n/a | n/a | n/a | n/a | {_val(r['lat_p50'])}／{_val(r['lat_p90'])} | n/a | n/a |")
             continue
         fact = f"{_pct(r['fact_rate'])} ({r['facts_total'] - len(r['facts_missing'])}/{r['facts_total']})" if r["fact_rate"] is not None else "n/a"
         print(f"| {name} | {r['target']} | {r['done']}／{r['segments']} | {_val(r['chrf'])} | {fact} | {_pct(r['kept_ratio'])} ({r['kept']}/{r['done']}) | "
-              f"{r['copied']} | {_val(r['len_ratio'])} | {_val(r['lat_p50'])}／{_val(r['lat_p90'])} | {_pct(r['kept_ratio_v2'])} ({r['kept_v2']}/{r['done']}) |")
+              f"{r['copied']} | {_val(r['len_ratio'])} | {_val(r['lat_p50'])}／{_val(r['lat_p90'])} | {_pct(r['kept_ratio_v2'])} ({r['kept_v2']}/{r['done']}) | "
+              f"{_pct(r['num_leak_ratio'])} ({r['num_leak']}/{r['num_checked']}) |")
     scored = [r for _, r in rows if r["ref"]]
     if scored and all(r["chrf"] is None for r in scored):
         print(f"\n{NO_SACREBLEU}")
@@ -473,6 +518,12 @@ def main(argv=None):
             notes.append(f"英文譯文裡有韓文／假名／阿拉伯文等文字 {len(r['other_script'])} 段，沒有算進保留原文：段 {'、'.join(str(i) for i in r['other_script'][:SCAN_SHOW])}")
         for n in notes:
             print(f"- {name}：{n}")
+        if a.scan_num and r["num_leak_list"]:
+            print(f"- {name}：數字漏網 {r['num_leak']}/{r['num_checked']} 段 (段號從 0 起)")
+            for i, sn, on, src, out in r["num_leak_list"][:SCAN_SHOW]:
+                print(f"  - 段 {i}：原文數字 {[_num_str(v) for v in sn]}、譯文數字 {[_num_str(v) for v in on]}" + (f"：「{src}」→「{out}」" if a.show_text else ""))
+            if r["num_leak"] > SCAN_SHOW:
+                print(f"  - 另有 {r['num_leak'] - SCAN_SHOW} 段")
         if a.scan and r["kept_list"]:
             print(f"- {name}：算成保留原文 {r['kept']} 段 (段號從 0 起)：{dict(Counter(w for _, w, *_ in r['kept_list']))}")
             for i, why, ls, lo, src, out in r["kept_list"][:SCAN_SHOW]:
@@ -481,7 +532,8 @@ def main(argv=None):
                 print(f"  - 另有 {r['kept'] - SCAN_SHOW} 段")
     if a.json:
         with open(a.json, "w", encoding="utf-8", newline="\n") as f:
-            json.dump([{"file": n, **r, "kept_list": [x[:4] for x in r["kept_list"]], "kept_list_v2": [x[:4] for x in r["kept_list_v2"]]} for n, r in rows], f, ensure_ascii=False, indent=1)
+            json.dump([{"file": n, **r, "kept_list": [x[:4] for x in r["kept_list"]], "kept_list_v2": [x[:4] for x in r["kept_list_v2"]],
+                        "num_leak_list": [x[0] for x in r["num_leak_list"]]} for n, r in rows], f, ensure_ascii=False, indent=1)
             f.write("\n")
     return 1 if bad else 0
 

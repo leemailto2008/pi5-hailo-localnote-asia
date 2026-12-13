@@ -265,7 +265,7 @@ def test_markdown_new_column_last(tmp_path, capsys):
     head = out[0].split("|")[1:-1]
     assert [h.strip() for h in head[:9]] == ["檔案", "目標", "段數 (翻過／全部)", "chrF", "事實保住率", "保留原文", "照抄 (原文已是目標語言)", "長度比",
                                              "延遲 p50／p90 (s)"]
-    assert head[9].strip() == "保留原文 v2" and len(head) == 10
+    assert head[9].strip() == "保留原文 v2" and head[10].strip() == "數字漏網" and len(head) == 11     # P179：表格最後多一欄「數字漏網」，v2 仍在第 9 欄
     rows = {r.split("|")[1].strip(): r.split("|")[1:-1] for r in out[2:4]}
     assert rows["job1.live_tr.json"][5].strip() == "7.7% (2/26)" and rows["job1.live_tr.json"][9].strip() == "15.4% (4/26)"
     assert rows["empty.live_tr.json"][1].strip() == "空檔" and rows["empty.live_tr.json"][9].strip() == "n/a"
