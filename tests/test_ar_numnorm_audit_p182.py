@@ -149,6 +149,7 @@ def test_ordinal_teens_detects_teen_and_tens():
 
 # ---- 詞對
 def test_error_pairs():
+    _rapidfuzz()
     c = aud.error_pairs(["a", "b", "c"], ["a", "x", "c", "d"])
     assert c[("b", "x")] == 1 and c[("∅", "d")] == 1
 
