@@ -80,9 +80,11 @@ def classify_line(line):
 
 
 def pair_stats(diffs):
-    """成對差的統計：n、mean、sd (樣本標準差)、t、better (差 < 0 的場數)；n<2 或 sd=0 時 sd／t 是 None。"""
+    """成對差的統計：n、mean、sd (樣本標準差)、t、better (差 < 0 的場數)、worse (差 > 0)、tie (差 = 0)；n<2 或 sd=0 時 sd／t 是 None。
+    worse／tie：「只採用變好且不變差」要看有沒有變差的場 (P174d，12-13)。"""
     n = len(diffs)
-    out = {"n": n, "mean": statistics.mean(diffs) if n else None, "sd": None, "t": None, "better": sum(d < 0 for d in diffs)}
+    out = {"n": n, "mean": statistics.mean(diffs) if n else None, "sd": None, "t": None, "better": sum(d < 0 for d in diffs),
+           "worse": sum(d > 0 for d in diffs), "tie": sum(d == 0 for d in diffs)}
     if n >= 2:
         sd = statistics.stdev(diffs)
         out["sd"] = sd
@@ -215,7 +217,7 @@ def table(runs, pairs, metric, unit):
             s = pair_stats([d for _, d in ds])
             each = " ".join(f"{p}:{d:+.2f}" for p, d in ds)
             print(f"| {name} | {left}−{right} | {m} | {s['n']} | {_f(s['mean'], '+.2f')} | {_f(s['sd'], '.2f')} | {_f(s['t'], '+.2f')} | "
-                  f"{s['better']}/{s['n']} | {each} |")
+                  f"{s['better']}/{s['n']} (差 {s['worse']}、平 {s['tie']}) | {each} |")
             rows += 1
     return rows
 
