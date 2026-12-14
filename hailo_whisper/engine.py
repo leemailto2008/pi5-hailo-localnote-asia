@@ -937,9 +937,11 @@ _SPECIAL_TOKEN_RE = re.compile(r"<\|[0-9A-Za-z_.]{1,20}\|>")
 # P148 (P144 反例 3)：「後面接大寫開頭的字」原本當成下一句開始，人名、專有名詞也是大寫 (「I want to say thanks for watching Netflix」
 # 被刪成「I want to say Netflix」) → 這一支要片尾字樣自己是一句的開頭 (字串開頭或句末標點後面) 才拿。
 # 自己帶句末標點 (「The reported problem is Thanks for watching! Bluetooth…」12-04 實例) 或在結尾的照舊拿。
-_OUTRO_EN_PHRASE = r"\s*\b(?:thanks|thank you)(?: so much| very much)? for watching\b"
-_OUTRO_EN_RE = re.compile(_OUTRO_EN_PHRASE + r"(?:[!.。]|(?=\s*$))"
-                          r"|(?:^|(?<=[.!?。！？]))" + _OUTRO_EN_PHRASE + r"(?=\s+(?-i:[A-Z]))", re.I)
+# 12-14：馬來文 (Whisper 用 id 解) 也會冒「Terima kasih kerana menonton!」(FLEURS 馬來文 80 句 2 處、參考稿 0；.228 全部已存輸出只有這 2 處)，
+# 同一套規則 (句尾或自己一句的開頭才拿)。
+_OUTRO_LATIN_PHRASE = r"\s*\b(?:(?:thanks|thank you)(?: so much| very much)? for watching|terima kasih (?:kerana|karena) menonton)\b"
+_OUTRO_LATIN_RE = re.compile(_OUTRO_LATIN_PHRASE + r"(?:[!.。]|(?=\s*$))"
+                             r"|(?:^|(?<=[.!?。！？]))" + _OUTRO_LATIN_PHRASE + r"(?=\s+(?-i:[A-Z]))", re.I)
 # 「字幕提供者」「字幕君」不是會議用語，句中也拿 (FLEURS「並在白俄字幕提供者的支持」)
 # P148 (P144 反例 4)：沒有 by 的「字幕製作／提供」只在句末標點或結尾前才拿；逗號不是句末 (「我們負責字幕製作，配音由外包」是真話)
 _OUTRO_ZH_RE = re.compile(r"字幕君|字幕提供者(?:\s*by\s*[一-鿿]{2,3})?"
@@ -957,8 +959,8 @@ def _pause_noise(m: "re.Match") -> str:
 
 
 def strip_outro(text: str) -> str:
-    """拿掉影片片尾字樣 (_OUTRO_EN_RE、_OUTRO_ZH_RE)；有拿掉時壓多餘空白。postprocess_transcript 與切兩半的每一半共用。"""
-    stripped = _OUTRO_ZH_RE.sub("", _OUTRO_EN_RE.sub(" ", text))
+    """拿掉影片片尾字樣 (_OUTRO_LATIN_RE、_OUTRO_ZH_RE)；有拿掉時壓多餘空白。postprocess_transcript 與切兩半的每一半共用。"""
+    stripped = _OUTRO_ZH_RE.sub("", _OUTRO_LATIN_RE.sub(" ", text))
     if stripped == text:
         return text
     return re.sub(r"[ \t]{2,}", " ", stripped).strip()
