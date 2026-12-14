@@ -1,6 +1,7 @@
 """馬來文 (語音語系 ms) 辨識稿裡的印尼文拼法改回馬來西亞拼法 (12-14)。
 
-Whisper 沒有馬來文的解碼語言，ms 用 id (印尼文) 解 (asr_language.WHISPER_DECODE_AS)；Qwen3-ASR-0.6B 指定 Malay 也常寫印尼拼法。
+Whisper-Small 的 ms 用 id (印尼文) 解 (asr_language.WHISPER_DECODE_AS)；Whisper-Medium 用 <|ms|> 解也常寫 kamis／diskon
+(.228 ms_short 重放 40 份有 36 份)；Qwen3-ASR-0.6B 指定 Malay 也常寫印尼拼法。
 只收「只有印尼文這樣寫、馬來文另有寫法」的詞，而且每條都在已存輸出量過 (.228 會議測資 ms_short 的 Whisper 重放 40 份＋
 Qwen3-ASR 高精度稿 2 份，每條單獨套用都是只變好、不變差；FLEURS 馬來文 80 句真人語音沒有出現這些詞，0 改變)：
 kamis→khamis、diskon→diskaun、percobaan→percubaan、tanda tangan→tandatangan、tanggung jawab→tanggungjawab。

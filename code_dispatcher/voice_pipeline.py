@@ -888,14 +888,15 @@ def whisper_probe_npu(audio_np: np.ndarray) -> Optional[Dict[str, Any]]:
 def speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: Optional[Any] = None,
                         info_out: Optional[Dict[str, str]] = None,
                         sv_out: Optional[Dict[str, Any]] = None,
-                        lang_guard: Optional[Any] = None, language: str = "auto", split_sec: Optional[float] = None) -> Optional[str]:
-    """錄音中的即時切片 (見 _speech_to_text_live)。語系是粵語時 (auto 時這片判成粵語，見 yue_colloquial.auto_reason)，
+                        lang_guard: Optional[Any] = None, language: str = "auto", split_sec: Optional[float] = None,
+                        source: str = "") -> Optional[str]:
+    """錄音中的即時切片 (見 _speech_to_text_live)。source＝收音節點 (Whisper-Medium 的馬來文 USB 收音照舊用 id 解，見 asr_language)。語系是粵語時 (auto 時這片判成粵語，見 yue_colloquial.auto_reason)，
     繫詞「系」換回「係」(P172)；其他語系原樣回傳。sv_out 裡的原始結果不改 (高精度稿從原始輸出重做，最後一樣會換)。
     auto 時 SenseVoice 這片的語言標記 (sv_out 的 lang) 也算依據；改用 Whisper 文字的片、Qwen3-ASR、Whisper 沒有標記。"""
     from yue_colloquial import fix_for_language
     out: Dict[str, Any] = sv_out if sv_out is not None else {}
     text = _speech_to_text_live(audio_np, engine, cancellation_event, info_out=info_out, sv_out=out,
-                                lang_guard=lang_guard, language=language, split_sec=split_sec)
+                                lang_guard=lang_guard, language=language, split_sec=split_sec, source=source)
     sv_lang = out.get("lang", "") if out.get("use") != "whisper" else ""   # 只有 SenseVoice 的結果有 lang
     return fix_for_language(text, language, sv_lang) if text else text
 
@@ -903,7 +904,8 @@ def speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: O
 def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: Optional[Any] = None,
                          info_out: Optional[Dict[str, str]] = None,
                          sv_out: Optional[Dict[str, Any]] = None,
-                         lang_guard: Optional[Any] = None, language: str = "auto", split_sec: Optional[float] = None) -> Optional[str]:
+                         lang_guard: Optional[Any] = None, language: str = "auto", split_sec: Optional[float] = None,
+                         source: str = "") -> Optional[str]:
     """錄音中的即時切片。engine = whisper → speech_to_text (Hailo Whisper，失敗退 CPU)；
     sensevoice → sv_worker，這段失敗就改走 speech_to_text (逐字稿區的 ASR 會列出兩種引擎各幾段)；
     qwen06／qwen17 → qwen_worker (Qwen3-ASR，CPU)，這段失敗一樣改走 speech_to_text；成功時 sv_out 填 {"qtext": 文字, "qraw": 模型原始輸出}。
@@ -960,7 +962,8 @@ def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: 
             if text:
                 print(f"[VoicePipeline] SenseVoice 即時切片：'{text}' (耗時 {res.get('inference_time_ms', 0)} ms)")
             return text
-    wh_lang = whisper_language(language)
+    wh_lang = whisper_language(language, os.path.basename(os.environ.get("PI5_WHISPER_HEF", "")),
+                               usb=is_usb_source(source))   # Medium 的馬來文數位／藍牙用 ms 解 (12-14)
     if wh_lang:
         return speech_to_text(audio_np, cancellation_event, info_out=info_out, language=wh_lang, split_sec=split_sec)
     return speech_to_text(audio_np, cancellation_event, info_out=info_out)

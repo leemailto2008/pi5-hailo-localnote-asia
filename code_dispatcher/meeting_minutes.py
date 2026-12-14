@@ -1563,7 +1563,8 @@ class MeetingJobManager:
                                         sv_out=sv_res,
                                         lang_guard=lang_guard,
                                         language=asr_lang,
-                                        split_sec=live_split[0]
+                                        split_sec=live_split[0],
+                                        source=rec_stats.get("source") or ""
                                     )
                                 finally:
                                     stt_busy[0] = False

@@ -67,11 +67,19 @@ def sv_language(lang: str) -> str:
 # 英文輸出 28–34% → 20–31%、馬來常用字 1–6% → 5–10%，印尼專用字 ≤ 1.7% (仍是馬來文寫法)，慢約 10% (RTF 0.37)
 # 粵語固定用 SenseVoice；只有某一片 SenseVoice 失敗退到 Whisper 時用到，Whisper-Small 用中文解
 WHISPER_DECODE_AS = {"ms": "id", "yue": "zh"}
+# 12-14：Whisper-Medium 數位／檔案、藍牙反過來 <|ms|> 較好 (.228 ms_short 同母帶重放，兩邊都套 ms_spelling＋片尾字樣，wer_num：
+# 數位 A 5 場 id 較差 4／平 1 (+0.72 點)、藍牙 C 5／5 (+1.61)、FLEURS 馬來文 80 句 24.42 vs 23.54%)；USB B 9 場 id 好 4／差 5 (平均 +0.90 點，有 4 場 ms 較差) 判不了 → 照舊 id。
+# Whisper-Small (NPU 共用模式) 照舊 id。
+WHISPER_DECODE_AS_MEDIUM = {"yue": "zh"}
 
 
-def whisper_language(lang: str) -> Optional[str]:
-    """Hailo Whisper 的 language (ISO-639-1)；auto 回 None (自動偵測)；馬來文用 id 解 (WHISPER_DECODE_AS)。"""
-    return None if lang == "auto" else WHISPER_DECODE_AS.get(lang, lang)
+def whisper_language(lang: str, model_name: str = "", usb: bool = False) -> Optional[str]:
+    """Hailo Whisper 的 language (ISO-639-1)；auto 回 None (自動偵測)。model_name (HEF 檔名) 含 medium 且不是 USB 收音時用
+    WHISPER_DECODE_AS_MEDIUM，其他 (Small、不知道型號、USB 收音) 用 WHISPER_DECODE_AS (馬來文用 id 解)。"""
+    if lang == "auto":
+        return None
+    table = WHISPER_DECODE_AS_MEDIUM if "medium" in (model_name or "").lower() and not usb else WHISPER_DECODE_AS
+    return table.get(lang, lang)
 
 
 def engine_supports(engine: str, lang: str) -> bool:
