@@ -137,6 +137,9 @@ def yue_reason(text: str, language: str, sv_lang: str = "") -> str:
     return ""
 
 
+_HANGUL_RE = re.compile("[가-힣]")
+
+
 def _looks_japanese(text: str) -> bool:
     from summary_utils import is_japanese_sentence
     return is_japanese_sentence(text)
@@ -145,10 +148,14 @@ def _looks_japanese(text: str) -> bool:
 def fix_for_language(text: str, language: str, sv_lang: str = "") -> str:
     """language＝語音語系設定 (asr_language)：yue 一律修；auto 只修判成粵語的段 (auto_reason)；
     ms 把印尼文拼法改回馬來西亞拼法 (ms_spelling，12-14)；ja (auto 時看得出是日文的段) 拿掉字之間的空白 (ja_text，12-14)；
+    ko (auto 時有諺文的段) 標點後面補空白 (ko_text，12-14)；
     其他語系原樣回傳。"""
     if language == "ms":
         from ms_spelling import ms_spelling_fix
         return ms_spelling_fix(text)
+    if text and (language == "ko" or (language in ("", "auto") and _HANGUL_RE.search(text))):
+        from ko_text import ko_punct_space   # 韓文：句末標點、逗號後面補空白 (ko_text，12-14)
+        return ko_punct_space(text)
     if text and (language == "ja" or (language in ("", "auto") and _looks_japanese(text))):
         from ja_text import ja_despace       # 日文：字和字之間的空白拿掉 (ja_text，12-14)
         return ja_despace(text)
