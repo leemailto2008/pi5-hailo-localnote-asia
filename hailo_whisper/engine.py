@@ -946,6 +946,14 @@ _OUTRO_LATIN_RE = re.compile(_OUTRO_LATIN_PHRASE + r"(?:[!.。]|(?=\s*$))"
 # P148 (P144 反例 4)：沒有 by 的「字幕製作／提供」只在句末標點或結尾前才拿；逗號不是句末 (「我們負責字幕製作，配音由外包」是真話)
 _OUTRO_ZH_RE = re.compile(r"字幕君|字幕提供者(?:\s*by\s*[一-鿿]{2,3})?"
                           r"|字幕(?:提供|製作|制作)(?:\s*by\s*[一-鿿]{2,3}|\s+[一-鿿]{2,3}(?=\s*$)|(?=\s*(?:$|[。.!！?？])))")
+# 12-14：西日韓阿的影片片尾字樣 (.228 全部已存輸出：西 59、日 29、韓 105、阿 5 處，參考稿 0；多半在片尾，日韓前面沒有標點)。
+# 只拿整句字樣：西文要「¡…!」整句 (「suscríbete al boletín」是真話)；韓文「구독」要接「좋아요」(「구독 서비스」是真話)。
+# 已存會議重放 (ja／ko／es／ar_short，數位／藍牙／USB) 套用後有拿掉的場次全部變好、0 場變差 (ja 19 場平均每場 -1.47 點)。
+_OUTRO_CJK_RE = re.compile(r"ご視聴(?:いただき)?ありがとうございました[!！。.]?"
+                           r"|시청해\s*주셔서\s*감사합니다[.!]?"
+                           r"|구독(?:과|,|!)?\s*좋아요(?:\s*[,!]?\s*알림\s*설정)?(?:는|,|!)?\s*(?:큰\s*힘이\s*됩니다|부탁드립니다|필수)?[.!]?"
+                           r"|다음\s*영상에서\s*만나요[.!]?")
+_OUTRO_INTL_RE = re.compile(r"¡\s*(?:gracias por ver(?: el v[ií]deo)?|suscr[ií]bete(?: al canal)?)\s*!|(?:اشتركوا في القناة\s*)+", re.I)
 
 
 def _pause_noise(m: "re.Match") -> str:
@@ -959,8 +967,8 @@ def _pause_noise(m: "re.Match") -> str:
 
 
 def strip_outro(text: str) -> str:
-    """拿掉影片片尾字樣 (_OUTRO_LATIN_RE、_OUTRO_ZH_RE)；有拿掉時壓多餘空白。postprocess_transcript 與切兩半的每一半共用。"""
-    stripped = _OUTRO_ZH_RE.sub("", _OUTRO_LATIN_RE.sub(" ", text))
+    """拿掉影片片尾字樣 (_OUTRO_LATIN_RE、_OUTRO_ZH_RE、_OUTRO_CJK_RE、_OUTRO_INTL_RE)；有拿掉時壓多餘空白。postprocess_transcript 與切兩半的每一半共用。"""
+    stripped = _OUTRO_INTL_RE.sub(" ", _OUTRO_CJK_RE.sub("", _OUTRO_ZH_RE.sub("", _OUTRO_LATIN_RE.sub(" ", text))))
     if stripped == text:
         return text
     return re.sub(r"[ \t]{2,}", " ", stripped).strip()
