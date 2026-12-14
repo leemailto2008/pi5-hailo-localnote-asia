@@ -1607,7 +1607,7 @@ class MeetingJobManager:
                                 if seg_text and seg_text.strip():
                                     clean_t = seg_text.strip()
                                     clean_t = clean_t.replace("\ufffd", "").replace("\uFFFD", "")
-                                    clean_t = clean_live_segment(clean_t)
+                                    clean_t = clean_live_segment(clean_t, asr_lang)
 
                                     if not clean_t or clean_t in ("-", ",", "，", "。", "、"):
                                         chunk_queue.task_done()
@@ -1621,7 +1621,7 @@ class MeetingJobManager:
                                     if len(live_segments) == 1:
                                         curr_preview = clean_t
                                     else:
-                                        curr_preview = curr_preview + live_join_sep(live_segments[-2], clean_t) + clean_t
+                                        curr_preview = curr_preview + live_join_sep(live_segments[-2], clean_t, asr_lang) + clean_t
                                     self.status.transcript = curr_preview
                                     self.status.transcript_live = curr_preview
                                     self.status.metrics["stt_chars"] = len(curr_preview.replace("\n", "").strip())
@@ -1986,7 +1986,7 @@ class MeetingJobManager:
             if n_retro:
                 curr_preview = live_segments[0] if live_segments else ""
                 for k in range(1, len(live_segments)):
-                    curr_preview += live_join_sep(live_segments[k - 1], live_segments[k]) + live_segments[k]
+                    curr_preview += live_join_sep(live_segments[k - 1], live_segments[k], asr_lang) + live_segments[k]
                 print(f"[MeetingMinutes] 外語會議：開頭 {n_retro} 段改用 Whisper 的文字")
 
             # ⚡ [0秒尾端極速結算] 錄音期間已並行由 Hailo-10H 完成各切片解算，直接取用已組裝逐字稿

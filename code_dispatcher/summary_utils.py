@@ -1717,7 +1717,7 @@ def _merge_punct_run(m: "re.Match") -> str:
 _LIVE_SEP_RUN_RE = re.compile(r"[,\-\s]{2,}")
 
 
-def clean_live_segment(text: str) -> str:
+def clean_live_segment(text: str, language: str = "") -> str:
     """一個即時切片的辨識結果 → 要接到逐字稿的文字：去亂碼字元、連續的逗號／破折號／空白收成一個、去掉頭尾的標點。
     兩邊都是英文字母或數字時保留英文標點 (「Okay, let's」)；舊版一律換成「，」，英文會議每個逗號都變成「Okay，let's」(2026-11-14)。"""
     t = (text or "").strip().replace("�", "")
@@ -1728,6 +1728,11 @@ def clean_live_segment(text: str) -> str:
         after = t[m.end()] if m.end() < len(t) else ""
         if before.isascii() and before.isalnum() and after.isascii() and after.isalnum():
             return ", " if "," in run else (" - " if "-" in run else " ")
+        lang = script_join_lang(t, language)
+        if lang in ("ko", "ar"):
+            return " "
+        if lang == "ja":
+            return "、"
         return "，"
 
     t = _LIVE_SEP_RUN_RE.sub(_sep, t)
@@ -1735,9 +1740,37 @@ def clean_live_segment(text: str) -> str:
     return re.sub(r"[\s\-]+$", "", t)
 
 
-def live_join_sep(prev_chunk: str, cur_chunk: str) -> str:
+# 12-14：日文／韓文／阿拉伯文的切片之間原本也補中文的「，」(ko_short 758 字 6 個、ja_short Whisper 674 字 18 個「議題があります，最初の」、
+# ar_short 1302 字 24 個「اليوم，لدينا」)。這三種改用自己的寫法：日文「、」(句末形後面「。」)、韓文與阿拉伯文空白。
+_JA_SENT_END_TAIL = ("ます", "です", "ました", "でした", "ません", "ください", "ましょう")
+_HANGUL_RE = re.compile(r"[가-힣]")
+_ARABIC_RE = re.compile(r"[؀-ۿ]")
+
+
+def script_join_lang(text: str, language: str = "") -> str:
+    """切片接縫要用哪一種語言的寫法："ja"／"ko"／"ar"，其他回 "" (照原本的中英規則)。
+    語系明確是 ja／ko／ar 就用它；auto (或沒給) 時看文字：有諺文 → ko、有阿拉伯字母 → ar、is_japanese_sentence → ja。"""
+    if language in ("ja", "ko", "ar"):
+        return language
+    if language not in ("", "auto"):
+        return ""
+    if _HANGUL_RE.search(text or ""):
+        return "ko"
+    if _ARABIC_RE.search(text or ""):
+        return "ar"
+    return "ja" if is_japanese_sentence(text or "") else ""
+
+
+def live_join_sep(prev_chunk: str, cur_chunk: str, language: str = "") -> str:
     """即時切片串接時兩段之間的分隔。前段已有全形句末標點就不再補 (SenseVoice 切片以「。」結尾，舊版補空白，錄音中預覽一路「。 」)；
     兩段都有英文字母時沿用英文規則 (空白或「, 」)；其餘中文段落補「，」。"""
+    lang = script_join_lang(prev_chunk + cur_chunk, language)
+    if lang in ("ko", "ar"):
+        return "" if prev_chunk.endswith((" ", "\n")) else " "
+    if lang == "ja":
+        if prev_chunk.endswith(("。", "！", "？", "、", "!", "?")):
+            return ""
+        return "。" if prev_chunk.endswith(_JA_SENT_END_TAIL) else "、"
     if prev_chunk.endswith(("。", "！", "？")):
         return ""
     is_eng_prev = any(c.isascii() and c.isalpha() for c in prev_chunk)
