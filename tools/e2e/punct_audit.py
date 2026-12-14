@@ -5,7 +5,7 @@ usage: python3 tools/e2e/punct_audit.py <根目錄…> [--json out.json] [--stri
 
 取文字：頂層 "transcript_live"，沒有 (或是 null) 就用 "transcript"。JSON 壞掉、空檔、不是物件、沒有文字、文字不是字串 → 跳過並計數。
 語系 (依序，記下從哪一層來，表上「語系來源」欄)：
-  1. metrics.asr_language (不是 auto 才用)；2. 頂層 "fixture" 欄 (例 meeting_ja_short)；3. 檔名；
+  1. metrics.asr_language (不是 auto 才用)；2. 頂層 "fixture" 欄 (例 meeting_ja_short；名稱沒有語系碼的 meeting_10min 等是中文，P184b)；3. 檔名；
   4. 上層目錄名 (近的先，到根目錄名為止，例 *_ja_short、ko、ar、ms)；5. 猜不到 → "unknown"。
   名稱用 [_ - . 空白] 切成字，第一個是語系碼 (zh yue ja ko ar ms es fr en；cmn 當 zh) 的就是。
 類別 (定義就是下面的 regex，產品修正：ja_text.ja_despace、ko_text.ko_punct_space、summary_utils.live_join_sep、hailo_whisper.engine._pause_noise)：
@@ -14,7 +14,7 @@ usage: python3 tools/e2e/punct_audit.py <根目錄…> [--json out.json] [--stri
      產品 ja_despace 還會處理日文標點、數字旁的空白，b 只數最明顯的字和字之間。
   c  ko：諺文後面接 [.?!,]，再緊接諺文或數字 (缺空白)：[가-힣][.?!,](?=[가-힣0-9])。「3.5」不算。
   d  ar：拉丁逗號 "," 與阿拉伯逗號「،」各自的數，只計數。
-  e  任何語系：連續兩個以上標點 (中間可夾空白，「, ,」也算)：P(?:[ \\t]*P)+，P = [，,。.、；;：:！!？?،]。
+  e  任何語系：連續兩個以上標點 (中間可夾空白，「, ,」也算)：P(?:[ \\t]*P)+，P = [，,。.、；;：:！!？?،؟]。
      刪節號不算：連續 3 個以上的「.」(...) 先遮掉；「…」「……」本來就不在 P 內。「。。」「，，」「?!」都算 (「?!」是正常強調，雜訊可接受)。
      「etc.,」「Inc.,」這類縮寫加逗號也會算，是已知雜訊。
 每類最多列 3 個例子，前後各帶 20 字 (換行改成空白)。a、b、c 是 strict 看的；d、e 只供參考。
@@ -41,7 +41,7 @@ RE_B = re.compile("(?<=" + _JA + ")[ \t　]+(?=" + _JA + ")")
 RE_C = re.compile(r"[가-힣][.?!,](?=[가-힣0-9])")
 RE_D_LATIN = re.compile(",")
 RE_D_ARABIC = re.compile("،")
-_P = "[，,。.、；;：:！!？?،]"
+_P = "[，,。.、；;：:！!？?،؟]"   # P184b：加阿拉伯問號「؟」
 RE_E = re.compile(_P + "(?:[ \t]*" + _P + ")+")
 RE_ELLIPSIS = re.compile(r"\.{3,}")
 
@@ -64,10 +64,10 @@ def detect_lang(data, rel_path, root_name):
         base = ALIAS.get(base, base)
         return base, "metrics"
     fx = data.get("fixture")
-    if isinstance(fx, str):
-        lg = lang_from_name(re.split(r"[/\\]", fx.strip())[-1])
-        if lg:
-            return lg, "fixture"
+    if isinstance(fx, str) and fx.strip():
+        # P184b：有 fixture 欄就以它為準；名稱沒有語系碼 (meeting_10min、meeting_5min…) 照 repo 慣例是中文
+        # (fixture json 沒有 lang 欄、stage_cer 預設 zh)，不再往下猜檔名／目錄 (bt_ko_suite/e2e_meeting_10min.json 原本被判成 ko)
+        return lang_from_name(re.split(r"[/\\]", fx.strip())[-1]) or "zh", "fixture"
     parts = rel_path.split("/")
     lg = lang_from_name(parts[-1])
     if lg:
@@ -204,6 +204,9 @@ def main(argv=None):
     ap.add_argument("--json", dest="json_out")
     ap.add_argument("--strict", action="store_true")
     a = ap.parse_args(argv)
+    for r in a.roots:                       # P184b：路徑打錯時先警告 (同 outro_audit P183b)
+        if not os.path.isdir(r):
+            print(f"警告：根目錄不存在：{r}", file=sys.stderr)
     result = audit(a.roots)
     print(render(result))
     if a.json_out:
