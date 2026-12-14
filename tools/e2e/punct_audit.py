@@ -123,12 +123,16 @@ def audit_text(text, lang):
     return counts, {k: v[:EXAMPLES] for k, v in ex.items()}
 
 
-def find_files(roots):
-    """[(根目錄, 相對路徑 (用 /))]，排序固定。"""
+EXCLUDE_DIRS = ("pt_tmp*",)   # 12-14：pytest 暫存 (--basetemp=.cc_scratch/pt_tmp_…) 裡的合成 e2e json 不算
+
+
+def find_files(roots, exclude=EXCLUDE_DIRS):
+    """[(根目錄, 相對路徑 (用 /))]，排序固定；目錄名符合 exclude (fnmatch) 的整個略過。"""
+    import fnmatch
     out = []
     for root in roots:
         for dp, dns, fns in os.walk(root):
-            dns.sort()
+            dns[:] = sorted(d for d in dns if not any(fnmatch.fnmatch(d, pat) for pat in exclude))
             for fn in sorted(fns):
                 if fn.startswith("e2e_") and fn.endswith(".json"):
                     rel = os.path.relpath(os.path.join(dp, fn), root).replace(os.sep, "/")

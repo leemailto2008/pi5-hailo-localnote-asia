@@ -38,3 +38,10 @@ def test_arabic_repeated_punct_counted():
     assert pa.audit_text("اليوم،، لدينا", "ar")[0]["e"] == 1
     assert pa.audit_text("هل هذا صحيح؟؟", "ar")[0]["e"] == 1
     assert pa.audit_text("هل هذا صحيح؟ نعم.", "ar")[0]["e"] == 0
+
+
+def test_pytest_tmp_dirs_skipped(tmp_path):
+    _wj(tmp_path / "pt_tmp_12141858" / "t" / "e2e_x.json", {"fixture": "meeting_ko_short", "transcript": "네，그럼"})
+    _wj(tmp_path / "real" / "e2e_y.json", {"fixture": "meeting_ko_short", "transcript": "네, 그럼"})
+    res = pa.audit([str(tmp_path)])
+    assert len(res["files"]) == 1 and "/real/" in res["files"][0]["file"] and "pt_tmp" not in res["files"][0]["file"]
