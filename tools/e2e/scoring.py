@@ -594,10 +594,21 @@ _AR_ORD_TEEN = re.compile(r"(?<![^\W\d_])ال(" + _AR_ORD_RE + r")ه?\s+عشر(?
 _AR_ORD_TENS = re.compile(r"(?<![^\W\d_])ال(" + _AR_ORD_RE + r")ه?\s+و\s*ال(عشرين|ثلاثين)(?![^\W\d_])")
 
 
+# 日期 (P182c，12-14)：「الثاني من سبتمبر」(9 月 2 號) 對參考稿「2 سبتمبر」原本算錯 2 個詞 (.228 ar_short 70 場有 56 場)。
+# 序數 1–10 後面 (可隔「من」) 接月份 → 數字；數字和月份中間的「من」拿掉。月份是 ar_text_norm 之後的寫法 (أ → ا)。
+_AR_MONTHS = r"(يناير|فبراير|مارس|ابريل|مايو|يونيو|يوليو|اغسطس|سبتمبر|اكتوبر|نوفمبر|ديسمبر)"
+_AR_ORD_DAY = {"اول": 1, **{k: v for k, v in _AR_ORD_UNITS.items() if k != "حادي"}, "عاشر": 10}
+_AR_ORD_DATE = re.compile(r"(?<![^\W\d_])ال(" + "|".join(_AR_ORD_DAY) + r")\s+(?:من\s+)?" + _AR_MONTHS + r"(?![^\W\d_])")
+_AR_NUM_MIN_MONTH = re.compile(r"(?<![^\W_])(\d{1,2})\s+من\s+" + _AR_MONTHS + r"(?![^\W\d_])")
+
+
 def _ar_ordinal_num(t1: str) -> str:
-    """t1＝ar_text_norm 之後 (ة 已是 ه)：序數＋عشر(ة) → 11–19；序數＋و＋ال(عشرين／ثلاثين) → 21–29、31–39。單獨的序數不動。"""
+    """t1＝ar_text_norm 之後 (ة 已是 ه)：序數＋عشر(ة) → 11–19；序數＋و＋ال(عشرين／ثلاثين) → 21–29、31–39；
+    日期「序數 1–10 (من) 月份」→「數字 月份」、「數字 من 月份」→「數字 月份」(P182c)。其他單獨的序數不動 (الطابق الثاني＝二樓)。"""
     t = _AR_ORD_TEEN.sub(lambda m: str(10 + _AR_ORD_UNITS[m.group(1)]), t1)
-    return _AR_ORD_TENS.sub(lambda m: str((2 if m.group(2) == "عشرين" else 3) * 10 + _AR_ORD_UNITS[m.group(1)]), t)
+    t = _AR_ORD_TENS.sub(lambda m: str((2 if m.group(2) == "عشرين" else 3) * 10 + _AR_ORD_UNITS[m.group(1)]), t)
+    t = _AR_ORD_DATE.sub(lambda m: f"{_AR_ORD_DAY[m.group(1)]} {m.group(2)}", t)
+    return _AR_NUM_MIN_MONTH.sub(lambda m: m.group(1) + " " + m.group(2), t)
 
 
 def ar_wer_norm(text: str) -> str:
