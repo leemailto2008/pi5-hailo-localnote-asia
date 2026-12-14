@@ -41,3 +41,25 @@ def test_fix_for_language_routes():
     assert yc.fix_for_language("我們 今天 開會", "zh") == "我們 今天 開會"
     for lang in ("en", "ko", "fr", "es", "ar"):
         assert yc.fix_for_language(t, lang) == t
+
+
+# ---------- 紀要的母帶保底那條 (12-15 fallback-jako)
+def test_minutes_master_fallback_fixes_ja_ko():
+    """即時切片為空、改用整段母帶轉錄時也要套日文去空白／韓文標點空白 (即時那條重做結果不變)。"""
+    import os
+    src = open(os.path.join(os.path.dirname(__file__), "..", "code_dispatcher", "meeting_minutes.py"), encoding="utf-8").read()
+    i_master = src.index('transcript = fix_meeting_terms((master_res or "")')
+    i_fix = src.index('            elif asr_lang in ("ja", "ko"):\n', i_master)
+    i_cancel = src.index("Transcribe aborted by cancellation token.", i_master)
+    assert i_master < i_fix < i_cancel
+    assert "transcript = yue_colloquial_fix_for_language(transcript, asr_lang)" in src[i_fix:i_cancel]
+
+
+def test_ja_fix_noop_after_live_tidy():
+    """即時切片已經換過的日文，經過送紀要前的整理再換一次，結果不變 (PC 已存 ja e2e 10 份也逐份不變)。"""
+    import meeting_minutes as mm
+    import summary_utils as su
+    from yue_colloquial import fix_for_language
+    live = fix_for_language("本日 は 3 階 の 会議 です 次に 進み ましょう。品質 や サービス が 大事です", "ja")
+    base = mm.fix_meeting_terms(su.tidy_live_transcript(live))
+    assert fix_for_language(base, "ja") == base
