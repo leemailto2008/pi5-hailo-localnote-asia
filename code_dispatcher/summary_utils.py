@@ -1715,6 +1715,17 @@ def _merge_punct_run(m: "re.Match") -> str:
 
 
 _LIVE_SEP_RUN_RE = re.compile(r"[,\-\s]{2,}")
+# 12-15：法／西／馬來文的逗號旁邊是重音字母或非字母 (「là, c'est」「mondial, ça」「sí, ¿vamos」「10$, on」「ancaman, ...」) 時，
+# 原本只認 ASCII 字母數字，被換成全形「，」：錄音中的即時稿 (網頁、即時翻譯的原文) 出現「là，c'est」。
+# PC 已存 fr／es／ms e2e 逐字稿模擬：半形逗號 803／593／448 個有 55／38／6 個會被換。紀要前的整理 (_ascii_punct_if_english) 會換回來，
+# 定稿本來就是半形。重音字母 (Latin-1／Latin Extended-A/B) 當成拉丁字母；語系明確是這些拉丁文字語系時，一邊是拉丁字母、另一邊不是中日韓字就用半形。
+_LATIN_SCRIPT_LANGS = ("fr", "es", "ms", "de", "it", "pt", "id")
+_CJK_CHAR_RE = re.compile(r"[　-鿿가-힣＀-￯]")
+
+
+def _latin_alnum(c: str) -> bool:
+    """ASCII 字母數字，或帶重音的拉丁字母 (À–ɏ，不含 × ÷)。"""
+    return bool(c) and ((c.isascii() and c.isalnum()) or ("À" <= c <= "ɏ" and c.isalpha()))
 
 
 def clean_live_segment(text: str, language: str = "") -> str:
@@ -1726,7 +1737,10 @@ def clean_live_segment(text: str, language: str = "") -> str:
         run = m.group(0)
         before = t[m.start() - 1] if m.start() > 0 else ""
         after = t[m.end()] if m.end() < len(t) else ""
-        if before.isascii() and before.isalnum() and after.isascii() and after.isalnum():
+        if _latin_alnum(before) and _latin_alnum(after):
+            return ", " if "," in run else (" - " if "-" in run else " ")
+        if language in _LATIN_SCRIPT_LANGS and (_latin_alnum(before) or _latin_alnum(after)) \
+                and not _CJK_CHAR_RE.match(before or "a") and not _CJK_CHAR_RE.match(after or "a"):
             return ", " if "," in run else (" - " if "-" in run else " ")
         lang = script_join_lang(t, language)
         if lang in ("ko", "ar"):
