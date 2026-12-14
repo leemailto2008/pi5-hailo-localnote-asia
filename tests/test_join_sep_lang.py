@@ -52,3 +52,13 @@ def test_script_join_lang():
     assert su.script_join_lang("今日は議題があります", "auto") == "ja"
     assert su.script_join_lang("我們開始", "auto") == ""
     assert su.script_join_lang("오늘은", "zh") == ""          # 語系明確是別的就不看文字
+
+
+# ---------- Whisper 後處理：韓文／阿拉伯字母後面的「, 」不再換成「，」(hailo_whisper.engine._pause_noise)
+def test_whisper_comma_after_hangul_and_arabic_kept():
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+    from hailo_whisper.engine import postprocess_transcript as pp
+    assert pp(" 네, 그럼 오늘 주간 회의를 시작하겠습니다.", "ko") == "네, 그럼 오늘 주간 회의를 시작하겠습니다."
+    assert pp("حسنا, لنبدأ", "ar") == "حسنا, لنبدأ"
+    assert pp("We met Kevin, then left.", "en") == "We met Kevin, then left."
+    assert pp("我們, 今天", "zh") == "我們，今天"                      # 中文照舊換全形
