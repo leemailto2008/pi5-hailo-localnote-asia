@@ -37,6 +37,8 @@ def test_default_language_keeps_old_behaviour_for_chinese():
 
 @pytest.mark.parametrize("raw, lang, want", [
     ("네 - - 그럼", "ko", "네 그럼"),
+    ("네, 그럼", "ko", "네, 그럼"),                                     # 韓文逗號留著 (Whisper 後處理已經不換成「，」)
+    ("اليوم, لدينا", "ar", "اليوم, لدينا"),
     ("今日は - - 議題", "ja", "今日は、議題"),
     ("اليوم - - لدينا", "ar", "اليوم لدينا"),
     ("我們 - - 今天", "zh", "我們，今天"),

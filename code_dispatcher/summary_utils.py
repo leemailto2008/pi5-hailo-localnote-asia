@@ -1730,7 +1730,7 @@ def clean_live_segment(text: str, language: str = "") -> str:
             return ", " if "," in run else (" - " if "-" in run else " ")
         lang = script_join_lang(t, language)
         if lang in ("ko", "ar"):
-            return " "
+            return ", " if "," in run else " "         # 韓文、阿拉伯文用半形逗號 (「네, 그럼」)
         if lang == "ja":
             return "、"
         return "，"
