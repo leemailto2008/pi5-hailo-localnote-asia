@@ -1,0 +1,41 @@
+"""tools/e2e/minutes_num_audit.py (12-14)：紀要裡出現、逐字稿沒有的數字。合成資料。"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "tools", "e2e"))
+import minutes_num_audit as mna  # noqa: E402
+
+
+def _wj(path, obj):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+
+
+def test_missing_numbers_zh_units_and_dates():
+    sn, miss = mna.missing_numbers("## 摘要\n- 預算 200萬，10/1 前交，30 人", "預算兩百萬，十月一日前交，三十人參加", "zh")
+    assert miss == []                                      # 萬換算、日期不黏在一起
+    _sn, miss = mna.missing_numbers("- 預算 500萬", "預算兩百萬", "zh")
+    assert miss == ["5000000"]
+
+
+def test_foreign_number_words():
+    assert mna.missing_numbers("- 11 billion profit", "11 milliards de bénéfices", "fr")[1] == []
+    assert mna.missing_numbers("- 12 million dollars", "12 مليون دولار", "ar")[1] == []
+    assert mna.missing_numbers("- 30 seats", "thirty seats", "en")[1] == []
+
+
+def test_year_ignored_and_unsupported_lang():
+    assert mna.missing_numbers("- 2026 年計畫", "今年的計畫", "zh")[1] == []
+    assert mna.missing_numbers("- 5 Punkte", "fünf Punkte", "de") is None
+
+
+def test_audit_and_language_from_fixture(tmp_path):
+    _wj(tmp_path / "bt_ko_suite" / "e2e_a.json", {"fixture": "meeting_10min", "summary": "- 預算 500萬", "transcript": "預算兩百萬"})
+    _wj(tmp_path / "x" / "e2e_b.json", {"fixture": "meeting_en_short", "summary": "- 30 seats", "transcript": "thirty seats"})
+    (tmp_path / "x" / "e2e_bad.json").write_text("not json", encoding="utf-8")
+    res = mna.audit([str(tmp_path)])
+    assert res["by_lang"]["zh"]["missing"] == 1 and res["by_lang"]["en"]["missing"] == 0
+    assert res["skipped"] == 1
+    assert mna.main([str(tmp_path)]) == 0
