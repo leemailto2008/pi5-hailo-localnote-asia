@@ -296,6 +296,7 @@
   p172_replay 全部輸出：zh 等語系 0 段不同、多改的 2 段都改對。服務實機 (d7cbd68)：SenseVoice＋yue 檔案直送 yue_talk 即時稿／高精度稿 錯法 0、返 14 (＝參考稿 14)、即時稿 cer_num 6.47% (12-12 c3a38e8) → 6.03%；yue_short 錯法 0、返 1 (＝參考)。
 - OpenCC s2twp 把「差情系統」(差勤聽錯) 轉成「差情繫統」：台灣用字修正加「繫統→系統」(`summary_utils._TW_FIXES`；.228 原始片重轉 91 片改對)。
 - **馬來文 (語系 ms) 印尼拼法改回馬來西亞拼法 (12-14，`code_dispatcher/ms_spelling.py`)**：Whisper 沒有馬來文解碼語言、ms 用 id 解，Qwen3-ASR-0.6B 也常寫印尼拼法。kamis→khamis、diskon→diskaun、percobaan→percubaan、tanda tangan→tandatangan、tanggung jawab→tanggungjawab (只收印尼文專用寫法；baru／sahaja 這種兩邊都通的不換；auto 不換)，接在 `yue_colloquial.fix_for_language` (即時切片、高精度稿) 與紀要母帶保底。.228 ms_short Whisper 重放 40 份每份 wer_num -1.61 點 (40／40)、Qwen 高精度稿 2 份 -2.22；FLEURS 馬來文 80 句真人語音沒有這些詞 (0 改變)；檔案直送實機 (f8905ea) wer_num 6.45%、印尼拼法 0。同時 Whisper 片尾幻覺加馬來文「Terima kasih kerana menonton!」(FLEURS ms80 2 處，wer_num 24.05→23.54%；規則同英文)。
+- **Whisper 片尾幻覺加西日韓阿 (12-14，`hailo_whisper/engine.py` 的 `_OUTRO_CJK_RE`／`_OUTRO_INTL_RE`)**：¡Suscríbete (al canal)!／¡Gracias por ver (el vídeo)!、ご視聴ありがとうございました、시청해주셔서 감사합니다／구독과 좋아요…、اشتركوا في القناة；.228 全部已存輸出西 59、日 29、韓 105、阿 5 處，參考稿 0，多半在片尾、日韓前面沒有標點。只拿整句字樣 (西文要「¡…!」、韓文「구독」要接「좋아요」)。已存重放有拿掉的場次全部變好、0 變差 (會議 ja 19 場平均每場 -1.47 點、FLEURS ko 20 場 -1.83)；檔案直送實機 (4a38bf1) ja_short cer_num 7.23%、ko 2.45%、es wer_num 2.41%，片尾字樣 0。
 - **指定語言時 Qwen3-ASR 對沒人講話的片會硬吐一句**（中文「嗯。」、法文「Je suis un homme.」，長度不同吐的不同）；自動偵測時輸出空字串。
   → 指定語言而 Silero VAD 找不到語音的片改用自動偵測送（`qwen_worker.no_speech`）；不要改成直接跳過（VAD 會漏很小聲的真話）。
 - **高精度稿子行程 import 不到 `config`**（在 `telegram_agent/`）：要給子行程的設定由主行程讀好、用環境變數帶進去
