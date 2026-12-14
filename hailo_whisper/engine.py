@@ -959,12 +959,14 @@ _OUTRO_INTL_RE = re.compile(r"¡\s*(?:gracias por ver(?: el v[ií]deo)?|suscr[i�
 def _pause_noise(m: "re.Match") -> str:
     """停頓雜訊 (逗號、連字號、空白連著兩個以上) → 「，」。P148 6(a) (P144 反例 6)：英數後面單獨一個「, 」是英文的逗號，不收
     (原本「We met Kevin, then left.」→「Kevin，then」，_ascii_punct_if_english 要 ≥ 20 個英文字母才換回，短句留著全形)。
-    韓文 (諺文) 與阿拉伯字母後面的「, 」也不收 (12-14)。"""
+    韓文 (諺文) 與阿拉伯字母後面的「, 」也不收 (12-14)；帶重音的拉丁字母 (À–ɏ) 也一樣 (12-15：短片「Là, c'est」→「Là，c'est」，
+    長片 _ascii_punct_if_english 會換回、少於 20 個 ASCII 字母的短片留著全形)。"""
     run = m.group(0)
     k = m.start()
     prev = m.string[k - 1] if k > 0 else ""
     # 12-14：韓文、阿拉伯文也用半形逗號 (「네, 그럼」原本變成「네，그럼」)
-    if run == ", " and prev and ((prev.isascii() and prev.isalnum()) or "가" <= prev <= "힣" or "ؠ" <= prev <= "ي"):
+    if run == ", " and prev and ((prev.isascii() and prev.isalnum()) or "가" <= prev <= "힣" or "ؠ" <= prev <= "ي"
+                                 or ("À" <= prev <= "ɏ" and prev.isalpha())):
         return run
     return "，"
 
