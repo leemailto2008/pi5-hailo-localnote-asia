@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """P183：片尾幻覺字樣稽核 (hailo_whisper.engine.strip_outro 拿掉的片段)。
 
-usage: python3 tools/e2e/outro_audit.py <根目錄…> [--fixtures tools/e2e/fixtures] [--fleurs-tsv <test.tsv 或其資料夾>] [--json 輸出檔]
+usage: python3 tools/e2e/outro_audit.py <根目錄…> [--fixtures tools/e2e/fixtures] [--fleurs-tsv <test.tsv 或其資料夾>] [--json 輸出檔] [--strict]
 輸入：
   根目錄 (一個以上)：遞迴找 *.json，取文字：頂層 "raws" (list[str])、"raw"；"slices" 裡每片的 "wraw"、"raw"、"text"。
     「slices」是整數 (片數) 時略過、不計跳過。同一個檔裡完全相同的字串只算一次 (raws 和 slices 常是同一段文字)。型別不對的欄位、壞掉或空的 JSON：跳過並計數，不 crash。
@@ -210,7 +210,14 @@ def main(argv=None):
     ap.add_argument("--fixtures", default=os.path.join(HERE, "fixtures"))
     ap.add_argument("--fleurs-tsv")
     ap.add_argument("--json", dest="json_out")
+    ap.add_argument("--strict", action="store_true", help="參考稿有會被拿掉的片段、或重建和 strip_outro 不一致時結束碼 1 (給 CI 用)")
     a = ap.parse_args(argv)
+    # P183b：路徑打錯時原本只會看到「0 個 JSON／0 句參考稿」，這裡先警告
+    for r in a.roots:
+        if not os.path.isdir(r):
+            print(f"警告：根目錄不存在：{r}", file=sys.stderr)
+    if not os.path.isdir(a.fixtures):
+        print(f"警告：fixtures 目錄不存在：{a.fixtures}", file=sys.stderr)
     eng, err = load_engine()
     if err:
         print(f"錯誤：{err}", file=sys.stderr)
@@ -226,6 +233,8 @@ def main(argv=None):
     if a.json_out:
         with open(a.json_out, "w", encoding="utf-8") as f:
             json.dump(res, f, ensure_ascii=False, indent=1)
+    if a.strict and (res["ref_hits"] or res["mismatch"]):
+        return 1
     return 0
 
 
