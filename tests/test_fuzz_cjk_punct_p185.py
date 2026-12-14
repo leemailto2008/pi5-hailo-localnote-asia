@@ -93,7 +93,7 @@ def gen_ko(rng):
         if r < 0.45:
             parts.append(_pick(rng, HANGUL, 1, 5))
         elif r < 0.7:
-            parts.append(rng.choice([".", "?", "!", ",", ".", ","]))
+            parts.append(rng.choice([".", "?", "!", ",", ".", ",", ";", ":", "…", "~", "、", "·"]))
         elif r < 0.8:
             parts.append(_pick(rng, "0123456789"))
         elif r < 0.9:
@@ -376,6 +376,45 @@ def test_ja_despace_tab_and_fullwidth_space():
     assert ja_despace("今日 \t　は") == "今日は"
     assert ja_despace("始めます\t今日は") == "始めます。今日は"
     assert ja_despace("始めます　今日は") == "始めます。今日は"
+
+
+@pytest.mark.parametrize("end", ENDINGS, ids=["masu", "desu", "mashita", "deshita", "masen", "kudasai", "mashou"])
+def test_ja_each_sentence_end_form_gets_period(end):
+    assert ja_despace(f"今日は始め{end} 次の議題") == f"今日は始め{end}。次の議題"
+    assert ja_despace(f"{end}　最初") == f"{end}。最初"
+    assert ja_despace(f"{end} 3回") == f"{end}。3回"
+    assert ja_despace(f"{end} Python") == f"{end} Python"        # 後面是英文：不動
+
+
+def test_ja_fullwidth_digits():
+    assert ja_despace("第１ 回") == "第１回"
+    assert ja_despace("第 １回") == "第１回"
+    assert ja_despace("１ ２") == "１ ２"
+    assert ja_despace("３ apples") == "３ apples"
+    assert ja_despace("１ ２ 回") == "１ ２回"
+    assert ja_despace("会議 １２ 件") == "会議１２件"
+    assert ja_despace("始めます １回") == "始めます。１回"
+
+
+@pytest.mark.parametrize("lang", ["", "auto"])
+def test_fix_for_language_empty_or_auto_routes_by_content(lang):
+    for t in cases(gen_ko, N, salt=30):
+        if re.search("[가-힣]", t):
+            assert yc.fix_for_language(t, lang) == ko_punct_space(t)
+    for t in cases(gen_ja, N, salt=31):
+        if su.is_japanese_sentence(t) and not re.search("[가-힣]", t):
+            assert yc.fix_for_language(t, lang) == ja_despace(t)
+    assert yc.fix_for_language("네,그럼 시작.오늘", lang) == "네, 그럼 시작. 오늘"
+    t = "今日 は いく つか 議題 が あります 最初 の 議題 は 研修 です"
+    assert yc.fix_for_language(t, lang) == ja_despace(t) != t
+    assert yc.fix_for_language("我們 今天 開會", lang) == "我們 今天 開會"
+
+
+def test_ko_other_punct_not_spaced():
+    for ch in ";:…~、·-/)(\"'":
+        assert ko_punct_space(f"가{ch}나") == f"가{ch}나", ch
+        assert ko_punct_space(f"가{ch}3") == f"가{ch}3", ch
+    assert ko_punct_space("가...나") == "가...나"       # 三個點：只有最後一個點前面不是諺文
 
 
 def test_ja_numbers_fixed_cases():
