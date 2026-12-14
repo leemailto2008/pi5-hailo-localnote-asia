@@ -331,6 +331,7 @@ def en_num_norm(text: str) -> str:
     t = re.sub(r"\b(\d+)[-\s]hundred\b", lambda m: str(int(m.group(1)) * 100), t)
     t = re.sub(r"\b(\d+)[-\s]thousand\b", lambda m: str(int(m.group(1)) * 1000), t)
     t = re.sub(r"\b(\d+)[-\s]million\b", lambda m: str(int(m.group(1)) * 1000000), t)
+    t = re.sub(r"\b(\d+)[-\s]billion\b", lambda m: str(int(m.group(1)) * 1000000000), t)   # 12-14：11 billion (紀要數字稽核)
     return re.sub(r"\b(\d+) dollars?\b", r"\1", t)
 
 
@@ -541,7 +542,8 @@ def _ar_parse(toks: list) -> list:
 
 
 _AR_PERCENT_RE = re.compile(r"(?:\bفي\s+|\bب)(?:ال)?(?:مئة|مائة|مئه|مائه|مية)\b|(?<=\d)\s*%")
-_AR_MULT_RE = re.compile(r"(?<![\w.])(\d+)(?:\.(\d+))?\s+(الف|الاف|مليون|ملايين)(?!\w)")
+_AR_MULT_RE = re.compile(r"(?<![\w.])(\d+)(?:\.(\d+))?\s+(الف|الاف|مليون|ملايين|مليار|مليارات)(?!\w)")
+_AR_MULT = {"الف": 1000, "الاف": 1000, "مليون": 10 ** 6, "ملايين": 10 ** 6, "مليار": 10 ** 9, "مليارات": 10 ** 9}   # 12-14 加 مليار (十億)
 
 
 def ar_num_norm(text: str) -> str:
@@ -554,7 +556,7 @@ def ar_num_norm(text: str) -> str:
     t = t.replace("٪", "%").replace("٫", ".")
     t = re.sub(r"(?<=\d)[٬,](?=\d{3}\b)", "", t)
     t = _AR_PERCENT_RE.sub(" بالمئة", t)
-    t = _AR_MULT_RE.sub(lambda m: str(int(Decimal(m.group(1) + "." + (m.group(2) or "0")) * (1000 if "ال" in m.group(3) else 10 ** 6))), t)
+    t = _AR_MULT_RE.sub(lambda m: str(int(Decimal(m.group(1) + "." + (m.group(2) or "0")) * _AR_MULT[m.group(3)])), t)
     t = _num_runs(t, _ar_lex, _ar_parse)
     return re.sub(r"(?<=\d)\s*%", " بالمئة", t)
 
