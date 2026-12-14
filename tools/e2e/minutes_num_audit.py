@@ -43,7 +43,8 @@ def missing_numbers(summary: str, transcript: str, lang: str):
     if lang not in ("zh", "unknown") and lang not in NORM_LANGS:
         return None
     t = scoring.lang_num_norm(lang)(transcript) if lang in NORM_LANGS else transcript
-    tn = nums(_chunk_norm(t))
+    # 逐字稿夾英文數字詞 (Whisper 阿拉伯文稿「تصل إلى 12 million」)：再做一次 en_num_norm，和紀要那邊一致
+    tn = nums(_chunk_norm(scoring.en_num_norm(t)))
     sn = nums(_chunk_norm(scoring.en_num_norm(summary)))
     return sn, sorted(n for n in sn if n not in tn and not re.fullmatch(r"20\d\d", n))
 

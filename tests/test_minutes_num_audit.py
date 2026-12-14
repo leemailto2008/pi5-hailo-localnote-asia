@@ -39,3 +39,8 @@ def test_audit_and_language_from_fixture(tmp_path):
     assert res["by_lang"]["zh"]["missing"] == 1 and res["by_lang"]["en"]["missing"] == 0
     assert res["skipped"] == 1
     assert mna.main([str(tmp_path)]) == 0
+
+
+def test_english_number_words_inside_foreign_transcript():
+    # Whisper 阿拉伯文稿夾英文：「تصل إلى 12 million」對紀要「12 million」
+    assert mna.missing_numbers("- Goal: 12 million dollars", "قد تصل إلى 12 million دولار", "ar")[1] == []
