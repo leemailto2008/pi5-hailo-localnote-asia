@@ -127,3 +127,26 @@ def test_strict_exit_code(tmp_path, engine, live, rc, capsys):
     _w(tmp_path / "e2e_e.json", _m(engine, live=live))
     assert ea.main([str(tmp_path)]) == 0
     assert ea.main([str(tmp_path), "--strict"]) == rc
+
+
+# ---- P188 補測試 (mac dr 抽查：3 個漏掉的 mutant) ----
+@pytest.mark.parametrize("live", ["qwen06", "sensevoice"], ids=["qwen06", "sensevoice"])
+def test_cpu_and_skip_together_is_error(tmp_path, live):
+    """CPU 辨識和略過同時出現：錯優先於提醒。"""
+    r = _one(tmp_path, _m(f"{QWEN} 200 段、{SKIP} 6 段、faster-whisper small int8（CPU，beam 1） 3 段", live=live))
+    assert r["counts"]["skip"] == 6 and r["counts"]["cpu"] == 3
+    assert r["verdict"] == "錯"
+    assert ea.main([str(tmp_path), "--strict"]) == 1
+
+
+def test_bom_json_parsed(tmp_path):
+    p = tmp_path / "e2e_bom.json"
+    p.write_bytes(b"\xef\xbb\xbf" + json.dumps(_m(PC229), ensure_ascii=False).encode("utf-8"))
+    res = ea.audit([str(tmp_path)])
+    assert res["skipped"] == {} and len(res["files"]) == 1 and res["files"][0]["verdict"] == "錯"
+
+
+@pytest.mark.parametrize("live", [" Qwen06 ", "QWEN17", "\tSenseVoice\n"], ids=["qwen06", "qwen17", "sensevoice"])
+def test_live_asr_case_and_space_normalized(tmp_path, live):
+    assert _one(tmp_path, _m(PC229, live=live))["verdict"] == "錯"
+    assert ea.judge(live, {"cpu": 1, "skip": 0})[0] == "錯"
