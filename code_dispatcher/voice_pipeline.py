@@ -885,7 +885,7 @@ def whisper_probe_npu(audio_np: np.ndarray) -> Optional[Dict[str, Any]]:
     return {**res, "text": clean_stt_segment(res.get("text") or "")}
 
 
-LIVE_SKIP_LABEL = "略過（{who} 這片失敗，Hailo Whisper 不能用；錄音中不退到 CPU faster-whisper）"
+LIVE_SKIP_LABEL = "略過（{who} 這片失敗，NPU 不能用；錄音中不改用 CPU 辨識）"   # 不寫「faster-whisper」：網頁 ASR 欄看到會以為又用了 Whisper-Small
 
 
 def _live_npu_fallback(audio_np: np.ndarray, who: str, info_out: Optional[Dict[str, str]], language: str,
