@@ -302,6 +302,49 @@ def test_a_ko_ar_ja_branches_unchanged_by_latin_rule():
     assert su.clean_live_segment("é, ü", "ko") == "é, ü"
 
 
+# ---------------------------------------------------------------- 補測試 (mac dr 抽查)：全形字 (＀-￯) 也算 CJK 那一側
+FULLWIDTH = "０１２３４５６７８９ＡＢＣａｂｃ（）［］＄％＆＋"      # 全形數字、全形英文字母、全形括號與符號 (U+FF00–FFEF)
+FW_LANGS = ["fr", "es", "ms", "de", "it", "pt", "id"]
+
+
+@pytest.mark.parametrize("lang", FW_LANGS)
+@pytest.mark.parametrize("text, want", [
+    ("là, １２", "là，１２"),          # 全形數字
+    ("sí, （ok）", "sí，（ok）"),       # 全形括號
+    ("café, ＡＢＣ", "café，ＡＢＣ"),    # 全形英文字母
+    ("ok, ａｂ", "ok，ａｂ"),
+    ("１２, là", "１２，là"),           # 全形在左邊
+    ("（ok）, sí", "（ok），sí"),
+    ("ＡＢＣ, ñandú", "ＡＢＣ，ñandú"),
+    ("de, ％", "de，％"),
+], ids=["fw_digit", "fw_paren", "fw_alpha", "fw_alpha2", "fw_digit_l", "fw_paren_l", "fw_alpha_l", "fw_sym"])
+def test_fullwidth_side_uses_fullwidth_comma(lang, text, want):
+    assert su.clean_live_segment(text, lang) == want
+    assert su.clean_live_segment(want, lang) == want
+
+
+def _fw_cases(salt):
+    rng = random.Random(SEED + salt)
+    out = []
+    for _ in range(N):
+        a_pre = _pick(rng, ASCII_ALNUM + ACCENT, 0, 4)
+        b_post = _pick(rng, ASCII_ALNUM + ACCENT, 0, 4)
+        side = rng.choice(["left", "right", "both"])
+        a_end = rng.choice(FULLWIDTH) if side in ("left", "both") else rng.choice(ASCII_ALNUM + ACCENT)
+        b_start = rng.choice(FULLWIDTH) if side in ("right", "both") else rng.choice(ASCII_ALNUM + ACCENT)
+        out.append((a_pre + a_end, rng.choice([", ", ",,", " ,", ", ,", " , ", "- ,", ",  "]), b_start + b_post))
+    return out
+
+
+@pytest.mark.parametrize("lang", ["fr", "es", "ms"])
+@pytest.mark.parametrize("case", _fw_cases(11), ids=[f"fw{i}" for i in range(N)])
+def test_fullwidth_random(lang, case):
+    a, run, b = case
+    out = su.clean_live_segment(a + run + b, lang)
+    assert out == a + "，" + b
+    assert su.clean_live_segment(out, lang) == out
+
+
 # ---------------------------------------------------------------- (d) engine._pause_noise／postprocess_transcript
 from hailo_whisper import engine  # noqa: E402
 
