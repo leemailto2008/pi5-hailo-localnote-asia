@@ -885,6 +885,33 @@ def whisper_probe_npu(audio_np: np.ndarray) -> Optional[Dict[str, Any]]:
     return {**res, "text": clean_stt_segment(res.get("text") or "")}
 
 
+LIVE_SKIP_LABEL = "略過（{who} 這片失敗，Hailo Whisper 不能用；錄音中不退到 CPU faster-whisper）"
+
+
+def _live_npu_fallback(audio_np: np.ndarray, who: str, info_out: Optional[Dict[str, str]], language: str,
+                       split_sec: Optional[float], source: str) -> str:
+    """即時稿 SenseVoice／Qwen3-ASR 這片失敗：改用 Hailo Whisper (NPU)；NPU 不能用 (輪流模式 LLM 整場占著) 就這片不出字，
+    不退到 CPU faster-whisper：錄音中不跑 CPU 推論 (CLAUDE.md 重點一；SenseVoice／Qwen3-ASR 是綁 CPU 2、3 的例外)。
+    12-15 .229 阿拉伯文藍牙 30 分 (即時 qwen06、輪流模式) 有 8 片 Qwen3-ASR 失敗後退到 CPU faster-whisper small，
+    網頁 ASR 欄出現「faster-whisper small」、逐字稿夾德文。"""
+    from asr_language import whisper_language
+    from stt_worker import stt_worker
+    wh_lang = whisper_language(language, os.path.basename(os.environ.get("PI5_WHISPER_HEF", "")), usb=is_usb_source(source))
+    try:
+        res = stt_worker.transcribe(audio_np, language=wh_lang or None, split_sec=split_sec)
+    except RuntimeError as e:
+        print(f"[VoicePipeline] {who} 失敗後 Hailo Whisper 也不能用，這片略過 (不退到 CPU)：{e}")
+        res = None
+    if not isinstance(res, dict) or "text" not in res:
+        if info_out is not None:
+            info_out.update(engine=LIVE_SKIP_LABEL.format(who=who), vad="", post="")
+        return ""
+    if info_out is not None:
+        info_out.update(engine=f"Hailo-10H {res.get('model') or 'Whisper'}（NPU；{who} 這片失敗）",
+                        vad=res.get("vad") or "", post=HAILO_POST_LABEL)
+    return clean_stt_segment(res.get("text") or "")
+
+
 def speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: Optional[Any] = None,
                         info_out: Optional[Dict[str, str]] = None,
                         sv_out: Optional[Dict[str, Any]] = None,
@@ -907,8 +934,9 @@ def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: 
                          lang_guard: Optional[Any] = None, language: str = "auto", split_sec: Optional[float] = None,
                          source: str = "") -> Optional[str]:
     """錄音中的即時切片。engine = whisper → speech_to_text (Hailo Whisper，失敗退 CPU)；
-    sensevoice → sv_worker，這段失敗就改走 speech_to_text (逐字稿區的 ASR 會列出兩種引擎各幾段)；
-    qwen06／qwen17 → qwen_worker (Qwen3-ASR，CPU)，這段失敗一樣改走 speech_to_text；成功時 sv_out 填 {"qtext": 文字, "qraw": 模型原始輸出}。
+    sensevoice → sv_worker，這段失敗就改用 Hailo Whisper，NPU 不能用就略過這片 (_live_npu_fallback；逐字稿區的 ASR 會列出各引擎幾段)；
+    qwen06／qwen17 → qwen_worker (Qwen3-ASR，CPU)，這段失敗一樣 _live_npu_fallback；成功時 sv_out 填 {"qtext": 文字, "qraw": 模型原始輸出}。
+    (12-15 起 SenseVoice／Qwen3-ASR 失敗不再走 speech_to_text：它在 NPU 不能用時會退到 CPU faster-whisper。)
     sv_out：SenseVoice 這段成功時填入 sv_worker 的原始結果 (tokens／timestamps／lang／emotion，底噪也照填)，給高精度逐字稿沿用；
     有用 Whisper 比對時另填 wtext (Whisper 文字)，改用 Whisper 時 use = "whisper"。
     lang_guard (sv_lang_guard.ForeignLangGuard，每場一個)：SenseVoice 不支援的語言改用 Hailo Whisper 的文字。
@@ -919,7 +947,8 @@ def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: 
         try:
             res = qwen_worker.qwen_worker.transcribe(audio_np, engine, language)
         except RuntimeError as e:
-            print(f"[VoicePipeline] Qwen3-ASR 即時切片失敗，這段改用 Hailo Whisper：{e}")
+            print(f"[VoicePipeline] Qwen3-ASR 即時切片失敗，這段改用 Hailo Whisper (只用 NPU)：{e}")
+            return _live_npu_fallback(audio_np, "Qwen3-ASR", info_out, language, split_sec, source)
         else:
             text = res.get("text", "")
             if sv_out is not None:
@@ -935,7 +964,8 @@ def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: 
             sv_lang = sv_language(language)
             res = sv_worker.transcribe(audio_np, language=sv_lang) if sv_lang != "auto" else sv_worker.transcribe(audio_np)
         except RuntimeError as e:
-            print(f"[VoicePipeline] SenseVoice 即時切片失敗，這段改用 Hailo Whisper：{e}")
+            print(f"[VoicePipeline] SenseVoice 即時切片失敗，這段改用 Hailo Whisper (只用 NPU)：{e}")
+            return _live_npu_fallback(audio_np, "SenseVoice", info_out, language, split_sec, source)
         else:
             if sv_out is not None:
                 sv_out.update(res)

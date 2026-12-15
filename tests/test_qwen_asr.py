@@ -156,9 +156,20 @@ def test_speech_to_text_live_routes_qwen_and_falls_back(monkeypatch):
     def boom(a, engine, language="auto"):
         raise RuntimeError("qwen worker transcribe failed: EOF")
     monkeypatch.setattr(qw.qwen_worker, "transcribe", boom)
+    import stt_worker as stw
+    langs = []
+    monkeypatch.setattr(stw.stt_worker, "transcribe",
+                        lambda a, language=None, split_sec=None: langs.append(language) or {"text": "惠斯珀"})
     out2 = {}
-    assert vp.speech_to_text_live(audio, "qwen17", sv_out=out2, language="fr") == "惠斯珀"   # 這段改走 Hailo Whisper
-    assert calls == ["fr"] and out2 == {}
+    assert vp.speech_to_text_live(audio, "qwen17", sv_out=out2, language="fr") == "惠斯珀"   # 這段改用 Hailo Whisper (只用 NPU)
+    assert langs == ["fr"] and not calls and out2 == {}                                   # 不走 speech_to_text (會退到 CPU)
+
+    def npu_busy(*a, **k):
+        raise RuntimeError("HAILO_OUT_OF_PHYSICAL_DEVICES")
+    monkeypatch.setattr(stw.stt_worker, "transcribe", npu_busy)                           # 輪流模式：LLM 占著 NPU
+    info = {}
+    assert vp.speech_to_text_live(audio, "qwen06", info_out=info, language="ar") == "" and not calls
+    assert info["engine"] == vp.LIVE_SKIP_LABEL.format(who="Qwen3-ASR")
 
 
 def test_premap_route_treats_qwen_like_sensevoice(monkeypatch):

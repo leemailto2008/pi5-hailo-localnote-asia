@@ -54,9 +54,30 @@ def test_speech_to_text_live_routes_and_falls_back(monkeypatch):
     def boom(a):
         raise RuntimeError("sv worker transcribe failed: EOF")
     monkeypatch.setattr(svw.sv_worker, "transcribe", boom)
-    assert vp.speech_to_text_live(audio, "sensevoice") == "惠斯珀"   # 這段改走 Hailo Whisper
+    import stt_worker as stw
+    monkeypatch.setattr(stw.stt_worker, "transcribe", lambda a, language=None, split_sec=None: {"text": "惠斯珀", "model": "Whisper-Medium"})
+    info = {}
+    assert vp.speech_to_text_live(audio, "sensevoice", info_out=info) == "惠斯珀"   # 這段改用 Hailo Whisper (NPU)
+    assert "NPU；SenseVoice 這片失敗" in info["engine"] and not calls                # 不走 speech_to_text (它會退到 CPU)
     assert vp.speech_to_text_live(audio, "whisper") == "惠斯珀"
-    assert calls == ["whisper", "whisper"]
+    assert calls == ["whisper"]
+
+
+def test_sensevoice_failure_never_falls_back_to_cpu(monkeypatch):
+    """12-15 .229：輪流模式 NPU 被 LLM 占著，SenseVoice／Qwen3-ASR 失敗的片原本經 speech_to_text 退到 CPU faster-whisper small。"""
+    audio = np.zeros(16000, dtype=np.float32)
+    import stt_worker as stw
+    monkeypatch.setattr(vp, "speech_to_text", lambda *a, **k: (_ for _ in ()).throw(AssertionError("不可呼叫 speech_to_text")))
+
+    def boom(*a, **k):
+        raise RuntimeError("worker failed")
+    monkeypatch.setattr(svw.sv_worker, "transcribe", boom)
+    monkeypatch.setattr(stw.stt_worker, "transcribe", boom)
+    info = {}
+    assert vp.speech_to_text_live(audio, "sensevoice", info_out=info) == ""
+    assert info["engine"] == vp.LIVE_SKIP_LABEL.format(who="SenseVoice")
+    monkeypatch.setattr(stw.stt_worker, "transcribe", lambda *a, **k: None)          # 回不出結果也一樣略過
+    assert vp.speech_to_text_live(audio, "sensevoice") == ""
 
 
 def test_sensevoice_noise_outputs_are_dropped_only_when_marked_and_short(monkeypatch):
@@ -86,7 +107,8 @@ def test_speech_to_text_live_hands_raw_sensevoice_result_to_refine(monkeypatch):
     def boom(a):
         raise RuntimeError("sv worker transcribe failed: EOF")
     monkeypatch.setattr(svw.sv_worker, "transcribe", boom)
-    monkeypatch.setattr(vp, "speech_to_text", lambda a, c=None, info_out=None: "惠斯珀")
+    import stt_worker as stw
+    monkeypatch.setattr(stw.stt_worker, "transcribe", lambda a, language=None, split_sec=None: {"text": "惠斯珀"})
     out = {}
     assert vp.speech_to_text_live(audio, "sensevoice", sv_out=out) == "惠斯珀" and out == {}
 
