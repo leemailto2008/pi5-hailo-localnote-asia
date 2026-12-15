@@ -108,6 +108,9 @@
   - 錄音進行中（`is_recording == True`），**絕對禁止**在背景啟動 faster-whisper 或 CTranslate2 等 CPU/矩陣計算密集模型。OpenMP 多核心運算會引起記憶體匯流排與 CPU 爭搶，導致 `wireplumber` 錯過 7.5ms 時間窗口，噴發大量 `spa.bluez5.source.sco: decode failed: -3` 造成嚴重視訊碎裂與斷流。
   - **解決方案:** 錄音期間將 CPU 0/1 與記憶體頻寬 100% 獨占保留給音訊守護行程；待錄音結束退出 ffmpeg 後，再釋放全 4 核心（`cpu_threads=4`）進行高精度全軌 STT。
   - **2026-11-13 例外（實測）：** 即時稿 SenseVoice（`sv_worker`，綁 CPU 2、3、nice 10、2 執行緒）錄音中跑，藍牙 CVSD 10 分封包到達 99.9%、補靜音 0.1%（Whisper 100.0%／0.0%），沒變差，所以放行。**12-07 起 Qwen3-ASR 即時稿 (qwen_worker，同樣綁 CPU 2、3、nice 10、2 執行緒) 也是錄音中的 CPU 推論**：0.6B 藍牙 10 分封包到達 99.9%、decode failed 0 (`tools/qwen_asr/README.md`)；1.7B 當即時稿在藍牙沒量過，也沒有像 `PI5_LIVE_SV_ON_BT` 的開關 (12-10 P145 文件 #5)。其他 CPU 推論（faster-whisper、高精度稿、MacBERT、評估）錄音中仍禁止。
+  - **即時稿 SenseVoice／Qwen3-ASR 某片失敗時不退到 CPU (12-15，`voice_pipeline._live_npu_fallback`)**：原本那片走 `speech_to_text`，NPU 不能用就退到 CPU faster-whisper small；
+    輪流模式下即時稿是 SenseVoice／Qwen3-ASR 時 LLM 整場占著 NPU，一定退到 CPU (.229 12-14 阿拉伯文藍牙 30 分 qwen06 有 8 片，同事回報「有 whisper-small、語系混英文」)。
+    現在只試 Hailo Whisper，不能用就這片不出字 (ASR 欄「略過（…錄音中不改用 CPU 辨識）」)。.228 驗證：錄音中砍 qwen_asr_serve 兩次 → Qwen 25 段、略過 2 段、沒有 CPU。
 - **嚴格禁忌 2 (禁止錄音中執行 HCI 指令):**
   - 錄音期間**絕對禁止**呼叫 `hcitool lq`、`hcitool rssi` 或高頻 `bluetoothctl info` 輪詢。HCI 控制指令會直接阻塞 UART 佇列，導致 SCO 封包丟失引發斷流與 DC 偏移跳變暴音 (Transient Click Artifact)。
   - **解決方案:** 在 `voice_streaming.py` 實裝 `is_any_recording_active()` 全域守衛；API 端點若處於錄音中直接回傳記憶體快取。
@@ -299,6 +302,11 @@
 - **日文辨識稿拿掉字之間的空白 (12-14，`code_dispatcher/ja_text.py`)**：SenseVoice 日文照 BPE 片段加空白 (ja_short 700 字 234 個)、Whisper 停頓處也留空白；只拿日文字之間、數字和日文字之間的空白，ます／です／ました／でした／ません／ください／ましょう 後面的空白換成「。」(句界)。接在 `yue_colloquial.fix_for_language` (ja，或 auto 看得出是日文)。CER 不看空白：已存日文輸出 38 檔有改、cer_num 都不變；檔案直送實機 (0ab4d28，SenseVoice) ja_short 2.62%、逐字稿空白 0。
 - **日韓阿的標點寫法 (12-14)**：即時切片接縫原本一律補中文「，」(ko_short 6、ja_short Whisper 18、ar_short 24 個)；`summary_utils.live_join_sep／clean_live_segment` 加 language (語系或 auto 看文字：諺文→ko、阿拉伯字母→ar、日文→ja)：日文「、」(句末形後「。」)、韓文／阿拉伯文空白並保留半形「, 」；Whisper 後處理韓文／阿拉伯字母後的「, 」不再換成「，」；`ko_text.ko_punct_space` 在 SenseVoice／Qwen 韓文「습니다.오늘」「네,그럼」標點後補空白。中英照舊 (replay_diff 0 改變)。檔案直送實機 (a5f959a)：ja 全形逗號 18→0、ar 24→0、ko 6→0 (「네, 그럼」逗號保留、標點黏字 0，Whisper 與 SenseVoice 都驗)，分數不變。
   **改即時稿寫法規則 (標點、空白、接縫) 前後跑 `tools/e2e/punct_audit.py <根目錄…> --strict`** (P184／P184b，Mac)：e2e_*.json 的非中文全形「，」、日文字間空白、韓文標點黏字 (a／b／c 要 0)、阿拉伯逗號、連續標點；語系 metrics → fixture 名稱 (沒語系碼的 meeting_10min 等是中文) → 檔名 → 目錄。紀要裡出現、逐字稿沒有的數字用 `tools/e2e/minutes_num_audit.py <根目錄…>` (外語也算；12-14 PC 已存紀要 zh 3/2117、en 2/175、ms／es 0)。
+- **法／西／馬來文即時稿的逗號 (12-15，`summary_utils.clean_live_segment`、`hailo_whisper/engine._pause_noise`)**：逗號旁邊是重音字母或 ¿ $ … 時原本換成全形「，」
+  (「là，c'est」「sí，¿vamos」)，錄音中的即時稿 (網頁、即時翻譯原文) 看得到；定稿前 `_ascii_punct_if_english` 會換回 (短片少於 20 個 ASCII 字母不換回)。
+  重音拉丁字母 (À–ɏ) 當成拉丁字母；語系 fr／es／ms／de／it／pt／id 時一邊是拉丁字母、另一邊不是中日韓字也用半形 (en 照舊)；引擎 `_pause_noise` 重音字母後也保留「, 」。
+  檔案直送實機 (cc08ff5)：法西 podcast 6 分即時稿全形 0 (同一批原始片套舊版 5／6 個)；fr／es／ms_short 即時稿全形 0、分數和 12-14 相同 (8.01／2.41／6.05%)；
+  .228 全部原始輸出 12,091 片引擎規則只改 1 片 (越南文，改對)。紀要的母帶保底那條 (即時切片為空) 也套 ja／ko 的 `fix_for_language`。
 - **馬來文 (語系 ms) 印尼拼法改回馬來西亞拼法 (12-14，`code_dispatcher/ms_spelling.py`)**：Whisper 沒有馬來文解碼語言、ms 用 id 解，Qwen3-ASR-0.6B 也常寫印尼拼法。kamis→khamis、diskon→diskaun、percobaan→percubaan、tanda tangan→tandatangan、tanggung jawab→tanggungjawab (只收印尼文專用寫法；baru／sahaja 這種兩邊都通的不換；auto 不換)，接在 `yue_colloquial.fix_for_language` (即時切片、高精度稿) 與紀要母帶保底。.228 ms_short Whisper 重放 40 份每份 wer_num -1.61 點 (40／40)、Qwen 高精度稿 2 份 -2.22；FLEURS 馬來文 80 句真人語音沒有這些詞 (0 改變)；檔案直送實機 (f8905ea) wer_num 6.45%、印尼拼法 0。同時 Whisper 片尾幻覺加馬來文「Terima kasih kerana menonton!」(FLEURS ms80 2 處，wer_num 24.05→23.54%；規則同英文)。
 - **Whisper 片尾幻覺加西日韓阿 (12-14，`hailo_whisper/engine.py` 的 `_OUTRO_CJK_RE`／`_OUTRO_INTL_RE`)**：¡Suscríbete (al canal)!／¡Gracias por ver (el vídeo)!、ご視聴ありがとうございました、시청해주셔서 감사합니다／구독과 좋아요…、اشتركوا في القناة；.228 全部已存輸出西 59、日 29、韓 105、阿 5 處，參考稿 0，多半在片尾、日韓前面沒有標點。只拿整句字樣 (西文要「¡…!」、韓文「구독」要接「좋아요」)。已存重放有拿掉的場次全部變好、0 變差 (會議 ja 19 場平均每場 -1.47 點、FLEURS ko 20 場 -1.83)；檔案直送實機 (4a38bf1) ja_short cer_num 7.23%、ko 2.45%、es wer_num 2.41%，片尾字樣 0。
   **改片尾字樣規則前後跑 `tools/e2e/outro_audit.py <根目錄…> --strict`** (P183／P183b)：依 strip_outro 四組列出已存輸出被拿掉幾次、參考稿誤刪 (要 0)、重建要等於 strip_outro。12-14 .228 全部輸出 (14,001 個 JSON)：latin 13、zh 29、cjk 160、intl 62 處，參考稿 0。
