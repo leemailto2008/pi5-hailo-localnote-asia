@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CD：把 repo checkout 部署到本機 Pi 的 /home/pi/code_dispatcher，健康檢查失敗自動回滾。
-# 只部署程式碼 (code_dispatcher/*.py、ui.html、static/、hailo_whisper/*.py)；
+# 只部署程式碼 (code_dispatcher/*.py、ui.html、ui_bak01.html、static/、hailo_whisper/*.py)；
 # 不碰 data/、audio_cache/、WirePlumber 與 systemd 設定 (系統層設定請人工審核後再套用)。
 # usage: tools/ci/deploy_on_pi.sh [repo_root]     (需在 Pi 上以 pi 使用者執行，且 sudo -n systemctl 免密碼)
 set -euo pipefail
@@ -44,6 +44,8 @@ cp -p "$DST"/hailo_whisper/*.py "$BK/hailo_whisper/" 2>/dev/null || true
 
 echo "[deploy] 3/4 安裝"
 cp -f "$SRC"/code_dispatcher/*.py "$SRC"/code_dispatcher/ui.html "$DST"/
+# 改版前的舊版面 (/bak01，12-16 對照用)；舊的包沒有這個檔就不動盒子上的
+if [ -f "$SRC/code_dispatcher/ui_bak01.html" ]; then cp -f "$SRC/code_dispatcher/ui_bak01.html" "$DST"/; fi
 cp -rf "$SRC"/code_dispatcher/static/. "$DST"/static/
 cp -f "$SRC"/hailo_whisper/*.py "$DST"/hailo_whisper/
 # 網頁「🏷️ 版本」的說明 (tools/ci/make_release_info.py 打包時產生，12-04)：這次的包沒有就刪掉舊的，免得顯示上一次的說明

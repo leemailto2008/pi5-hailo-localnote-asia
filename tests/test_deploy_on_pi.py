@@ -267,6 +267,19 @@ def test_release_info_installed_or_stale_one_removed(env):
     assert not (env["dst"] / "release_info.json").exists()
 
 
+def test_bak01_page_installed_when_present(env):
+    """/bak01 舊版面 (12-16)：包裡有 ui_bak01.html 就裝；沒有 (舊的包) 不動盒子上的。"""
+    _api(env, "/api/status", {"state": "idle"})
+    assert _deploy(env).returncode == 0
+    assert not (env["dst"] / "ui_bak01.html").exists()
+    (env["src"] / "code_dispatcher" / "ui_bak01.html").write_text("<html>bak01</html>", encoding="utf-8")
+    assert _deploy(env).returncode == 0
+    assert (env["dst"] / "ui_bak01.html").read_text(encoding="utf-8") == "<html>bak01</html>"
+    (env["src"] / "code_dispatcher" / "ui_bak01.html").unlink()
+    assert _deploy(env).returncode == 0
+    assert (env["dst"] / "ui_bak01.html").exists()
+
+
 def test_rollback_restores_release_info(env):
     _api(env, "/api/status", {"state": "idle"})
     (env["dst"] / "release_info.json").write_text('{"commit": {"short": "old"}}', encoding="utf-8")
