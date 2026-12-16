@@ -2693,6 +2693,11 @@ async def ws_telemetry_loop():
             # 3. 廣播藍牙詳細 Hub 狀態 (若有客戶端開啟了藍牙中心)
             await ws_manager.broadcast("bt_hub", st, topic="bt_hub")
 
+            # 4. 有連線因逾時被移除 (手機休眠、分頁凍結)：補廣播連線人數 (12-16 多人同時連線)
+            if ws_manager.presence_dirty:
+                ws_manager.presence_dirty = False
+                await ws_manager.broadcast_presence()
+
         except asyncio.CancelledError:
             break
         except Exception:

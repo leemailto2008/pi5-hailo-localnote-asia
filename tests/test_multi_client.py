@@ -297,3 +297,25 @@ def test_issue_snapshot_includes_presence():
     snap = main_mod._feedback_snapshot()
     assert "presence" in snap and "count" in snap["presence"]
     assert "owner" in snap["status"]
+
+
+def test_drop_marks_presence_dirty():
+    """逾時被移除的連線：不在 broadcast 裡再廣播，只標記 presence_dirty (telemetry loop 下一輪補廣播)。"""
+    async def scenario():
+        m = wm.ConnectionManager()
+        a, b = FakeWS(), FakeWS()
+        await m.connect(a, {"cid": "aaa1", "name": "A"})
+        await m.connect(b, {"cid": "bbb2", "name": "B"})
+        assert m.presence_dirty is False
+        await m._drop([b], "test")
+        await m._drop([b], "again")          # 已移除的再丟一次：不把旗標清掉
+        return m
+
+    m = run(scenario())
+    assert m.presence_dirty is True and m.presence()["count"] == 1
+
+
+def test_telemetry_loop_rebroadcasts_presence_when_dirty():
+    import inspect
+    src = inspect.getsource(main_mod.ws_telemetry_loop)
+    assert "if ws_manager.presence_dirty:" in src and "await ws_manager.broadcast_presence()" in src

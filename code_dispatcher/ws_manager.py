@@ -35,6 +35,8 @@ class ConnectionManager:
         self._closing: Set["asyncio.Task[None]"] = set()
         # 每個連線是誰 (12-16 多人同時連線)：{"cid", "name", "since"}；網頁用 /ws/status?cid=&name= 帶，舊頁面沒帶＝訪客
         self.clients: Dict[WebSocket, Dict[str, Any]] = {}
+        # 逾時被移除 (_drop) 後人數變了但沒有廣播：main.ws_telemetry_loop 下一輪 (1.5 s 內) 看到就補廣播 presence
+        self.presence_dirty = False
 
     async def connect(self, websocket: WebSocket, client: Optional[Dict[str, Any]] = None):
         await websocket.accept()
@@ -58,7 +60,7 @@ class ConnectionManager:
 
     def presence(self) -> Dict[str, Any]:
         """目前連線的人：同一個 cid (同一個瀏覽器開多個分頁) 只算一次；沒帶 cid 的每個連線各算一位訪客。
-        逾時被移除 (_drop) 的連線不另外廣播，下一次有人連上或離開時大家看到的人數才更新 (不在 broadcast 裡再 broadcast)。"""
+        逾時被移除 (_drop) 的連線不在 broadcast 裡再 broadcast，只標記 presence_dirty，由 telemetry loop 補廣播。"""
         people: Dict[str, Dict[str, Any]] = {}
         for ws, info in sorted(self.clients.items(), key=lambda kv: kv[1].get("since", 0.0)):
             if ws not in self.active_connections:
@@ -99,6 +101,8 @@ class ConnectionManager:
                 self.active_connections.discard(ws)
                 self.clients.pop(ws, None)
                 self._send_locks.pop(ws, None)
+            if connections:
+                self.presence_dirty = True
                 self.subscriptions.pop(ws, None)
         if not connections:
             return
