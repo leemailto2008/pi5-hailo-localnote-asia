@@ -326,6 +326,9 @@
   `off` 不是引擎：`refine_asr.json` 另存 `enabled`（引擎留著上次選的），`load_refine_asr_preference` 照舊只回引擎，要看開關用 `load_refine_enabled`／
   `load_refine_asr_setting`。關閉時整理完不自動做、`POST /api/refine` 回 409、`GET /api/refine` 的 `disabled` 是 true；
   少掉的是分說話人（CAM++）與會後自動修同音字（會議詞彙＋MacBERT）。**測試腳本開跑前要讀 `refine_engine`，是 `off` 就別等高精度稿。**
+- **即時稿模型載入中提示 (12-16 Andrew)**：開錄後 `MeetingJobManager._warm_live_asr` 載入 SenseVoice／Qwen3-ASR 期間 `metrics.live_asr_loading`＝引擎名稱，網頁在語系標籤下顯示「載入中」，載完還沒出字顯示「等第一段」。
+  Qwen3-ASR-1.7B 當即時稿：冷開機載入 63 s (檔案快取熱時約 30 s)＋第一片約 45 s 才出字，之後每片約 2 倍時長 → 只建議當高精度稿。
+- **錄音母帶另存 (12-16 Andrew)**：波形卡「💾 另存全段」直接下載目前回放的 .ogg；「💾 另存選區」打 `GET /api/audio/clip?file=&start=&end=` (ffmpeg 在記憶體切、重編 Opus，檔名限 AUDIO_CACHE_DIR 的 `*.ogg`、區間 ≤4 h、錄音中 409)。
 - **Qwen3-ASR 模型要完整才算可用**（`qwen_worker.safetensors_problem`）：antirez 的 `download_model.sh` 不續傳、斷線不報錯；
   .228 Wi-Fi 弱時 4.4 GB 下到一半就停，改用 `curl -C - --retry`（`.cc_scratch/qwenasr/resume_large_228.sh`）。
 - **Qwen3-ASR 英文把數字寫成字（thirty seats、Twenty-two、six percent）**（12-08）：評分的事實比對要兩邊做 `en_num_norm`（`scoring.fact_hits`）；
