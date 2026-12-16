@@ -335,6 +335,6 @@ def test_name_max_matches_browser():
     """後端 NAME_MAX 和網頁 LN_CLIENT.setName 的 slice(0, 24) 要一致 (P194 突變 NAME_MAX=25 存活)；網頁的字元清單和後端一樣。"""
     assert cp.NAME_MAX == 24
     html = open(os.path.join(ROOT, "code_dispatcher", "ui.html"), encoding="utf-8").read()
-    assert ".trim().slice(0, 24);" in html
+    assert ".filter(whole).slice(0, 24).join('').trim();" in html   # 以 code point 切 (12-17)
     for frag in (r"\u007f-\u009f", r"\u202e", r"\u2066-\u2069", r"\ufeff"):
         assert frag in html, frag

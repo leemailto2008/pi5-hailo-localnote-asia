@@ -261,8 +261,12 @@ window.LN_CLIENT = (function () {
     try { return Array.from(crypto.getRandomValues(new Uint8Array(10)), x => (x % 36).toString(36)).join(''); }
     catch (_) { return (Math.random().toString(36) + Math.random().toString(36)).replace(/[^a-z0-9]/g, '').slice(0, 10); }
   };
+  // 和後端 client_presence._CTRL_RE／NAME_MAX 同一套 (控制字元、<>、雙向／零寬等騙人字元；最多 24 字)。
+  // 以 code point 切 (12-17 P194：.slice 以 UTF-16 切會留半個 emoji → encodeURIComponent 丟 URIError、標頭都不帶)，落單的 surrogate 也丟掉。
+  const whole = c => c.length > 1 || c.charCodeAt(0) < 0xD800 || c.charCodeAt(0) > 0xDFFF;
+  const clean = v => Array.from(String(v || '').replace(/[\u0000-\u001f\u007f-\u009f<>\u061c\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, '').trim()).filter(whole).slice(0, 24).join('').trim();
   let id = '', name = '';
-  try { id = localStorage.getItem('ln_client_id') || ''; name = localStorage.getItem('ln_client_name') || ''; } catch (_) {}
+  try { id = localStorage.getItem('ln_client_id') || ''; name = clean(localStorage.getItem('ln_client_name') || ''); } catch (_) {}
   if (!/^[A-Za-z0-9_-]{4,40}$/.test(id)) { id = rnd(); try { localStorage.setItem('ln_client_id', id); } catch (_) {} }
   const ua = navigator.userAgent || '';
   const dev = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android'
@@ -272,8 +276,7 @@ window.LN_CLIENT = (function () {
     id, autoName,
     get name() { return name || autoName; },
     setName(v) {
-      // 和後端 client_presence._CTRL_RE／NAME_MAX 同一套 (控制字元、<>、雙向／零寬等騙人字元；最多 24 字)
-      name = String(v || '').replace(/[\u0000-\u001f\u007f-\u009f<>\u061c\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, '').trim().slice(0, 24);
+      name = clean(v);
       if (name === autoName) name = '';
       try { if (name) localStorage.setItem('ln_client_name', name); else localStorage.removeItem('ln_client_name'); } catch (_) {}
     },
@@ -289,7 +292,8 @@ window.LN_CLIENT = (function () {
         init = Object.assign({}, init || {});
         const h = new Headers(init.headers || (typeof input !== 'string' && input.headers) || undefined);
         h.set('X-LN-Client', window.LN_CLIENT.id);
-        h.set('X-LN-Client-Name', encodeURIComponent(window.LN_CLIENT.name));
+        try { h.set('X-LN-Client-Name', encodeURIComponent(window.LN_CLIENT.name)); }
+        catch (err) { console.warn('LN_CLIENT name header', err); }   // 名稱編碼失敗也照樣帶 cid
         init.headers = h;
       }
     } catch (err) { console.warn('LN_CLIENT header', err); }
@@ -3800,9 +3804,11 @@ function initWebSocket() {
   }
 
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const wsUrl = `${proto}//${window.location.host}/ws/status?cid=${encodeURIComponent(LN_CLIENT.id)}&name=${encodeURIComponent(LN_CLIENT.name)}`;
+  let wsUrl = '';
 
   try {
+    // 組網址也放在 try 裡：名稱編碼丟例外時照樣退回 HTTP 輪詢並排重連 (12-17 P194 Mac 回報)
+    wsUrl = `${proto}//${window.location.host}/ws/status?cid=${encodeURIComponent(LN_CLIENT.id)}&name=${encodeURIComponent(LN_CLIENT.name)}`;
     ws = new WebSocket(wsUrl);
   } catch (err) {
     console.warn('[WS] 初始化失敗:', err);
