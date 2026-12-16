@@ -331,7 +331,8 @@
 - **錄音母帶另存 (12-16 Andrew)**：波形卡「💾 另存全段」直接下載目前回放的 .ogg；「💾 另存選區」打 `GET /api/audio/clip?file=&start=&end=` (ffmpeg 在記憶體切、重編 Opus，檔名限 AUDIO_CACHE_DIR 的 `*.ogg`、區間 ≤4 h、錄音中 409)。
 - **多人同時連線 (12-16 Andrew，a7a1ebd)**：網頁每個瀏覽器一個 id＋名稱，`/api/` 請求自動帶 `X-LN-Client`／`X-LN-Client-Name` (URL 編碼)、WebSocket 帶 `?cid=&name=` (`client_presence.py`)；腳本與舊頁面不帶＝「訪客」照常可用。
   `status.owner`＝這場是誰開始的 (`MeetingJobManager.job_owner`；推狀態一律用 `status_payload()`，不要再直接 `status.model_dump()`)；忙碌時 `/api/record`、`/api/regenerate` 回 **409** (原本 400)。
-  錄音中藍牙 scan／pair／connect／disconnect／remove 與網路切換回 409。開始／取消／提前結束／重新整理／改設定廣播 WebSocket `activity`、連線人數 `presence` (`GET /api/presence`)。
+  錄音中藍牙 scan／pair／connect／disconnect／remove、網路切換、局部轉錄 (`/api/transcribe/region`，另外同時只跑一個) 回 409；
+  舊的語音 API (`/api/voice/stream/start`／`record`／`record_and_transcribe`) 與會議錄音互相 409 (同一支麥克風)。開始／取消／提前結束／重新整理／改設定廣播 WebSocket `activity`、連線人數 `presence` (`GET /api/presence`)。
   `/api/translate` 同一份紀要同時翻只做一次 (`single_flight`)。改版前的首頁留在 `/bak01` (`ui_bak01.html`，deploy_on_pi.sh 有裝)。
 - **Qwen3-ASR 模型要完整才算可用**（`qwen_worker.safetensors_problem`）：antirez 的 `download_model.sh` 不續傳、斷線不報錯；
   .228 Wi-Fi 弱時 4.4 GB 下到一半就停，改用 `curl -C - --retry`（`.cc_scratch/qwenasr/resume_large_228.sh`）。
