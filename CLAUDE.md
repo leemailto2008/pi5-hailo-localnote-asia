@@ -107,7 +107,7 @@
 - **嚴格禁忌 1 (禁止錄音中執行推論):** 
   - 錄音進行中（`is_recording == True`），**絕對禁止**在背景啟動 faster-whisper 或 CTranslate2 等 CPU/矩陣計算密集模型。OpenMP 多核心運算會引起記憶體匯流排與 CPU 爭搶，導致 `wireplumber` 錯過 7.5ms 時間窗口，噴發大量 `spa.bluez5.source.sco: decode failed: -3` 造成嚴重視訊碎裂與斷流。
   - **解決方案:** 錄音期間將 CPU 0/1 與記憶體頻寬 100% 獨占保留給音訊守護行程；待錄音結束退出 ffmpeg 後，再釋放全 4 核心（`cpu_threads=4`）進行高精度全軌 STT。
-  - **2026-11-13 例外（實測）：** 即時稿 SenseVoice（`sv_worker`，綁 CPU 2、3、nice 10、2 執行緒）錄音中跑，藍牙 CVSD 10 分封包到達 99.9%、補靜音 0.1%（Whisper 100.0%／0.0%），沒變差，所以放行。**12-07 起 Qwen3-ASR 即時稿 (qwen_worker，同樣綁 CPU 2、3、nice 10、2 執行緒) 也是錄音中的 CPU 推論**：0.6B 藍牙 10 分封包到達 99.9%、decode failed 0 (`tools/qwen_asr/README.md`)；1.7B 當即時稿在藍牙沒量過，也沒有像 `PI5_LIVE_SV_ON_BT` 的開關 (12-10 P145 文件 #5)。其他 CPU 推論（faster-whisper、高精度稿、MacBERT、評估）錄音中仍禁止。
+  - **2026-11-13 例外（實測）：** 即時稿 SenseVoice（`sv_worker`，綁 CPU 2、3、nice 10、2 執行緒）錄音中跑，藍牙 CVSD 10 分封包到達 99.9%、補靜音 0.1%（Whisper 100.0%／0.0%），沒變差，所以放行。**12-07 起 Qwen3-ASR 即時稿 (qwen_worker，同樣綁 CPU 2、3、nice 10、2 執行緒) 也是錄音中的 CPU 推論**：0.6B 藍牙 10 分封包到達 99.9%、decode failed 0 (`tools/qwen_asr/README.md`)；1.7B 當即時稿在藍牙 12-17 量過一次 (中文 10 分)：封包到達 99.9%、補靜音 0.1%、cer_num 潤稿後 1.21%，1 分平均負載最高 2.7、61 °C，但錄完還要等 1000 s 才轉完即時稿 (約 1.7 倍時長) → 不傷藍牙，只是太慢；沒有像 `PI5_LIVE_SV_ON_BT` 的開關 (12-10 P145 文件 #5)。其他 CPU 推論（faster-whisper、高精度稿、MacBERT、評估）錄音中仍禁止。
   - **即時稿 SenseVoice／Qwen3-ASR 某片失敗時不退到 CPU (12-15，`voice_pipeline._live_npu_fallback`)**：原本那片走 `speech_to_text`，NPU 不能用就退到 CPU faster-whisper small；
     輪流模式下即時稿是 SenseVoice／Qwen3-ASR 時 LLM 整場占著 NPU，一定退到 CPU (.229 12-14 阿拉伯文藍牙 30 分 qwen06 有 8 片，同事回報「有 whisper-small、語系混英文」)。
     現在只試 Hailo Whisper，不能用就這片不出字 (ASR 欄「略過（…錄音中不改用 CPU 辨識）」)。.228 驗證：錄音中砍 qwen_asr_serve 兩次 → Qwen 25 段、略過 2 段、沒有 CPU。
