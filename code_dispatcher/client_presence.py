@@ -67,19 +67,12 @@ def announce(kind: str, who: Who, **extra: Any) -> None:
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
-        return   # 不在 event loop (同步端點跑在 threadpool)：呼叫端改用 announce_threadsafe
+        _log.debug("announce(%s) 不在 event loop，略過 (只給 async 端點用)", kind)
+        return
     from ws_manager import ws_manager
     task = loop.create_task(ws_manager.broadcast("activity", activity_payload(kind, who, **extra)))
     _pending.add(task)
     task.add_done_callback(_pending.discard)
-
-
-def announce_threadsafe(loop: Optional[asyncio.AbstractEventLoop], kind: str, who: Who, **extra: Any) -> None:
-    """同步端點 (threadpool) 用：排到主 event loop 上廣播。"""
-    if loop is None or not loop.is_running():
-        return
-    from ws_manager import ws_manager
-    asyncio.run_coroutine_threadsafe(ws_manager.broadcast("activity", activity_payload(kind, who, **extra)), loop)
 
 
 # ---- 同一個工作只做一次 ----
