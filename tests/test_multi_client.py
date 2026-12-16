@@ -184,3 +184,12 @@ def test_ui_has_multi_client_pieces():
     click = html[html.index("el.recBtn.addEventListener('click'"):]
     click = click[:click.index("\n});")]
     assert click.index("await api(API.record") < click.index("clearPreviousOutputs()")
+
+
+def test_e2e_script_identifies_itself():
+    """e2e 帶身分標頭：網頁上 owner 顯示「e2e 自動測試」，後端解析得出來。"""
+    import sys
+    sys.path.insert(0, os.path.join(ROOT, "tools", "e2e"))
+    import e2e
+    who = cp.who_from(Headers(e2e.CLIENT_HEADERS))
+    assert who == cp.Who(cid="e2e", name="e2e 自動測試")

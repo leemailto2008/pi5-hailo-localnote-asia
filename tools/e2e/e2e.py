@@ -23,6 +23,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -45,9 +46,14 @@ def sh(c, t=60):
     return subprocess.run(c, shell=True, capture_output=True, text=True, timeout=t).stdout
 
 
+# 12-16 多人同時連線：服務記下這場是誰開始的 (status.owner)；e2e 帶自己的身分，網頁上顯示「e2e 自動測試」而不是「訪客」
+CLIENT_HEADERS = {"X-LN-Client": "e2e", "X-LN-Client-Name": urllib.parse.quote("e2e 自動測試")}
+
+
 def api(path, body=None, t=15):
     req = urllib.request.Request(API + path, data=json.dumps(body).encode() if body is not None else None,
-                                 headers={"Content-Type": "application/json"}, method="POST" if body is not None else "GET")
+                                 headers={"Content-Type": "application/json", **CLIENT_HEADERS},
+                                 method="POST" if body is not None else "GET")
     return json.loads(urllib.request.urlopen(req, timeout=t).read())
 
 
