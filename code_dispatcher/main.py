@@ -2361,6 +2361,12 @@ from single_job import SingleJob, job_started_or_done, meeting_busy_reason  # no
 
 _STATE_DIR = os.path.join(os.path.dirname(os.path.abspath(AUDIO_CACHE_DIR)), "localnote_state")
 _polish_job = SingleJob("polish")
+
+
+def _job_busy_detail(job: SingleJob, base: str) -> str:
+    """背景工作已在跑時的 409 說明；記得是誰按的就寫出來 (12-16 多人同時連線：start(..., by=名稱))。"""
+    by = job.snapshot().get("by")
+    return f"{base}（{by} 按的）" if by else base
 _refine_job = SingleJob("refine", persist_path=os.path.join(_STATE_DIR, "refine_last.json"))
 _JOB_ID_RE = re.compile(r"[A-Za-z0-9_\-]{1,64}")
 
@@ -2397,7 +2403,7 @@ async def post_glossary(req: GlossaryRequest, request: Request) -> Dict[str, Any
 
 
 @app.post("/api/polish", tags=["Demo UI"])
-async def post_demo_polish(req: DemoPolishRequest) -> Dict[str, Any]:
+async def post_demo_polish(req: DemoPolishRequest, request: Request) -> Dict[str, Any]:
     """啟動 LLM 潤稿背景工作 (待辦 #11)，立即回傳狀態；進度與結果用 GET /api/polish 查詢。
 
     錄音中或會議紀要生成中回 409；同時只跑一個；錄音一開始就在段落之間停下 (state=stopped，其餘段落保留原文)。
@@ -2421,7 +2427,7 @@ async def post_demo_polish(req: DemoPolishRequest) -> Dict[str, Any]:
     if not (req.text or "").strip():
         raise HTTPException(status_code=400, detail="沒有可潤稿的逐字稿")
     if _polish_job.running:
-        raise HTTPException(status_code=409, detail="已有潤稿在進行中，請稍候")
+        raise HTTPException(status_code=409, detail=_job_busy_detail(_polish_job, "已有潤稿在進行中，請稍候"))
     glossary = parse_glossary(req.glossary)
 
     async def runner(job: SingleJob) -> Dict[str, Any]:
@@ -2434,7 +2440,8 @@ async def post_demo_polish(req: DemoPolishRequest) -> Dict[str, Any]:
             glossary=glossary,
         )
 
-    return _polish_job.start(runner, mode=req.mode, done=0, total=len(split_chunks(req.text)))
+    return _polish_job.start(runner, mode=req.mode, done=0, total=len(split_chunks(req.text)),
+                             by=client_presence.who_from(request.headers).name)
 
 
 @app.get("/api/polish", tags=["Demo UI"])
@@ -2454,7 +2461,7 @@ class TranscriptTranslateRequest(BaseModel):
 
 
 @app.post("/api/translate_transcript", tags=["Demo UI"])
-async def post_translate_transcript(req: TranscriptTranslateRequest) -> Dict[str, Any]:
+async def post_translate_transcript(req: TranscriptTranslateRequest, request: Request) -> Dict[str, Any]:
     """啟動完整逐字稿翻譯背景工作，立即回傳狀態；進度（done／total 段）與已翻好的前段（partial）用 GET 查詢。
     錄音中或會議紀要生成中回 409；同時只跑一個；錄音一開始就在段落之間停下（state=stopped，已翻的保留）。"""
     from voice_streaming import is_any_recording_active
@@ -2469,7 +2476,7 @@ async def post_translate_transcript(req: TranscriptTranslateRequest) -> Dict[str
     if not (req.text or "").strip():
         raise HTTPException(status_code=400, detail="沒有可翻譯的逐字稿")
     if _translate_job.running:
-        raise HTTPException(status_code=409, detail="已有逐字稿翻譯在進行中，請稍候")
+        raise HTTPException(status_code=409, detail=_job_busy_detail(_translate_job, "已有逐字稿翻譯在進行中，請稍候"))
     units = [(i, u) for i, u in enumerate(u for _s, us in parse_lines(req.text) for u in us)
              if not in_target_language(u, target)]
 
@@ -2485,7 +2492,8 @@ async def post_translate_transcript(req: TranscriptTranslateRequest) -> Dict[str
             use_cpu=use_cpu,
         )
 
-    return _translate_job.start(runner, to=target, done=0, total=len(group_chunks(units)), partial="", use_cpu=use_cpu)
+    return _translate_job.start(runner, to=target, done=0, total=len(group_chunks(units)), partial="", use_cpu=use_cpu,
+                                by=client_presence.who_from(request.headers).name)
 
 
 @app.get("/api/translate_transcript", tags=["Demo UI"])
@@ -2521,7 +2529,7 @@ def _start_refine(job_id: str, during_summary: bool = False) -> Dict[str, Any]:
     if busy:
         raise HTTPException(status_code=409, detail=busy)
     if _refine_job.running:
-        raise HTTPException(status_code=409, detail="高精度逐字稿正在處理中，請稍候")
+        raise HTTPException(status_code=409, detail=_job_busy_detail(_refine_job, "高精度逐字稿正在處理中，請稍候"))
     if not refine_transcript.load_refine_enabled():
         raise HTTPException(status_code=409, detail=REFINE_OFF_DETAIL)
     reason = refine_transcript.check_available()

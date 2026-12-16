@@ -256,3 +256,20 @@ def test_perf_and_npu_panels_folded_by_default():
                   'id="metricModelBadge">Whisper small'):
         assert stale not in html, stale
     assert "badge.textContent = npu.mode === 'alternate'" in html   # 模型名稱跟著 /api/config/live_asr 的 npu
+
+
+def test_background_job_busy_says_who(monkeypatch):
+    """潤稿／逐字稿翻譯已在跑時，409 寫是誰按的 (start 時記下 by)；沒記到就照舊。"""
+    import voice_streaming
+    monkeypatch.setattr(voice_streaming, "is_any_recording_active", lambda: False)
+    monkeypatch.setattr(mm, "minutes_manager", mm.MeetingJobManager())   # 閒置
+    monkeypatch.setattr(main_mod._polish_job, "_state", {"state": "running", "by": "iPhone·BB"})
+    with pytest.raises(HTTPException) as ei:
+        run(main_mod.post_demo_polish(main_mod.DemoPolishRequest(text="今天開會", mode="fix", engine="llm"),
+                                      make_request("aaa1", "Andrew")))
+    assert ei.value.status_code == 409 and ei.value.detail == "已有潤稿在進行中，請稍候（iPhone·BB 按的）"
+    monkeypatch.setattr(main_mod._translate_job, "_state", {"state": "running"})
+    with pytest.raises(HTTPException) as ei:
+        run(main_mod.post_translate_transcript(main_mod.TranscriptTranslateRequest(text="今天開會", to="en"),
+                                               make_request("aaa1", "Andrew")))
+    assert ei.value.status_code == 409 and ei.value.detail == "已有逐字稿翻譯在進行中，請稍候"
