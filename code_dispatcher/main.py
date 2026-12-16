@@ -1663,6 +1663,11 @@ def _feedback_snapshot() -> Dict[str, Any]:
     except Exception as e:   # 健康檢查本身出錯也要能回報
         snap["health"] = {"error": f"{type(e).__name__}: {e}"}
     snap["bluetooth_cached"] = _last_bt_status_cache or None   # 只用快取，不下 HCI 指令
+    try:   # 回報當下有誰開著網頁 (12-16 多人同時連線：多人同時按出的問題要知道當時有幾個人)
+        from ws_manager import ws_manager
+        snap["presence"] = ws_manager.presence()
+    except (ImportError, RuntimeError) as e:
+        snap["presence"] = {"error": str(e)}
     return snap
 
 

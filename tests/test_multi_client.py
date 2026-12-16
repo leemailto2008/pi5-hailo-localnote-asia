@@ -290,3 +290,10 @@ def test_refine_box_hidden_when_refine_off():
     html = open(os.path.join(ROOT, "code_dispatcher", "ui.html"), encoding="utf-8").read()
     assert "el.refineBox.hidden = !has || (refineOff && !refineBusy);" in html
     assert html.count("el.refineBox.hidden =") == 1
+
+
+def test_issue_snapshot_includes_presence():
+    """🐞 Issue 回報的快照記下當時有誰開著網頁 (多人同時按出的問題要知道當時幾個人)。"""
+    snap = main_mod._feedback_snapshot()
+    assert "presence" in snap and "count" in snap["presence"]
+    assert "owner" in snap["status"]
