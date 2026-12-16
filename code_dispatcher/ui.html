@@ -243,6 +243,8 @@ window.__lnErrors = []; window.__lnToasts = [];
           <div class="recwrap">
             <button class="recbtn" id="recBtn" aria-label="開始錄音"><span id="recLabel">開始錄音</span><small id="recSub"></small></button>
             <button type="button" class="langbadge" id="langBadge" aria-live="polite" title="點一下到語音語系選單" hidden></button>
+            <!-- 12-16 Andrew：Qwen3-ASR-1.7B 開錄後載入模型約 1 分鐘＋第一段 45 s，即時稿區一直空白像壞掉 → 載入中／等第一段時顯示 -->
+            <div id="liveAsrHint" aria-live="polite" hidden style="font-size:12px;color:var(--muted);background:var(--set-bg);border-radius:8px;padding:4px 10px;margin:2px 0 6px;"></div>
             <div class="row">
               <label for="dur">這次錄</label>
               <select id="dur">
@@ -552,6 +554,13 @@ window.__lnErrors = []; window.__lnToasts = [];
               </button>
               <button class="btn primary" id="btnTranscribeRegion" onclick="transcribeSelectedRegion()" style="padding:4px 10px;font-size:12px;" disabled>
                 ✂️ 局部轉錄
+              </button>
+              <!-- 12-16 Andrew：波形與剪輯要能另存音檔。全段＝目前回放的檔 (修平順或原始)；選區＝伺服器切一段 (/api/audio/clip) -->
+              <button class="btn ghost" id="btnSaveAudioAll" onclick="saveAudioAll()" style="padding:4px 8px;font-size:12px;" title="把目前回放的錄音 (修平順或原始) 存成 .ogg">
+                💾 另存全段
+              </button>
+              <button class="btn ghost" id="btnSaveAudioRegion" onclick="saveAudioRegion()" style="padding:4px 8px;font-size:12px;" disabled title="把波形上拖曳選取的區間存成 .ogg">
+                💾 另存選區
               </button>
             </div>
           </div>
@@ -2040,6 +2049,27 @@ function updateLangBadgeJob(st) {
   const busy = st && (st.state === 'recording' || st.state === 'processing');
   asrLangJob = (busy && st.metrics && st.metrics.asr_language) || null;
   renderLangBadge();
+  renderLiveAsrHint(st);
+}
+
+// 錄音中即時稿還沒有字時說明原因 (12-16)：後端載入模型時 metrics.live_asr_loading＝引擎名稱；載完還沒出字＝等第一段辨識
+function liveAsrHintText(st) {
+  if (!st || st.state !== 'recording') return '';
+  const m = st.metrics || {};
+  if ((st.transcript_live || st.transcript || '').trim()) return '';
+  if (m.live_asr_loading) {
+    const slow = /1\.7B/.test(m.live_asr_loading) ? '，約 1 分鐘' : '';
+    return `⏳ 即時稿模型 ${m.live_asr_loading} 載入中${slow}；載好後才開始出字，錄音照常進行`;
+  }
+  const slowFirst = m.live_asr === 'qwen17' ? '（1.7B 第一段約 45 秒）' : '';
+  return `⏳ 等第一段即時稿辨識結果${slowFirst}`;
+}
+function renderLiveAsrHint(st) {
+  const box = document.getElementById('liveAsrHint');
+  if (!box) return;
+  const text = liveAsrHintText(st);
+  box.textContent = text;
+  box.hidden = !text;
 }
 if (langBadge) {
   langBadge.addEventListener('click', () => {
@@ -2526,14 +2556,69 @@ function updateRegionUI(region) {
   const lbl = document.getElementById('regionLabel');
   const btnPlay = document.getElementById('btnPlayRegion');
   const btnTrans = document.getElementById('btnTranscribeRegion');
+  const btnSaveRegion = document.getElementById('btnSaveAudioRegion');
   if (region) {
     if (lbl) lbl.textContent = `選取區間: ${fmt(region.start)} ~ ${fmt(region.end)}`;
     if (btnPlay) btnPlay.disabled = false;
     if (btnTrans) btnTrans.disabled = false;
+    if (btnSaveRegion) btnSaveRegion.disabled = false;
   } else {
     if (lbl) lbl.textContent = '選取區間: 全段';
     if (btnPlay) btnPlay.disabled = true;
     if (btnTrans) btnTrans.disabled = true;
+    if (btnSaveRegion) btnSaveRegion.disabled = true;
+  }
+}
+
+/* ---------- 另存音檔 (12-16 Andrew) ---------- */
+function audioFileOfUrl(url) {
+  // "/audio/m_123.smooth.ogg?x" → "m_123.smooth.ogg"
+  const m = /\/audio\/([A-Za-z0-9_.-]+\.ogg)/.exec(url || '');
+  return m ? m[1] : '';
+}
+function downloadBlob(blob, filename) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+function saveAudioAll() {
+  const file = audioFileOfUrl(activeAudioUrl);
+  if (!file) { toast('還沒有錄音母帶可以另存'); return; }
+  const a = document.createElement('a');
+  a.href = activeAudioUrl;
+  a.download = file;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  toast(`另存 ${file}`);
+}
+async function saveAudioRegion() {
+  const file = audioFileOfUrl(activeAudioUrl);
+  if (!file || !currentRegion) { toast('請先在波形圖上拖曳選取要另存的區間'); return; }
+  const btn = document.getElementById('btnSaveAudioRegion');
+  if (btn) btn.disabled = true;
+  const start = Math.max(0, currentRegion.start), end = currentRegion.end;
+  toast(`切出 ${fmt(start)} ~ ${fmt(end)}...`);
+  try {
+    const q = new URLSearchParams({ file, start: start.toFixed(3), end: end.toFixed(3) });
+    const res = await fetch(`/api/audio/clip?${q}`);
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try { detail = (await res.json()).detail || detail; } catch (_) { /* 不是 JSON：用 HTTP 狀態碼 */ }
+      throw new Error(detail);
+    }
+    const disp = res.headers.get('Content-Disposition') || '';
+    const name = (/filename="([^"]+)"/.exec(disp) || [])[1] || file.replace(/\.ogg$/, '_clip.ogg');
+    downloadBlob(await res.blob(), name);
+    toast(`另存 ${name}`);
+  } catch (e) {
+    toast(`另存選區失敗：${e.message || e}`);
+  } finally {
+    if (btn) btn.disabled = !currentRegion;
   }
 }
 

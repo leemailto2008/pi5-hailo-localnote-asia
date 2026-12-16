@@ -1323,6 +1323,17 @@ class MeetingJobManager:
         self.notify_status_update()
         return {"status": "cancelled", "message": "任務已成功取消並釋放資源"}
 
+    def _warm_live_asr(self, label: str, fn: Any, *args: Any) -> None:
+        """錄音一開始載入即時稿模型 (SenseVoice 幾秒、Qwen3-ASR-1.7B 約 1 分鐘)。載入期間 metrics["live_asr_loading"]＝引擎名稱，
+        網頁顯示「模型載入中」(12-16 Andrew：1.7B 開錄後 63 s 載入＋第一片 45 s，網頁一直空白像壞掉)。warm_up 自己吞掉載入失敗只記 log。"""
+        self.status.metrics["live_asr_loading"] = label
+        self.notify_status_update()
+        try:
+            fn(*args)
+        finally:
+            self.status.metrics.pop("live_asr_loading", None)
+            self.notify_status_update()
+
     async def finish_recording_early(self) -> Dict[str, Any]:
         """
         Gracefully finish recording early, preserve all captured audio and immediately proceed to STT and minutes generation.
@@ -1508,10 +1519,11 @@ class MeetingJobManager:
                     if live_engine == "sensevoice":
                         from sv_worker import sv_worker
                         sv_warm_task = asyncio.get_running_loop().create_task(
-                            asyncio.to_thread(sv_worker.warm_up, sv_language(asr_lang)))
+                            asyncio.to_thread(self._warm_live_asr, "SenseVoice", sv_worker.warm_up, sv_language(asr_lang)))
                     elif qwen_worker.is_qwen(live_engine):
                         sv_warm_task = asyncio.get_running_loop().create_task(
-                            asyncio.to_thread(qwen_worker.qwen_worker.warm_up, live_engine))
+                            asyncio.to_thread(self._warm_live_asr, qwen_worker.NAMES[live_engine],
+                                              qwen_worker.qwen_worker.warm_up, live_engine))
                 return live_engine or "whisper"
 
             async def _chunk_stt_worker():

@@ -2094,6 +2094,51 @@ async def post_transcribe_region(req: RegionTranscribeRequest) -> Dict[str, Any]
         raise HTTPException(status_code=400, detail=str(e))
 
 
+_AUDIO_FILE_RE = re.compile(r"^[A-Za-z0-9_.-]+\.ogg$")
+AUDIO_CLIP_MAX_SEC = 4 * 3600.0
+
+
+def audio_clip_filename(name: str, start_sec: float, end_sec: float) -> str:
+    """另存選區的檔名：<母帶檔名去 .ogg>_<開始>-<結束>.ogg (時間 mmss，超過 1 小時 hmmss)。"""
+    def t(sec: float) -> str:
+        s = int(sec)
+        h, m, s = s // 3600, (s % 3600) // 60, s % 60
+        return f"{h}{m:02d}{s:02d}" if h else f"{m:02d}{s:02d}"
+    return f"{name[:-4]}_{t(start_sec)}-{t(end_sec)}.ogg"
+
+
+@app.get("/api/audio/clip", tags=["Demo UI"])
+async def get_audio_clip(file: str, start: float, end: float) -> Response:
+    """錄音母帶的一段另存 (12-16 Andrew：波形與剪輯要能另存音檔)。ffmpeg 在記憶體裡切 (輸出到 stdout，不寫檔，重點三)，
+    重新編成 Opus／OGG 讓切點準確。錄音中不做 (重點一：錄音中不在 Pi 跑重工作)。"""
+    from meeting_minutes import AUDIO_CACHE_DIR
+    from voice_streaming import is_any_recording_active
+    if not _AUDIO_FILE_RE.match(file or ""):
+        raise HTTPException(status_code=400, detail="檔名不合法")
+    path = os.path.join(AUDIO_CACHE_DIR, file)
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="找不到這個錄音檔")
+    if not (0 <= start < end) or end - start > AUDIO_CLIP_MAX_SEC:
+        raise HTTPException(status_code=400, detail="區間不合法")
+    if is_any_recording_active():
+        raise HTTPException(status_code=409, detail="錄音中，錄完再另存")
+    cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-ss", f"{start:.3f}", "-to", f"{end:.3f}", "-i", path,
+           "-c:a", "libopus", "-b:a", "48k", "-f", "ogg", "pipe:1"]
+    try:
+        proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        out, err = await asyncio.wait_for(proc.communicate(), timeout=120)
+    except asyncio.TimeoutError:
+        proc.kill()
+        raise HTTPException(status_code=504, detail="切音檔逾時")
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"ffmpeg 不能執行：{e}")
+    if proc.returncode != 0 or not out:
+        raise HTTPException(status_code=500, detail=f"切音檔失敗：{(err or b'').decode(errors='replace')[:200]}")
+    fname = audio_clip_filename(file, start, end)
+    return Response(content=out, media_type="audio/ogg",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+
+
 @app.get("/api/audio/latest", tags=["Demo UI"])
 def get_latest_audio() -> Dict[str, Any]:
     """Retrieve the URL of the most recent meeting audio file for Wavesurfer.js."""
