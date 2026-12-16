@@ -286,7 +286,7 @@ def test_live_translate_not_called_realtime():
 
 
 def test_refine_box_hidden_when_refine_off():
-    """12-16 Andrew：高精度逐字稿設定關閉時，輸出區那一塊也不顯示 (已有結果或正在做時照常顯示)。"""
+    """12-16 Andrew：高精度逐字稿設定關閉時，輸出區那一塊也不顯示 (之前的結果也不顯示；正在做時照常顯示)。"""
     html = open(os.path.join(ROOT, "code_dispatcher", "ui.html"), encoding="utf-8").read()
-    assert "el.refineBox.hidden = !has || (refineOff && !refineBusy && !el.refineText.textContent);" in html
+    assert "el.refineBox.hidden = !has || (refineOff && !refineBusy);" in html
     assert html.count("el.refineBox.hidden =") == 1

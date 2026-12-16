@@ -3173,8 +3173,8 @@ function syncRefineBox() {
     pendingRefine = null;
     renderRefine(job);
   }
-  // 12-16 Andrew：設定關閉時整塊不顯示 (和即時逐字稿等其他區很容易混)；這場已經有高精度稿結果、或正在做，就照常顯示
-  el.refineBox.hidden = !has || (refineOff && !refineBusy && !el.refineText.textContent);
+  // 12-16 Andrew：設定關閉時整塊不顯示 (和即時逐字稿等其他區很容易混)；之前做好的結果也不顯示 (要看就把設定打開)，正在做時照常顯示
+  el.refineBox.hidden = !has || (refineOff && !refineBusy);
   if (has && !refineUnavailable) showBusyHint(el.refineStatus, refineBusy);
   // 高精度逐字稿有沒有內容會決定潤稿來源能不能選它（預設選它）。
   syncPolishSource();
