@@ -22,7 +22,7 @@ DEFAULT_HOTSPOT_SSID = f"{SYSTEM_HOSTNAME}_AI" if SYSTEM_HOSTNAME not in ("raspb
 
 logger = logging.getLogger("pi5-dispatcher")
 
-from fastapi import FastAPI, HTTPException, status, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, status, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, StreamingResponse, Response, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -96,6 +96,17 @@ app.add_middleware(
 
 # Task 28：每條 API 路由的耗時 P50／P95／P99（GET /api/metrics）與慢請求 JSON log（request_metrics.py）
 import request_metrics  # noqa: E402
+import client_presence  # noqa: E402
+
+# 12-16 多人同時連線：錄音中動到藍牙或網路，正在錄的那個人整場就壞了 (HCI 指令會讓 SCO 掉包，見 CLAUDE.md 重點一)
+BT_RECORDING_DETAIL = "錄音中不能搜尋、配對、連線或中斷耳麥（會讓正在錄的聲音斷掉）；等這場錄完再做。"
+NET_RECORDING_DETAIL = "錄音中不能切換網路（所有人的網頁都會斷線）；等這場錄完再切。"
+
+
+def _refuse_while_recording(detail: str) -> None:
+    from voice_streaming import is_any_recording_active
+    if is_any_recording_active():
+        raise HTTPException(status_code=409, detail=detail)
 request_metrics.install(app)
 
 @app.on_event("shutdown")
@@ -228,6 +239,7 @@ def _queue_len() -> int:
 HTML_CLIENT_UI_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui_client.html")
 HTML_UI_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui.html")
 HTML_DBG01_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui_dbg01.html")
+HTML_BAK01_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui_bak01.html")
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 os.makedirs(STATIC_DIR, exist_ok=True)
 
@@ -289,6 +301,16 @@ def get_mytek_ui():
     html = html.replace('<span class="logo">LN</span>', MYTEK_LOGO_HTML + '\n    <span class="logo">LN</span>', 1)
     html = html.replace("</style>", MYTEK_LOGO_CSS + "\n</style>", 1)
     return HTMLResponse(content=html, headers=headers)
+
+
+@app.get("/bak01", response_class=HTMLResponse, tags=["Web UI"])
+def get_bak01_ui():
+    """12-16 版面改版前的首頁 (ui.html @5b2cd1d)，留著對照 (Andrew)；用同一個後端，按鈕照常有效。"""
+    headers = {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache", "Expires": "0"}
+    if os.path.exists(HTML_BAK01_PATH):
+        with open(HTML_BAK01_PATH, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read(), headers=headers)
+    return HTMLResponse(content="<h1>LocalNote 聽記盒 (bak01)</h1><p>ui_bak01.html not found.</p>", headers=headers, status_code=404)
 
 
 @app.get("/dbg01", response_class=HTMLResponse, tags=["Web UI"])
@@ -576,6 +598,7 @@ def switch_network_mode(req: NetworkSwitchRequest) -> Dict[str, Any]:
     """Switch Raspberry Pi 5 Wi-Fi mode between Client (STA) and Hotspot (AP) with Watchdog Fail-Safe."""
     import hotspot_controller
 
+    _refuse_while_recording(NET_RECORDING_DETAIL)
     target = req.target_mode.lower()
     if target not in ["ap", "sta"]:
         raise HTTPException(
@@ -841,6 +864,7 @@ def _get_bt_status_impl() -> Dict[str, Any]:
 @app.post("/api/bt/scan", tags=["Bluetooth"])
 def scan_bt_devices(timeout_sec: int = 10) -> Dict[str, Any]:
     """Scan for nearby Bluetooth audio devices."""
+    _refuse_while_recording(BT_RECORDING_DETAIL)
     try:
         from bluetooth_manager import scan_devices
         devices = scan_devices(timeout_sec=timeout_sec)
@@ -858,6 +882,7 @@ def scan_bt_devices(timeout_sec: int = 10) -> Dict[str, Any]:
 @app.post("/api/bt/pair", tags=["Bluetooth"])
 def pair_bt_device(req: BTPairRequest) -> Dict[str, Any]:
     """Pair and trust a target Bluetooth headset."""
+    _refuse_while_recording(BT_RECORDING_DETAIL)
     try:
         from bluetooth_manager import pair_and_trust
         ok, msg = pair_and_trust(req.target)
@@ -910,6 +935,7 @@ def set_bt_device_auto_connect(req: BTAutoConnectRequest) -> Dict[str, Any]:
 @app.post("/api/bt/untrust", tags=["Bluetooth"], include_in_schema=False)
 def remove_bt_device(req: BTRemoveRequest) -> Dict[str, Any]:
     """Untrust and remove a paired Bluetooth device."""
+    _refuse_while_recording(BT_RECORDING_DETAIL)
     try:
         from bluetooth_manager import load_bt_config, save_bt_config
         target_mac = req.mac.upper()
@@ -949,6 +975,7 @@ def remove_bt_device(req: BTRemoveRequest) -> Dict[str, Any]:
 @app.post("/api/bt/connect", tags=["Bluetooth"])
 def connect_bt_device(req: Optional[BTConnectRequest] = None) -> Dict[str, Any]:
     """Connect to default or specified Bluetooth headset, automatically disconnecting any existing device first."""
+    _refuse_while_recording(BT_RECORDING_DETAIL)
     try:
         import time
         from bluetooth_manager import load_bt_config, _switch_pipewire_default_sink
@@ -1042,6 +1069,7 @@ def connect_bt_device(req: Optional[BTConnectRequest] = None) -> Dict[str, Any]:
 @app.post("/api/bt/disconnect", tags=["Bluetooth"])
 def disconnect_bt_device() -> Dict[str, Any]:
     """Disconnect active Bluetooth device."""
+    _refuse_while_recording(BT_RECORDING_DETAIL)
     try:
         from bluetooth_manager import disconnect_device
         ok, msg = disconnect_device()
@@ -1527,7 +1555,7 @@ async def get_live_asr_config() -> Dict[str, Any]:
 
 
 @app.post("/api/config/live_asr", tags=["Demo UI"])
-async def set_live_asr_config(req: LiveAsrRequest) -> Dict[str, Any]:
+async def set_live_asr_config(req: LiveAsrRequest, request: Request) -> Dict[str, Any]:
     from voice_pipeline import save_live_asr_preference
     reason = await asyncio.to_thread(_engine_unavailable, req.engine)
     if reason:
@@ -1538,6 +1566,7 @@ async def set_live_asr_config(req: LiveAsrRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(e))
     except OSError as e:
         raise HTTPException(status_code=500, detail=f"無法儲存即時逐字稿引擎：{e}")
+    client_presence.announce("config", client_presence.who_from(request.headers), key="live_asr", value=req.engine)
     return await asyncio.to_thread(_live_asr_config)
 
 
@@ -1555,7 +1584,7 @@ async def get_refine_asr_config() -> Dict[str, Any]:
 
 
 @app.post("/api/config/refine_asr", tags=["Demo UI"])
-async def set_refine_asr_config(req: RefineAsrRequest) -> Dict[str, Any]:
+async def set_refine_asr_config(req: RefineAsrRequest, request: Request) -> Dict[str, Any]:
     import refine_transcript
     if req.engine is None and req.language is None:
         raise HTTPException(status_code=400, detail="engine 或 language 至少要給一個")
@@ -1569,6 +1598,9 @@ async def set_refine_asr_config(req: RefineAsrRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(e))
     except OSError as e:
         raise HTTPException(status_code=500, detail=f"無法儲存高精度逐字稿引擎：{e}")
+    client_presence.announce("config", client_presence.who_from(request.headers),
+                             key="refine_lang" if req.engine is None else "refine_asr",
+                             value=req.language if req.engine is None else req.engine)
     return await asyncio.to_thread(_live_asr_config)
 
 
@@ -1617,7 +1649,7 @@ def _feedback_snapshot() -> Dict[str, Any]:
                             "glossary_terms": len(meeting_glossary.terms())}
     except (OSError, ValueError) as e:
         snap["settings"] = {"error": str(e)}
-    snap["status"] = minutes_manager.status.model_dump()
+    snap["status"] = minutes_manager.status_payload()
     res = minutes_manager.result
     snap["last_result"] = {"job": res.job, "lang": getattr(res, "lang", None)} if res else None
     snap["refine"] = {k: v for k, v in _refine_job.snapshot().items() if k != "result"}
@@ -1741,7 +1773,7 @@ async def get_asr_language_config() -> Dict[str, Any]:
 
 
 @app.post("/api/config/asr_language", tags=["Demo UI"])
-async def set_asr_language_config(req: AsrLanguageRequest) -> Dict[str, Any]:
+async def set_asr_language_config(req: AsrLanguageRequest, request: Request) -> Dict[str, Any]:
     from asr_language import save_asr_language
     try:
         await asyncio.to_thread(save_asr_language, req.language)
@@ -1749,6 +1781,7 @@ async def set_asr_language_config(req: AsrLanguageRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(e))
     except OSError as e:
         raise HTTPException(status_code=500, detail=f"無法儲存語音語系：{e}")
+    client_presence.announce("config", client_presence.who_from(request.headers), key="asr_language", value=req.language)
     return await asyncio.to_thread(_asr_language_config)
 
 
@@ -1777,7 +1810,7 @@ async def get_live_translate_config() -> Dict[str, Any]:
 
 
 @app.post("/api/config/live_translate", tags=["Demo UI"])
-async def set_live_translate_config(req: LiveTranslateRequest) -> Dict[str, Any]:
+async def set_live_translate_config(req: LiveTranslateRequest, request: Request) -> Dict[str, Any]:
     from live_translate import save_live_translate_preference, save_premap_with_translate
     try:
         if req.target is not None:   # 輪流模式存到輪流模式那一份 (預設關)，不動共用模式的設定
@@ -1788,11 +1821,14 @@ async def set_live_translate_config(req: LiveTranslateRequest) -> Dict[str, Any]
         raise HTTPException(status_code=400, detail=str(e))
     except OSError as e:
         raise HTTPException(status_code=500, detail=f"無法儲存即時翻譯設定：{e}")
+    client_presence.announce("config", client_presence.who_from(request.headers),
+                             key="live_translate" if req.target is not None else "live_translate_premap",
+                             value=req.target if req.target is not None else req.premap)
     return await asyncio.to_thread(_live_translate_config)
 
 
 @app.post("/api/config/mic", tags=["Demo UI"])
-async def set_mic_config(req: MicPreferenceRequest) -> Dict[str, Any]:
+async def set_mic_config(req: MicPreferenceRequest, request: Request) -> Dict[str, Any]:
     from voice_pipeline import save_mic_preference
     try:
         save_mic_preference(req.prefer)
@@ -1800,6 +1836,7 @@ async def set_mic_config(req: MicPreferenceRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(e))
     except OSError as e:
         raise HTTPException(status_code=500, detail=f"無法儲存麥克風偏好：{e}")
+    client_presence.announce("config", client_presence.who_from(request.headers), key="mic", value=req.prefer)
     return await _mic_config()
 
 
@@ -2049,29 +2086,43 @@ def get_demo_bt() -> Dict[str, Any]:
 
 
 @app.post("/api/record", tags=["Demo UI"])
-async def post_demo_record(req: DemoRecordRequest) -> Dict[str, Any]:
-    """Start fixed-duration recording and pipeline job."""
-    from meeting_minutes import minutes_manager
+async def post_demo_record(req: DemoRecordRequest, request: Request) -> Dict[str, Any]:
+    """Start fixed-duration recording and pipeline job. 已經在錄音／整理時回 409 (detail 寫是誰在什麼時候開始的)。"""
+    from meeting_minutes import minutes_manager, JobBusyError
+    who = client_presence.who_from(request.headers)
     try:
-        job_id = await minutes_manager.start_record(req.seconds, bypass_summary=req.bypass_summary)
-        return {"job": job_id}
+        job_id = await minutes_manager.start_record(req.seconds, bypass_summary=req.bypass_summary, owner=who.as_dict())
+    except JobBusyError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+    client_presence.announce("record_start", who, job=job_id, seconds=req.seconds)
+    return {"job": job_id}
 
 
 @app.post("/api/record/cancel", tags=["Demo UI"])
 @app.post("/api/job/cancel", tags=["Demo UI"])
-async def post_demo_cancel() -> Dict[str, Any]:
-    """Instantly cancel active recording or inference job and release hardware resources."""
+async def post_demo_cancel(request: Request) -> Dict[str, Any]:
+    """Instantly cancel active recording or inference job and release hardware resources.
+    誰都可以取消 (網頁在取消別人開始的錄音前會先確認)；取消後其他人的網頁顯示是誰取消的。"""
     from meeting_minutes import minutes_manager
-    return await minutes_manager.cancel_current_job()
+    who = client_presence.who_from(request.headers)
+    was = minutes_manager.status.state
+    res = await minutes_manager.cancel_current_job(by=who.name if who.cid else None)
+    if was in ("recording", "processing"):
+        client_presence.announce("cancel", who, was=was)
+    return res
 
 
 @app.post("/api/record/finish", tags=["Demo UI"])
-async def post_demo_finish_record() -> Dict[str, Any]:
+async def post_demo_finish_record(request: Request) -> Dict[str, Any]:
     """Instantly finish recording early, preserve all captured audio and proceed to minutes synthesis."""
     from meeting_minutes import minutes_manager
-    return await minutes_manager.finish_recording_early()
+    who = client_presence.who_from(request.headers)
+    res = await minutes_manager.finish_recording_early(by=who.name if who.cid else None)
+    if res.get("status") == "finishing_early":
+        client_presence.announce("finish", who)
+    return res
 
 
 class RegionTranscribeRequest(BaseModel):
@@ -2193,11 +2244,18 @@ def get_latest_audio() -> Dict[str, Any]:
     return {"status": "none", "audio_url": None, "message": "尚未有錄音檔"}
 
 
+@app.get("/api/presence", tags=["Demo UI"])
+def get_presence() -> Dict[str, Any]:
+    """目前開著網頁的人 (WebSocket 連線；同一個瀏覽器多個分頁算一位)。"""
+    from ws_manager import ws_manager
+    return ws_manager.presence()
+
+
 @app.get("/api/status", tags=["Demo UI"])
 def get_demo_status() -> Dict[str, Any]:
-    """Poll pipeline progress, ETA, and current stage."""
+    """Poll pipeline progress, ETA, and current stage (含 owner：這一場是誰開始的)."""
     from meeting_minutes import minutes_manager
-    return minutes_manager.status.model_dump()
+    return minutes_manager.status_payload()
 
 
 @app.get("/api/result", tags=["Demo UI"])
@@ -2221,14 +2279,18 @@ def get_demo_result() -> Dict[str, Any]:
 
 @app.post("/api/regenerate", tags=["Demo UI"])
 @app.post("/api/minutes/regenerate", tags=["Demo UI"], include_in_schema=False)
-async def post_demo_regenerate() -> Dict[str, Any]:
+async def post_demo_regenerate(request: Request) -> Dict[str, Any]:
     """Regenerate meeting summary from transcript without recording again."""
-    from meeting_minutes import minutes_manager
+    from meeting_minutes import minutes_manager, JobBusyError
+    who = client_presence.who_from(request.headers)
     try:
-        job_id = await minutes_manager.regenerate()
-        return {"job": job_id}
+        job_id = await minutes_manager.regenerate(owner=who.as_dict())
+    except JobBusyError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+    client_presence.announce("regenerate", who, job=job_id)
+    return {"job": job_id}
 
 
 @app.post("/api/translate", tags=["Demo UI"])
@@ -2247,7 +2309,9 @@ async def post_demo_translate(req: DemoTranslateRequest) -> Dict[str, Any]:
     # 錄音中、高精度逐字稿在跑時只用 Hailo (CPU 推論會跟錄音／高精度稿搶 CPU)；其他時候 Hailo 與 CPU 兩路同時翻。
     use_cpu = not is_any_recording_active() and not _refine_job.running
     try:
-        res = await translate_minutes(req.text, target, use_cpu=use_cpu)
+        # 兩個人同時按同一份翻譯：第二個等第一個的結果，不再占一次 LLM (12-16 多人同時連線)
+        res = await client_presence.single_flight(("translate_minutes", target, use_cpu, req.text),
+                                                  lambda: translate_minutes(req.text, target, use_cpu=use_cpu))
     except LLMError as e:
         raise HTTPException(status_code=503, detail=f"翻譯失敗：{e}")
     return res
@@ -2301,13 +2365,14 @@ async def get_glossary() -> Dict[str, Any]:
 
 
 @app.post("/api/glossary", tags=["Demo UI"])
-async def post_glossary(req: GlossaryRequest) -> Dict[str, Any]:
+async def post_glossary(req: GlossaryRequest, request: Request) -> Dict[str, Any]:
     """存會議詞彙；會後自動快修與之後的潤稿都用這一份。"""
     from transcript_polish import parse_glossary
     try:
         await asyncio.to_thread(meeting_glossary.write_text, req.text)
     except OSError as e:
         raise HTTPException(status_code=500, detail=f"會議詞彙存不進去：{e}")
+    client_presence.announce("config", client_presence.who_from(request.headers), key="glossary", value=None)
     return {"text": req.text, "terms": parse_glossary(req.text)}
 
 
@@ -2555,6 +2620,7 @@ async def post_demo_tts(req: DemoTTSRequest) -> Dict[str, Any]:
 @app.post("/api/net/switch", tags=["Demo UI"])
 def post_demo_net_switch(req: DemoNetSwitchRequest) -> Dict[str, Any]:
     """Switch between standalone AP mode and home Wi-Fi."""
+    _refuse_while_recording(NET_RECORDING_DETAIL)
     try:
         from hotspot_controller import switch_to_ap, switch_to_sta
         if req.mode.lower() == "ap":
@@ -2626,12 +2692,14 @@ async def websocket_status_endpoint(websocket: WebSocket):
     from ws_manager import ws_manager
     from meeting_minutes import minutes_manager
 
-    await ws_manager.connect(websocket)
+    # 網頁用 /ws/status?cid=&name= 帶身分 (12-16 多人同時連線)；舊頁面沒帶＝訪客
+    await ws_manager.connect(websocket, client_presence.who_from(websocket.query_params, "cid", "name").as_dict())
     try:
         # 連線建立瞬間，立即回傳一筆當前全量狀態快照 (Immediate initial snapshot)
         sys_data = get_system_telemetry_payload()
         await ws_manager.send_personal(websocket, "system", sys_data)
-        await ws_manager.send_personal(websocket, "status", minutes_manager.status.model_dump())
+        await ws_manager.send_personal(websocket, "status", minutes_manager.status_payload())
+        await ws_manager.broadcast_presence()   # 大家 (含自己) 看到的連線人數更新
         bt_data = await asyncio.to_thread(get_bt_status)
         await ws_manager.send_personal(websocket, "bt", {
             "connected": bool(bt_data.get("connected", False)),
@@ -2648,7 +2716,7 @@ async def websocket_status_endpoint(websocket: WebSocket):
                 elif act == "refresh":
                     sys_data = get_system_telemetry_payload()
                     await ws_manager.send_personal(websocket, "system", sys_data)
-                    await ws_manager.send_personal(websocket, "status", minutes_manager.status.model_dump())
+                    await ws_manager.send_personal(websocket, "status", minutes_manager.status_payload())
                     bt_data = await asyncio.to_thread(get_bt_status)
                     await ws_manager.send_personal(websocket, "bt", {
                         "connected": bool(bt_data.get("connected", False)),
@@ -2661,9 +2729,11 @@ async def websocket_status_endpoint(websocket: WebSocket):
 
     except WebSocketDisconnect:
         await ws_manager.disconnect(websocket)
+        await ws_manager.broadcast_presence()
     except Exception as e:
         logger.warning(f"[WS] Exception in client session: {e}")
         await ws_manager.disconnect(websocket)
+        await ws_manager.broadcast_presence()
 
 
 

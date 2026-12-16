@@ -1,0 +1,3862 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>LocalNote 聽記盒</title>
+<meta name="theme-color" content="#0f766e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="LocalNote">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<script src="/static/vendor/wavesurfer.min.js"></script>
+<script src="/static/vendor/regions.min.js"></script>
+<style>
+/* ============================================================
+   LocalNote Demo UI · 工程版 (含藍牙音訊設備管理中心)
+   - 純靜態單檔案，離線運作不依賴外網
+   - 網址加 ?mock=1 可脫離後端預覽；加 ?dev=1 顯示開發工具連結
+   - 支援 #bt 或 /bluetooth 直達藍牙設備管理介面
+   ============================================================ */
+:root{
+  --bg:#f3f6f8; --card:#ffffff; --fg:#1f2933; --muted:#627d98; --line:#e3e9ee;
+  --op:#0f766e; --op-soft:#e6f1ef; --out:#1e3a5f; --out-soft:#e8eef7; --set:#4a5d70; --set-bg:#f8fafb; --set-line:#cdd6df;
+  --rec:#d9534f; --rec-soft:#fbe9e8; --busy:#d99a1e; --busy-soft:#fbf4e6; --busy-fg:#8a6d1c; --ok:#0f766e;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei","Heiti TC",system-ui,sans-serif;font-size:15px;line-height:1.6;-webkit-text-size-adjust:100%}
+button,select{font:inherit}
+button{cursor:pointer}
+button:focus-visible,select:focus-visible{outline:2px solid var(--op);outline-offset:2px}
+[hidden]{display:none!important}
+
+.topbar{background:var(--card);border-bottom:1px solid var(--line);padding:12px 20px;padding-top:calc(12px + env(safe-area-inset-top,0px));display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.logo{width:36px;height:36px;border-radius:10px;background:var(--op);color:#fff;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.brand{display:flex;flex-direction:column;line-height:1.25;min-width:0}
+.brand b{font-size:18px}
+.brand span{font-size:12px;color:var(--muted)}
+.spacer{flex-grow:1}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:7px 13px;border-radius:999px;font-size:13px;white-space:nowrap}
+.pill.net{background:var(--op-soft);color:var(--op);font-weight:700}
+.pill.net.online{background:#fdf1e6;color:#9a5b00}
+.pill.sys{background:var(--bg);color:var(--set)}
+.dot{width:9px;height:9px;border-radius:50%;background:currentColor;flex:none}
+
+main{max-width:1200px;margin:0 auto;padding:18px 20px 56px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);grid-template-areas:"op out" "set out";gap:22px;align-items:start}
+.col{min-width:0;display:flex;flex-direction:column;gap:14px}
+.col.op{grid-area:op}.col.out{grid-area:out}.col.set{grid-area:set}
+@media (max-width:700px){.grid{grid-template-columns:minmax(0,1fr);grid-template-areas:"op" "out" "set"}}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 10px;border-radius:6px;width:max-content}
+.tag.op{background:var(--op);color:#fff}
+.tag.out{background:var(--out);color:#fff}
+.tag.set{background:var(--line);color:var(--set)}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+.card.op{border:2px solid var(--op);box-shadow:0 2px 8px rgba(15,118,110,.10)}
+.card.out{border-left:6px solid var(--out)}
+.card.out.minor{border-left-color:#9db3cf}
+.card.set{background:var(--set-bg);border:1px dashed var(--set-line);padding:14px 18px;color:var(--set);font-size:14px}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
+@keyframes pulseGlow{0%,100%{opacity:1;transform:scale(1)}50%{opacity:0.4;transform:scale(0.92)}}
+.streaming-cursor{display:inline-block;width:8px;height:16px;background:var(--op);margin-left:3px;vertical-align:middle;animation:blink 0.8s infinite;border-radius:2px}
+.card h2{margin:0;font-size:17px}
+.card.set h2{font-size:15px;color:var(--set)}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:4px 10px;border-radius:999px;background:var(--op-soft);color:var(--op)}
+.chip.off{background:var(--rec-soft);color:var(--rec)}
+.chip.out{background:var(--out-soft);color:var(--out)}
+.chip.minor{background:#eef2f7;color:var(--set)}
+
+.btn{border:1px solid var(--line);background:var(--bg);color:var(--fg);padding:9px 14px;border-radius:10px;font-size:13px;min-height:40px;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:all .15s}
+.btn:hover:not(:disabled){filter:brightness(.96)}
+.btn.primary{background:var(--out);color:#fff;border-color:var(--out);font-weight:700}
+.btn.ghost{background:var(--card);color:var(--set);border-color:var(--set-line);font-size:12px}
+.btn.danger{color:#b33a36;border-color:#f3cfcd}
+.btn.danger:hover:not(:disabled){background:var(--rec-soft)}
+.btn.sm{min-height:32px;padding:4px 10px;font-size:12px;border-radius:8px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+
+.recwrap{display:flex;flex-direction:column;align-items:center;gap:14px;padding:4px 0}
+.recbtn{width:132px;height:132px;border-radius:50%;background:var(--rec);border:8px solid var(--rec-soft);color:#fff;font-size:17px;font-weight:700;box-shadow:0 6px 18px rgba(217,83,79,.28);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;transition:transform .1s}
+.recbtn:active{transform:scale(.97)}
+.recbtn small{font-size:12px;font-weight:400;opacity:.9}
+.recbtn.recording{background:#1f2933;border-color:#cfd6dd;box-shadow:none;animation:pulse 1.2s infinite}
+.recbtn.busy{background:#9aa9b8;border-color:#e3e9ee;box-shadow:none}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(217,83,79,.35)}50%{box-shadow:0 0 0 14px rgba(217,83,79,0)}}
+@media (prefers-reduced-motion:reduce){.recbtn.recording{animation:none}}
+.langbadge{border:1px solid var(--line);border-radius:999px;background:var(--set-bg);color:var(--muted);font:inherit;font-size:12.5px;padding:4px 12px;max-width:100%;cursor:pointer;text-align:center}
+.langbadge.warn{background:var(--busy-soft);border-color:var(--busy);color:var(--busy-fg);font-weight:700;border-radius:10px}
+.hint{color:var(--muted);font-size:13px;text-align:center;max-width:36ch}
+select{background:var(--card);border:1px solid var(--set-line);border-radius:10px;padding:8px 12px;min-height:40px}
+
+.progress{background:var(--busy-soft);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;color:var(--busy-fg)}
+.progress b{color:var(--fg)}
+.progress .label{font-size:11px;font-weight:700;letter-spacing:.06em}
+.bar{height:8px;background:#f0e2c2;border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--busy);border-radius:4px;transition:width .4s}
+.progress.rec{background:var(--rec-soft);color:#8a2a27}.progress.rec .bar{background:#f3cfcd}.progress.rec .bar i{background:var(--rec)}
+.progress.ok{background:var(--op-soft);color:#1f5e57}.progress.ok .bar{background:#cfe3df}.progress.ok .bar i{background:var(--op)}
+.progress.err{background:#fde8e7;color:#8a2a27}
+
+/* ---------- Task 09: 即時音量與頻譜視覺化 ---------- */
+.vu-container{background:#0f172a;border-radius:12px;padding:12px 14px;margin-top:10px;color:#e2e8f0;border:1px solid #1e293b;box-shadow:0 2px 10px rgba(0,0,0,.12);transition:opacity .2s}
+.vu-header{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px;margin-bottom:8px}
+.vu-title{font-weight:700;color:#94a3b8;display:inline-flex;align-items:center;gap:4px}
+.vu-status-badge{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;transition:all .2s ease}
+.vu-active{background:rgba(16,185,129,.2);color:#34d399;border:1px solid #059669}
+.vu-weak{background:rgba(245,158,11,.2);color:#fbbf24;border:1px solid #d97706}
+.vu-silent{background:rgba(239,68,68,.2);color:#f87171;border:1px solid #dc2626}
+.vu-db-val{font-family:monospace;font-size:12px;color:#cbd5e1;font-weight:600}
+.vu-bar-track{position:relative;height:10px;background:#1e293b;border-radius:5px;overflow:hidden;margin-bottom:10px}
+.vu-bar-fill{height:100%;width:0%;border-radius:5px;background:linear-gradient(90deg,#10b981 0%,#34d399 50%,#f59e0b 75%,#ef4444 95%);transition:width .06s cubic-bezier(.1,.7,.1,1)}
+.vu-peak-indicator{position:absolute;top:0;bottom:0;width:3px;background:#fff;left:0%;transition:left .08s ease-out;box-shadow:0 0 5px #fff}
+.spectrum-visualizer{display:flex;align-items:flex-end;justify-content:space-between;height:34px;gap:5px;padding:3px 6px;background:rgba(15,23,42,.7);border-radius:6px}
+.spectrum-bar{flex:1;height:100%;display:flex;align-items:flex-end;background:rgba(51,65,85,.4);border-radius:3px;overflow:hidden}
+.spectrum-fill{width:100%;height:4%;border-radius:2px;background:linear-gradient(to top,#0f766e,#14b8a6,#38bdf8);transition:height .06s cubic-bezier(.1,.7,.1,1)}
+
+.minutes{display:flex;flex-direction:column;gap:12px;padding:2px}
+.minutes h3{margin:0;font-size:18px}
+.minutes .meta{font-size:13px;color:var(--muted)}
+.minutes h4{margin:0;font-size:13px;color:var(--out)}
+.minutes ul{margin:0;padding-left:18px}
+.minutes table{border-collapse:collapse;width:100%;font-size:14px;background:var(--set-bg);border-radius:10px;overflow:hidden}
+.minutes th{font-size:12px;color:var(--muted);font-weight:500;text-align:left;padding:8px 12px}
+.minutes td{padding:6px 12px;border-top:1px solid var(--line)}
+.empty{color:var(--muted);font-size:14px;padding:18px 0;text-align:center}
+details{border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;color:var(--muted);font-size:13px;list-style:none;display:flex;align-items:center}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"展開 ▾";margin-left:auto}
+details[open] summary::after{content:"收起 ▴"}
+.save-btn{padding:4px 10px;font-size:12px}
+.save-row{margin-top:8px}
+.transcript{white-space:pre-wrap;font-size:14px;color:var(--fg);margin-top:10px;max-height:360px;overflow:auto;line-height:1.7}
+/* 每一區用了哪個 ASR／VAD／LLM（後端依實際執行的路徑回報，2026-11-11） */
+.asr-info{font-size:12.5px;color:var(--muted);line-height:1.6;margin-top:8px;padding:6px 10px;background:var(--set-bg);border:1px solid var(--line);border-radius:8px}
+.asr-info b{color:var(--set);font-weight:600}
+.asr-info:empty{display:none}
+/* 潤稿標色：同音字（替換）、漏字（補上）、整段潤稿的改寫、刪掉的字 */
+.pl-zone{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.pl-src{font-size:13px;color:var(--fg);gap:14px}
+.pl-src label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.pl-src label.off{color:var(--muted);cursor:not-allowed}
+.pl-title{font-size:14px;color:var(--fg)}
+.pl-status{font-size:13px;color:var(--muted);margin-top:6px}
+.pl-legend{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12.5px;color:var(--muted);margin-top:6px}
+mark.pl-rep{background:rgba(245,158,11,.38);color:inherit;border-radius:3px;padding:0 1px}
+mark.pl-ins{background:rgba(34,197,94,.33);color:inherit;border-radius:3px;padding:0 1px;text-decoration:underline;text-decoration-color:#15803d}
+mark.pl-rw{background:rgba(59,130,246,.30);color:inherit;border-radius:3px;padding:0 1px}
+del.pl-del{color:#dc2626;text-decoration:line-through;text-decoration-color:#dc2626;text-decoration-thickness:1.5px}
+.card.minor details{border-top:0;padding-top:0}
+.card.minor summary{color:var(--fg);font-weight:700;font-size:15px}
+.en{white-space:pre-wrap;font-size:14px;background:var(--set-bg);border-radius:10px;padding:12px;min-height:48px}
+.qr{width:56px;height:56px;border-radius:8px;border:1px solid var(--line);background:#fff;object-fit:contain;flex:none}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#1f2933;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9999}
+.toast.show{opacity:1}
+.devlinks{font-size:12px;color:var(--muted)}
+.devlinks a{color:var(--muted);margin-right:12px}
+
+/* ---------- 藍牙管理介面樣式 ---------- */
+.bt-item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;transition:box-shadow .15s}
+.bt-item:hover{box-shadow:0 2px 8px rgba(0,0,0,.04)}
+.bt-item-info{display:flex;flex-direction:column;gap:3px;min-width:180px}
+.bt-item-info strong{font-size:14px;color:var(--fg);display:inline-flex;align-items:center;gap:6px}
+.bt-item-info span{font-size:12px;color:var(--muted);font-family:monospace}
+.bt-item-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.toggle-btn{font-size:12px;padding:5px 10px;border-radius:8px;border:1px solid var(--set-line);background:var(--card);cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+.toggle-btn.active{background:var(--op-soft);color:var(--op);border-color:var(--op);font-weight:700}
+.spinner{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+@keyframes pulseHighlight{0%{transform:scale(1);box-shadow:0 0 0 0 rgba(30,58,95,.4)}50%{transform:scale(1.008);box-shadow:0 0 0 8px rgba(30,58,95,0)}100%{transform:scale(1);box-shadow:0 0 0 0 rgba(30,58,95,0)}}
+.pulse-highlight{animation:pulseHighlight 1.4s ease-out}
+
+@media (max-width:600px){
+  .topbar{padding:10px 14px;gap:8px}
+  .brand span{display:none}
+  .brand b{font-size:16px}
+  .logo{width:32px;height:32px;font-size:13px;border-radius:8px}
+  .pill{padding:5px 9px;font-size:12px;gap:5px}
+  .topbar .pill.sys{display:inline-flex}
+}
+@media (max-width:480px){
+  main{padding:14px 14px 56px}
+  .card{padding:16px}
+  .topbar{justify-content:space-between}
+  .topbar-pills{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+}
+</style>
+</head>
+<body>
+<script>
+/* Issue 回報 (2026-11-20)：最近的 JS 錯誤與提示訊息，按「🐞 Issue 回報」時一起送出；放最前面才收得到後面腳本的錯誤 */
+window.__lnErrors = []; window.__lnToasts = [];
+(function () {
+  const keep = (arr, s) => { arr.push(new Date().toTimeString().slice(0, 8) + ' ' + String(s).slice(0, 500)); if (arr.length > 50) arr.shift(); };
+  window.__lnKeep = keep;
+  window.addEventListener('error', e => keep(window.__lnErrors, (e.message || 'error') + (e.filename ? ' @' + e.filename + ':' + e.lineno : '')));
+  window.addEventListener('unhandledrejection', e => keep(window.__lnErrors, 'unhandledrejection: ' + ((e.reason && (e.reason.message || e.reason)) || '')));
+  const ce = console.error.bind(console);
+  console.error = (...a) => { keep(window.__lnErrors, 'console.error: ' + a.map(x => (x && x.message) || x).join(' ')); ce(...a); };
+})();
+</script>
+
+<header class="topbar">
+  <div style="display:flex;align-items:center;gap:10px;min-width:0">
+    <span class="logo">LN</span>
+    <div class="brand"><b>LocalNote 聽記盒 · bak01</b><span>12-16 改版前的舊版面（對照用；按鈕照常有效）</span></div>
+  </div>
+  <span class="spacer"></span>
+  <div class="topbar-pills" style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">
+    <span class="pill net" id="netPill"><span class="dot"></span><span id="netText">檢查連線狀態…</span></span>
+    <span class="pill sys" id="sysPill">盒子：—</span>
+    <span class="pill npu" id="npuPill" style="display:inline-flex;background:linear-gradient(135deg,#0284c7 0%,#0369a1 100%);color:#fff;font-weight:700;box-shadow:0 2px 6px rgba(2,132,199,0.3);border:1px solid #38bdf8;cursor:help" title="AI 加速晶片 (NPU)">⚡ NPU：負載 0% · --°C</span>
+    <button class="pill" id="btnToggleNpu" style="cursor:pointer;background:var(--card);border:1px solid var(--line);font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;" title="點擊切換顯示/隱藏 AI 加速晶片 (NPU) 狀態卡片">⚡ NPU 狀態</button>
+    <button class="pill" id="btnFeedback" style="cursor:pointer;background:#fff7ed;border:1px solid #fdba74;font-size:12px;color:#9a3412;display:inline-flex;align-items:center;gap:4px;font-weight:700" title="遇到問題按這裡：記下當下狀態、服務 log 和你的描述，事後除錯用">🐞 Issue 回報</button>
+    <button class="pill" id="btnVersion" style="cursor:pointer;background:var(--card);border:1px solid var(--line);font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;font-weight:700" title="這台盒子的程式版本：對上的 commit、和上一版比改了什麼 (更新後請記下 commit)">🏷️ 版本</button>
+    <button class="pill" id="btnToggleMetrics" style="cursor:pointer;background:var(--card);border:1px solid var(--line);font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;" title="點擊切換顯示/隱藏核心效能與耗時指標（預設隱藏，Demo 給客戶時不露餡）">📊 效能指標</button>
+  </div>
+</header>
+
+<main>
+  <p class="devlinks" id="devLinks" hidden><a href="/dbg02" style="font-weight:700;color:var(--op)">🛠️ 工程除錯工作台 (/dbg02)</a><a href="/dbg01">Code Review (/dbg01)</a><a href="/docs">API Docs</a><a href="/bluetooth">藍牙管理</a></p>
+
+  <!-- ================= 主畫面：聽記 ================= -->
+  <div id="viewMain">
+    <div class="grid">
+      <!-- ================= 操作 ================= -->
+      <section class="col op">
+        <span class="tag op">操作</span>
+        <div class="card op">
+          <div class="row">
+            <h2>錄一段會議</h2>
+            <span class="spacer"></span>
+            <span class="chip" id="btChip" style="cursor:pointer;" title="點擊切換至耳麥管理頁面"><span class="dot"></span><span id="btText">耳麥：檢查中</span></span>
+          </div>
+          <div class="recwrap">
+            <button class="recbtn" id="recBtn" aria-label="開始錄音"><span id="recLabel">開始錄音</span><small id="recSub"></small></button>
+            <button type="button" class="langbadge" id="langBadge" aria-live="polite" title="點一下到語音語系選單" hidden></button>
+            <!-- 12-16 Andrew：Qwen3-ASR-1.7B 開錄後載入模型約 1 分鐘＋第一段 45 s，即時稿區一直空白像壞掉 → 載入中／等第一段時顯示 -->
+            <div id="liveAsrHint" aria-live="polite" hidden style="font-size:12px;color:var(--muted);background:var(--set-bg);border-radius:8px;padding:4px 10px;margin:2px 0 6px;"></div>
+            <div class="row">
+              <label for="dur">這次錄</label>
+              <select id="dur">
+                <option value="60">1 分鐘</option>
+                <option value="90" selected>1 分 30 秒（演示）</option>
+                <option value="120">2 分鐘</option>
+                <option value="180">3 分鐘</option>
+                <option value="300">5 分鐘</option>
+                <option value="600">10 分鐘</option>
+                <option value="900">15 分鐘</option>
+                <option value="1800">30 分鐘（完整會議）</option>
+                <option value="2700">45 分鐘</option>
+                <option value="3600">1 小時</option>
+                <option value="5400">1 小時 30 分</option>
+                <option value="7200">2 小時</option>
+                <option value="10800">3 小時</option>
+                <option value="14400">4 小時（上限）</option>
+              </select>
+            </div>
+            <div class="row" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;">
+              <span style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;">
+                🧹 新錄音清空舊內容
+              </span>
+              <button type="button" class="toggle-btn active" id="btnToggleAutoClear" title="點擊切換：開啟時開始新錄音會先清空舊畫面；關閉時保留舊波形與文稿直到新結果出爐">
+                ✓ 自動清空: 開
+              </button>
+            </div>
+            <div class="row" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;">
+              <span style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;">
+                ⚡ 快速調校 (跳過 AI 總結)
+              </span>
+              <button type="button" class="toggle-btn" id="btnToggleBypassSummary" title="點擊切換：開啟後僅執行 STT 語音轉逐字稿，跳過最後 AI 生成會議摘要與待辦">
+                ✕ 跳過總結: 關 (完整總結)
+              </button>
+            </div>
+            <div class="row" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;">
+              <span style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;" id="micPrefLabel">
+                🎙️ 錄音麥克風
+              </span>
+              <button type="button" class="toggle-btn" id="btnToggleMicPref" title="點擊切換錄音麥克風偏好；偏好的不在時自動改用另一種，下一場錄音生效">
+                藍牙耳麥優先
+              </button>
+            </div>
+            <div class="row" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;row-gap:6px;max-width:100%;box-sizing:border-box;">
+              <label for="liveAsrSel" style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;white-space:nowrap" id="liveAsrLabel">
+                📝 即時逐字稿
+              </label>
+              <span style="display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;flex:1 1 300px;min-width:0;max-width:100%">
+                <select id="asrLangSel" aria-label="語音語系" title="會議講的語言；選定後即時稿、高精度稿、即時翻譯都照它，不再自動偵測。每個語系都能選任何引擎（SenseVoice 不支援法、西、馬來、阿拉伯文，選了會改用 Hailo Whisper）；下一場錄音生效" style="font:inherit;font-size:13px;max-width:42%;min-width:0;flex:0 1 auto">
+                  <option value="auto">自動偵測</option>
+                  <option value="zh">中文 (zh)</option>
+                  <option value="yue">粵語 (yue)</option>
+                  <option value="en">英文 (en)</option>
+                  <option value="ja">日文 (ja)</option>
+                  <option value="ko">韓文 (ko)</option>
+                  <option value="fr">法文 (fr)</option>
+                  <option value="es">西班牙文 (es)</option>
+                  <option value="ms">馬來文 (ms)</option>
+                  <option value="ar">阿拉伯文 (ar)</option>
+                </select>
+                <select id="liveAsrSel" title="錄音中的即時逐字稿用哪個語音辨識（四種都可選，不綁語音語系；左邊選語系：指定或自動偵測）；下一場錄音生效" style="font:inherit;font-size:13px;max-width:56%;min-width:0;flex:1 1 auto"></select>
+              </span>
+            </div>
+            <div id="liveAsrNote" hidden style="margin-top:3px;padding:0 10px;font-size:12px;color:var(--muted);text-align:right"></div>
+            <div class="row" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;row-gap:6px;max-width:100%;box-sizing:border-box;">
+              <label for="refineAsrSel" style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;white-space:nowrap" id="refineAsrLabel">
+                📄 高精度逐字稿
+              </label>
+              <span style="display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;flex:1 1 300px;min-width:0;max-width:100%">
+                <select id="refineLangSel" aria-label="高精度逐字稿的語系" title="高精度逐字稿辨識用的語系。同即時稿＝照這場錄音時的語音語系；另外指定時，錄完從頭重新辨識（不沿用即時稿的辨識結果）；下一次做高精度逐字稿生效" style="font:inherit;font-size:13px;max-width:42%;min-width:0;flex:0 1 auto">
+                  <option value="follow">同即時稿</option>
+                  <option value="auto">自動偵測</option>
+                  <option value="zh">中文 (zh)</option>
+                  <option value="yue">粵語 (yue)</option>
+                  <option value="en">英文 (en)</option>
+                  <option value="ja">日文 (ja)</option>
+                  <option value="ko">韓文 (ko)</option>
+                  <option value="fr">法文 (fr)</option>
+                  <option value="es">西班牙文 (es)</option>
+                  <option value="ms">馬來文 (ms)</option>
+                  <option value="ar">阿拉伯文 (ar)</option>
+                </select>
+                <select id="refineAsrSel" title="錄完後的高精度逐字稿用哪個語音辨識；下一次做高精度逐字稿生效" style="font:inherit;font-size:13px;max-width:56%;min-width:0;flex:1 1 auto"></select>
+              </span>
+            </div>
+            <div id="refineAsrNote" hidden style="margin-top:3px;padding:0 10px;font-size:12px;color:var(--muted);text-align:right"></div>
+            <div class="row" id="npuInfoRow" hidden style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;gap:8px;">
+              <span style="font-size:12.5px;color:var(--muted);white-space:nowrap">🧠 NPU 模型</span>
+              <span id="npuInfo" style="font-size:12.5px;color:var(--fg);text-align:right"></span>
+            </div>
+            <div class="row" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;">
+              <label for="liveTrSel" style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;">
+                🌐 即時翻譯
+              </label>
+              <select id="liveTrSel" title="錄音中逐段翻譯即時逐字稿（Hailo，和預先整理紀要輪流用 NPU）；下一場錄音生效" style="font:inherit;font-size:13px">
+                <option value="auto">自動（外語→中文 (zh)、中文→英文 (en)）</option>
+                <option value="en">一律翻成英文 (en)</option>
+                <option value="zh">一律翻成中文 (zh)</option>
+                <option value="off">關閉</option>
+              </select>
+            </div>
+            <div id="liveTrAltNote" style="display:none;margin-top:2px;padding:0 10px;font-size:12px;color:var(--muted)">輪流使用 NPU：錄音中不即時翻譯、不預先整理紀要（Whisper 獨占 NPU），錄完可翻譯紀要</div>
+            <div class="row" style="margin-top:4px;padding:4px 10px;justify-content:flex-start;align-items:center;">
+              <label style="font-size:12.5px;color:var(--muted)" title="即時翻譯和錄音中預先整理紀要共用 Hailo。取消勾選：翻譯較快（中文會議中位數約 26 → 12 秒），但錄音後紀要較慢（約 1 → 2.5 分鐘）；講話很快時翻譯仍會落後">
+                <input type="checkbox" id="liveTrPremap" checked> 翻譯時錄音中先整理紀要（錄音後紀要較快）</label>
+            </div>
+            <!-- 12-14 Andrew：demo 時不好看，會議詞彙輸入框先不顯示 (display:none；要恢復改回 display:flex)。盒子上已存的詞彙照樣套用。 -->
+            <div id="glossaryBox" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;display:none;flex-direction:column;gap:4px;align-self:stretch">
+              <label for="polishGlossary" style="font-size:12.5px;color:var(--muted)">📖 會議詞彙（選填）<span id="glossaryState"></span></label>
+              <textarea id="polishGlossary" rows="2" style="font:inherit;font-size:13px;resize:vertical"
+                placeholder="人名、公司、產品、術語，用逗號或換行分隔（例：李協理、宏遠科技、韌體）。會議紀要、會後自動修同音字與潤稿都會把聽起來一樣的錯字改成這些詞；錄音前填好效果最好"></textarea>
+            </div>
+            <p class="hint" id="hint">戴上耳麥，按下紅色按鈕開始說。時間到自動停，盒子接著整理成紀要。</p>
+          </div>
+          <div class="progress" id="progress" hidden>
+            <div class="row" style="align-items:center;">
+              <span class="label">進度</span>
+              <b id="pTitle">—</b>
+              <span class="spacer"></span>
+              <span id="pEta"></span>
+              <button class="btn primary" id="btnFinishEarly" onclick="finishRecordingEarly()" style="padding:3px 9px;font-size:12px;margin-left:6px;background:var(--accent);color:#fff;" title="說完了！提早結束錄音並立即整理會議紀要" hidden>⏹️ 立即整理</button>
+              <button class="btn ghost danger" id="btnCancelJob" onclick="cancelActiveJob()" style="padding:3px 8px;font-size:12px;margin-left:6px;border-color:var(--rec);color:var(--rec);" title="立即終止錄音或背景推論">⛔ 取消</button>
+            </div>
+            <div class="bar"><i id="pBar"></i></div>
+            <span id="pSteps" style="font-size:13px"></span>
+
+            <!-- Task 09: 即時音量頻譜採樣 (Live VU Meter & Spectrum Visualizer) -->
+            <div class="vu-container" id="vuContainer" hidden>
+              <div class="vu-header">
+                <span class="vu-title">🎤 耳麥收音</span>
+                <span class="vu-status-badge vu-silent" id="vuStatusBadge">靜音</span>
+                <span class="vu-status-badge vu-weak" id="vuLinkBadge" hidden title="最近 10 秒沒收到的藍牙語音封包比例。5% 以上逐字稿開始變差，10% 以上會明顯變差：請讓耳麥靠近主機，避開玻璃牆與金屬隔板。"></span>
+                <span class="spacer"></span>
+                <span class="vu-db-val" id="vuDbVal">-60 dB</span>
+              </div>
+              <div class="vu-bar-track">
+                <div class="vu-bar-fill" id="vuBarFill"></div>
+                <div class="vu-peak-indicator" id="vuPeakIndicator"></div>
+              </div>
+              <div class="spectrum-visualizer" id="spectrumVisualizer">
+                <div class="spectrum-bar"><div class="spectrum-fill"></div></div>
+                <div class="spectrum-bar"><div class="spectrum-fill"></div></div>
+                <div class="spectrum-bar"><div class="spectrum-fill"></div></div>
+                <div class="spectrum-bar"><div class="spectrum-fill"></div></div>
+                <div class="spectrum-bar"><div class="spectrum-fill"></div></div>
+                <div class="spectrum-bar"><div class="spectrum-fill"></div></div>
+                <div class="spectrum-bar"><div class="spectrum-fill"></div></div>
+                <div class="spectrum-bar"><div class="spectrum-fill"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 核心效能與耗時指標清單區 (清晰直觀看板) -->
+          <div id="metricsPanel" class="metrics-panel" hidden style="margin-top:12px;background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:12px 14px;color:#e2e8f0;font-size:12px;box-shadow:0 4px 12px rgba(0,0,0,0.15);">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;border-bottom:1px solid #334155;padding-bottom:6px;">
+              <span style="font-weight:700;color:#38bdf8;display:inline-flex;align-items:center;gap:6px">
+                📊 聽記盒真實效能看板 <span style="font-size:10px;padding:1px 6px;border-radius:4px;background:#1e293b;color:#94a3b8">即時監測</span>
+              </span>
+              <span id="metricTargetStatus" style="font-size:11.5px;font-weight:700;color:#34d399">門檻: 總耗時 &le; 210s</span>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <!-- 1. 錄音時間 -->
+              <div style="background:#1e293b;border-radius:8px;padding:8px 10px;">
+                <div style="color:#94a3b8;font-size:11px;display:flex;justify-content:space-between;">
+                  <span>🎙️ 錄音時間</span>
+                  <span id="metricRecStatus" style="color:#38bdf8">待命</span>
+                </div>
+                <div style="font-size:14px;font-weight:700;margin-top:2px;font-family:monospace;color:#f8fafc;" id="metricRecTime">00:00 / 00:00</div>
+                <div style="color:#64748b;font-size:10px;margin-top:2px;">藍牙 16kHz · 記憶體零磁碟</div>
+              </div>
+              <!-- 2. 逐字稿等待 (尾端延遲) -->
+              <div style="background:#1e293b;border-radius:8px;padding:8px 10px;">
+                <div style="color:#94a3b8;font-size:11px;display:flex;justify-content:space-between;">
+                  <span>⚡ 逐字稿等待時間</span>
+                  <span id="metricSttStatus" style="color:#94a3b8">等待</span>
+                </div>
+                <div style="font-size:14px;font-weight:700;margin-top:2px;font-family:monospace;color:#38bdf8;" id="metricSttTime">等待: --</div>
+                <div style="color:#64748b;font-size:10px;margin-top:2px;" id="metricSttDesc">邊錄邊轉 · 停錄瞬間出稿</div>
+              </div>
+              <!-- 3. 總完工時間 (錄音+轉錄) -->
+              <div style="background:#1e293b;border-radius:8px;padding:8px 10px;">
+                <div style="color:#94a3b8;font-size:11px;display:flex;justify-content:space-between;">
+                  <span>⏱️ 總完工時間</span>
+                  <span id="metricTotalGoal" style="color:#34d399">目標 &le; 210s</span>
+                </div>
+                <div style="font-size:14px;font-weight:700;margin-top:2px;font-family:monospace;color:#34d399;" id="metricTotalTime">總耗時: --</div>
+                <div style="color:#64748b;font-size:10px;margin-top:2px;" id="metricTotalDesc">從按下開始到看到全稿</div>
+              </div>
+              <!-- 4. 產出成果與模型 -->
+              <div style="background:#1e293b;border-radius:8px;padding:8px 10px;">
+                <div style="color:#94a3b8;font-size:11px;display:flex;justify-content:space-between;">
+                  <span>📝 成果與模型</span>
+                  <span style="color:#a78bfa" id="metricModelBadge">Whisper small</span>
+                </div>
+                <div style="font-size:13px;font-weight:700;margin-top:2px;color:#f8fafc;" id="metricOutputWords">文字: --</div>
+                <div style="color:#64748b;font-size:10px;margin-top:2px;" id="metricOutputSpeed">繁中頂級無同音錯字</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 設定 ================= -->
+      <section class="col set">
+        <span class="tag set">設定與硬體狀態</span>
+        <!-- ⚡ AI 加速晶片 (NPU) 硬體即時監控看板 (Live Telemetry Card) -->
+        <div class="card set npu-card" id="hailoMonitorCard" style="background:#0f172a;border:1px solid #1e293b;border-radius:14px;padding:14px 16px;color:#f8fafc;box-shadow:0 4px 14px rgba(0,0,0,0.2);">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;border-bottom:1px solid #334155;padding-bottom:8px;">
+            <span style="font-weight:700;font-size:13.5px;color:#38bdf8;display:inline-flex;align-items:center;gap:6px">
+              ⚡ AI加速晶片(NPU)
+            </span>
+            <span id="hailoLiveBadge" style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(16,185,129,0.2);color:#34d399;border:1px solid #059669">
+              ● 待命就緒
+            </span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <!-- 1. 晶圓溫度 -->
+            <div style="background:#1e293b;border-radius:8px;padding:8px 10px;">
+              <div style="color:#94a3b8;font-size:11px;display:flex;justify-content:space-between;">
+                <span>🌡️ 晶片溫度 (Die Temp)</span>
+                <span id="hailoTempStatus" style="color:#34d399;font-weight:700">低溫良好</span>
+              </div>
+              <div style="font-size:15px;font-weight:700;margin-top:2px;font-family:monospace;color:#38bdf8;" id="hailoTempDisplay">-- °C</div>
+              <div style="color:#64748b;font-size:10px;margin-top:2px;">溫控閾值 &le; 75°C</div>
+            </div>
+            <!-- 2. NNC 核心運算負載 -->
+            <div style="background:#1e293b;border-radius:8px;padding:8px 10px;">
+              <div style="color:#94a3b8;font-size:11px;display:flex;justify-content:space-between;">
+                <span>⚙️ NNC 運算負載 (Load)</span>
+                <span id="hailoNncStatus" style="color:#94a3b8">待命</span>
+              </div>
+              <div style="font-size:15px;font-weight:700;margin-top:2px;font-family:monospace;color:#f8fafc;" id="hailoNncDisplay">0 %</div>
+              <div style="color:#64748b;font-size:10px;margin-top:2px;">推論中自動拉升</div>
+            </div>
+            <!-- 3. NPU 專屬記憶體 (LPDDR4X) -->
+            <div style="background:#1e293b;border-radius:8px;padding:8px 10px;">
+              <div style="color:#94a3b8;font-size:11px;display:flex;justify-content:space-between;">
+                <span>🧠 專屬記憶體 (RAM)</span>
+                <span id="hailoRamPct" style="color:#a78bfa">-- %</span>
+              </div>
+              <div style="font-size:13px;font-weight:700;margin-top:2px;font-family:monospace;color:#f8fafc;" id="hailoRamDisplay">-- / 7,221 MB</div>
+              <div style="color:#64748b;font-size:10px;margin-top:2px;">NPU 板載 8GB LPDDR4X</div>
+            </div>
+            <!-- 4. 工作電壓與邊緣模型 -->
+            <div style="background:#1e293b;border-radius:8px;padding:8px 10px;">
+              <div style="color:#94a3b8;font-size:11px;display:flex;justify-content:space-between;">
+                <span>⚡ 供電電壓與模型</span>
+                <span id="hailoVoltDisplay" style="color:#fbbf24">799 mV</span>
+              </div>
+              <div style="font-size:12px;font-weight:700;margin-top:2px;color:#f8fafc;" id="hailoModelBadge">Whisper-Small + Qwen3</div>
+              <div style="color:#64748b;font-size:10px;margin-top:2px;">PCIe Gen2 x1 · 零磁碟 I/O</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card set">
+          <div class="row">
+            <div style="flex:1 1 220px;min-width:0">
+              <h2>手機怎麼連</h2>
+              <div>連 Wi-Fi「<b id="ssid">WiFi 熱點</b>」→ 開「<b id="host">localnote.local</b>」。不用裝 App。</div>
+            </div>
+            <img class="qr" id="qr" alt="Wi-Fi QR Code" src="" hidden>
+            <button class="btn ghost" id="netSwitch">切回家用 Wi-Fi</button>
+          </div>
+        </div>
+        <div class="card set">
+          <div class="row">
+            <div style="flex:1 1 150px"><h2>耳麥</h2><div id="btDetail">—</div></div>
+            <div class="row">
+              <button class="btn ghost" id="btnOpenBtMgr" onclick="openBtView()" style="border-color:var(--op);color:var(--op);font-weight:700">🔍 找耳麥 / 管理 ↗</button>
+              <button class="btn ghost" id="btnConnectDefault">連線常用耳麥</button>
+              <button class="btn ghost danger" id="btnQuickDisconnect">中斷</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 輸出 ================= -->
+      <section class="col out" id="secMinutes">
+        <span class="tag out">輸出</span>
+
+        <!-- Task 12: 互動式音訊波形視覺化與剪輯 (Waveform Visualizer & Trimming - Wavesurfer.js) -->
+        <div class="card out" id="waveformCard" hidden style="margin-bottom:12px;">
+          <div class="row" style="align-items:center;">
+            <h3 style="margin:0;font-size:14px;display:inline-flex;align-items:center;gap:6px;">
+              <span>🎧 錄音母帶波形與剪輯</span>
+            </h3>
+            <span class="spacer"></span>
+            <span class="chip" id="waveTimeDisplay" style="font-family:monospace;font-size:11px;">00:00 / 00:00</span>
+          </div>
+
+          <div id="waveform" style="margin:8px 0;background:var(--set-bg);border-radius:10px;padding:8px;min-height:72px;"></div>
+
+          <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;">
+            <button class="btn ghost" id="btnWavePlayPause" onclick="toggleWavePlay()" style="padding:5px 12px;font-size:13px;">
+              <span id="wavePlayIcon">▶ 播放</span>
+            </button>
+            <button class="btn ghost" id="btnWaveStop" onclick="stopWavePlay()" style="padding:5px 10px;font-size:13px;">
+              ⏹ 停止
+            </button>
+            <button class="toggle-btn" id="btnPlaybackMode" onclick="togglePlaybackMode()" title="回放的音訊：修平順（藍牙掉包造成的跳音處平滑銜接）或原始錄音">🎚 回放：修平順</button>
+            <span class="spacer"></span>
+            <div style="display:inline-flex;align-items:center;gap:6px;font-size:12px;">
+              <span id="regionLabel" style="color:var(--muted)">選取區間: 全段</span>
+              <button class="btn ghost" id="btnPlayRegion" onclick="playSelectedRegion()" style="padding:4px 8px;font-size:12px;" disabled>
+                ▶ 播選區
+              </button>
+              <button class="btn primary" id="btnTranscribeRegion" onclick="transcribeSelectedRegion()" style="padding:4px 10px;font-size:12px;" disabled>
+                ✂️ 局部轉錄
+              </button>
+              <!-- 12-16 Andrew：波形與剪輯要能另存音檔。全段＝目前回放的檔 (修平順或原始)；選區＝伺服器切一段 (/api/audio/clip) -->
+              <button class="btn ghost" id="btnSaveAudioAll" onclick="saveAudioAll()" style="padding:4px 8px;font-size:12px;" title="把目前回放的錄音 (修平順或原始) 存成 .ogg">
+                💾 另存全段
+              </button>
+              <button class="btn ghost" id="btnSaveAudioRegion" onclick="saveAudioRegion()" style="padding:4px 8px;font-size:12px;" disabled title="把波形上拖曳選取的區間存成 .ogg">
+                💾 另存選區
+              </button>
+            </div>
+          </div>
+
+          <div id="regionTranscriptBox" style="margin-top:10px;font-size:13px;background:var(--set-bg);border:1px dashed var(--line);border-radius:8px;padding:8px 12px;display:none;">
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;color:var(--op);font-weight:600;">
+              <span>✂️ 局部轉錄結果 (<span id="regionSpan"></span>):</span>
+              <span class="spacer"></span>
+              <button type="button" class="btn ghost save-btn" data-save="regionTranscriptText">💾 另存新檔</button>
+              <button class="btn ghost" style="padding:2px 6px;font-size:11px;" onclick="closeRegionTranscript()">關閉</button>
+            </div>
+            <div id="regionTranscriptText" style="color:var(--fg);line-height:1.6;white-space:pre-wrap;"></div>
+          </div>
+        </div>
+
+        <div class="card out">
+          <div class="row">
+            <h2>會議紀要</h2>
+            <span class="chip out">盒子生成，未上傳</span>
+            <span class="spacer"></span>
+            <button class="btn" id="regenBtn" disabled>重新整理</button>
+            <button class="btn primary" id="copyBtn" disabled>複製紀要</button>
+            <button type="button" class="btn ghost save-btn" data-save="minutes">💾 另存新檔</button>
+          </div>
+          <div class="minutes" id="minutes"><div class="empty">還沒有紀要。錄一段會議，約一分鐘後這裡會出現摘要、待辦和決議。</div></div>
+          <div class="asr-info" id="minutesInfo"></div>
+          <details id="transcriptBox" hidden>
+            <summary>完整逐字稿（ASR 原文，錄音後不再修改）</summary>
+            <div class="asr-info" id="transcriptInfo"></div>
+            <div class="row save-row"><span class="spacer"></span><button type="button" class="btn ghost save-btn" data-save="transcript">💾 另存新檔</button></div>
+            <div class="transcript" id="transcript"></div>
+          </details>
+          <details id="liveTrBox" hidden>
+            <summary>即時翻譯（錄音中逐段翻，Hailo）</summary>
+            <div class="row save-row"><span class="spacer"></span><button type="button" class="btn ghost save-btn" data-save="liveTr">💾 另存新檔</button></div>
+            <div class="transcript" id="liveTr"></div>
+          </details>
+
+          <details id="polishBox" hidden>
+            <summary>潤稿 Polish (LLM)</summary>
+            <div style="display:flex;flex-direction:column;gap:12px;margin-top:10px">
+              <div class="row pl-src" id="polishSrcRow">
+                <b>潤稿來源</b>
+                <label id="polishSrcRefineLabel"><input type="radio" name="polishSrc" value="refine" id="polishSrcRefine"> 高精度逐字稿（SenseVoice）</label>
+                <label><input type="radio" name="polishSrc" value="live" id="polishSrcLive" checked> 完整逐字稿（即時 ASR）</label>
+              </div>
+              <div class="pl-legend" id="polishGlossaryNote" style="display:none">會議詞彙在「錄一段會議」卡片填寫，兩種潤稿都會用到。</div>
+              <div class="pl-zone" id="polishFixZone">
+                <div class="row">
+                  <b class="pl-title">① 修同音字與漏字</b>
+                  <span class="spacer"></span>
+                  <button class="btn" id="polishFixBtn" disabled>修同音字與漏字</button>
+                  <button type="button" class="btn ghost save-btn" data-save="polishFixText">💾 另存新檔</button>
+                </div>
+                <div class="row pl-src" id="polishEngineRow">
+                  <b>引擎</b>
+                  <label><input type="radio" name="polishEngine" value="llm" id="polishEngineLlm" checked> LLM（較準、較慢）</label>
+                  <label id="polishEngineCscLabel"><input type="radio" name="polishEngine" value="csc" id="polishEngineCsc"> MacBERT（很快、稍不準）</label>
+                </div>
+                <div class="pl-legend"><mark class="pl-rep">同音字（替換）</mark><mark class="pl-ins">漏字（補上）</mark><del class="pl-del">刪掉的字</del><span>滑過標色處看原字</span></div>
+                <div class="asr-info" id="polishFixInfo"></div>
+                <div class="pl-status" id="polishFixStatus"></div>
+                <div class="transcript" id="polishFixText"></div>
+              </div>
+              <div class="pl-zone" id="polishRewriteZone">
+                <div class="row">
+                  <b class="pl-title">② 整段重新潤稿</b>
+                  <span class="spacer"></span>
+                  <button class="btn" id="polishRewriteBtn" disabled>整段重新潤稿</button>
+                  <button type="button" class="btn ghost save-btn" data-save="polishRewriteText">💾 另存新檔</button>
+                </div>
+                <div class="pl-legend"><mark class="pl-rw">改寫／新增</mark><del class="pl-del">刪掉的字</del><span>滑過標色處看原文</span></div>
+                <div class="asr-info" id="polishRewriteInfo"></div>
+                <div class="pl-status" id="polishRewriteStatus"></div>
+                <div class="transcript" id="polishRewriteText"></div>
+              </div>
+            </div>
+          </details>
+
+          <details id="refineBox" hidden>
+            <summary>高精度逐字稿＋分說話人 (SenseVoice＋CAM++)</summary>
+            <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">
+              <div class="row">
+                <button class="btn" id="refineBtn" disabled>重新辨識並分說話人</button>
+                <span class="spacer"></span>
+                <button type="button" class="btn ghost save-btn" data-save="refineText">💾 另存新檔</button>
+              </div>
+              <div class="asr-info" id="refineInfo"></div>
+              <div id="refineStatus" style="font-size:13px;color:var(--muted)"></div>
+              <div class="transcript" id="refineText" style="white-space:pre-wrap"></div>
+            </div>
+          </details>
+        </div>
+
+        <div class="card out minor">
+          <details>
+            <summary>翻譯 Translate <span class="chip minor" style="margin-left:10px">加分項</span></summary>
+            <div style="display:flex;flex-direction:column;gap:10px;margin-top:12px">
+              <div class="row">
+                <button class="btn" id="toZhBtn" disabled>Translate to Mandarin</button>
+                <button class="btn" id="toEnBtn" disabled>Translate to English</button>
+                <button class="btn" id="ttsBtn" disabled>在耳麥念出來</button>
+                <button class="toggle-btn" id="ttsTargetBtn" title="朗讀的播放位置：藍牙耳麥或這個網頁">🔈 輸出：耳麥</button>
+              </div>
+              <label style="font-size:13px;color:var(--muted)"><input type="checkbox" id="trFullChk" checked>
+                連同完整逐字稿一起翻（有高精度逐字稿就用它，保留說話人；長會議要等比較久，翻好的會先顯示）</label>
+              <div class="row"><span class="spacer"></span><button type="button" class="btn ghost save-btn" data-save="enBox">💾 紀要翻譯另存</button><button type="button" class="btn ghost save-btn" data-save="trFullBox">💾 逐字稿翻譯另存</button></div>
+              <div class="en" id="enBox">—</div>
+              <div id="trFullStatus" style="font-size:13px;color:var(--muted)" hidden></div>
+              <div class="en" id="trFullBox" style="max-height:420px;overflow-y:auto" hidden></div>
+            </div>
+          </details>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- ================= 藍牙管理子頁面 ================= -->
+  <div id="viewBt" hidden>
+    <div class="row" style="margin-bottom:14px;justify-content:space-between">
+      <button class="btn primary" id="btnBackToMain" onclick="closeBtView()" style="padding:10px 18px;font-size:14px;display:inline-flex;align-items:center;gap:6px">
+        <span>← 返回 LocalNote 聽記盒</span>
+      </button>
+      <div class="row">
+        <span class="tag set" style="font-size:13px">藍牙音訊設備中心 (Bluetooth Hub)</span>
+        <button class="btn ghost" id="btnRefreshBtHub">🔄 刷新狀態</button>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:18px">
+      <!-- 目前連線耳麥卡片 -->
+      <div class="card" style="border-left:6px solid var(--op)">
+        <div class="row" style="gap:14px">
+          <span style="font-size:28px">🎧</span>
+          <div style="flex:1 1 200px;min-width:0">
+            <div class="row" style="gap:8px;flex-wrap:wrap">
+              <h2 id="hubCurName" style="font-size:18px;margin:0">檢查中...</h2>
+              <span class="chip off" id="hubCurBadge"><span class="dot"></span><span id="hubCurStatus">未連線</span></span>
+              <span class="chip off" id="hubBatteryPill" style="font-size:12px">🔋 <span id="hubBatteryVal">--</span></span>
+              <span class="chip off" id="hubSignalPill" style="font-size:12px">📶 <span id="hubSignalVal">--</span></span>
+            </div>
+            <div id="hubCurMac" style="font-size:12px;color:var(--muted);font-family:monospace;margin-top:2px">MAC: --:--:--:--:--:--</div>
+          </div>
+          <div class="row">
+            <button class="btn ghost danger" id="hubBtnDisconnect" disabled>中斷連線</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ⚡ AI 加速晶片 (NPU) 狀態卡片 (Bluetooth Hub 檢視專用) -->
+      <div class="card npu-card" style="background:#0f172a;border:1px solid #1e293b;color:#f8fafc;padding:12px 16px;">
+        <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div style="display:inline-flex;align-items:center;gap:8px">
+            <span style="font-size:20px">⚡</span>
+            <div>
+              <b style="font-size:14px;color:#38bdf8">AI加速晶片(NPU)</b>
+              <span style="font-size:11px;color:#94a3b8;margin-left:6px">PCIe 邊緣 AI 硬體推論</span>
+            </div>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <span class="chip" style="background:#1e293b;color:#38bdf8;font-family:monospace;font-size:12px;font-weight:700">🌡️ 晶片溫度: <span id="btHubHailoTempDisplay">-- °C</span></span>
+            <span class="chip" style="background:#1e293b;color:#34d399;font-family:monospace;font-size:12px;font-weight:700">⚙️ 核心負載: <span id="btHubHailoNncDisplay">0 %</span></span>
+            <span class="chip" style="background:#1e293b;color:#a78bfa;font-family:monospace;font-size:12px;font-weight:700">🧠 RAM: <span id="btHubHailoRamDisplay">--</span></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 周圍耳麥搜尋卡片 -->
+      <div class="card op">
+        <div class="row">
+          <div>
+            <h2 style="font-size:16px;margin:0">🔍 周圍耳麥搜尋 (Scan Nearby Headsets)</h2>
+            <div style="font-size:13px;color:var(--muted);margin-top:2px">請確保欲配對的耳麥已開機並處於配對狀態 (紅藍燈閃爍或長按配對鍵)</div>
+          </div>
+          <span class="spacer"></span>
+          <button class="btn primary" id="hubBtnScan">🔍 開始掃描 (6秒)</button>
+        </div>
+        <div id="hubScanContainer" style="margin-top:10px;display:flex;flex-direction:column;gap:8px">
+          <div class="empty" id="hubScanEmpty">點擊上方「開始掃描」搜尋周圍的藍牙耳麥</div>
+        </div>
+      </div>
+
+      <!-- 已信任耳麥清單卡片 -->
+      <div class="card">
+        <div class="row">
+          <div>
+            <h2 style="font-size:16px;margin:0">⭐ 已信任耳麥清單 (Trusted Headsets)</h2>
+            <div style="font-size:13px;color:var(--muted);margin-top:2px">點擊即可快速切換連線，並可設定開機自動連線與預設耳麥</div>
+          </div>
+        </div>
+        <div id="hubTrustedContainer" style="margin-top:10px;display:flex;flex-direction:column;gap:8px">
+          <div class="empty" id="hubTrustedEmpty">載入設備清單中...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* ============================================================
+   後端介面約定
+   所有請求同源，不走外網。
+   ============================================================ */
+const API = {
+  system: '/api/system', bt: '/api/bt', btStatus: '/api/bt/status', btScan: '/api/bt/scan',
+  btPair: '/api/bt/pair', btConnect: '/api/bt/connect', btDisconnect: '/api/bt/disconnect',
+  btAuto: '/api/bt/trusted/auto_connect',
+  btRemove: '/api/bt/remove',
+  record: '/api/record', status: '/api/status',
+  result: '/api/result', regenerate: '/api/regenerate', translate: '/api/translate', translateTranscript: '/api/translate_transcript', polish: '/api/polish', refine: '/api/refine', glossary: '/api/glossary',
+  tts: '/api/tts', netSwitch: '/api/net/switch',
+  cancelJob: '/api/record/cancel', transcribeRegion: '/api/transcribe/region',
+  finishRecord: '/api/record/finish',
+  latestAudio: '/api/audio/latest'
+};
+const POLL_MS = 1500;
+const q = new URLSearchParams(location.search);
+const MOCK = q.get('mock') === '1';
+if (q.get('dev') === '1') document.getElementById('devLinks').hidden = false;
+
+const $ = id => document.getElementById(id);
+const el = {
+  viewMain: $('viewMain'), viewBt: $('viewBt'),
+  netPill: $('netPill'), netText: $('netText'), npuPill: $('npuPill'), sysPill: $('sysPill'), btChip: $('btChip'), btText: $('btText'), btDetail: $('btDetail'),
+  recBtn: $('recBtn'), recLabel: $('recLabel'), recSub: $('recSub'), dur: $('dur'), hint: $('hint'),
+  progress: $('progress'), pTitle: $('pTitle'), pEta: $('pEta'), pBar: $('pBar'), pSteps: $('pSteps'), btnFinishEarly: $('btnFinishEarly'),
+  minutes: $('minutes'), minutesInfo: $('minutesInfo'), transcriptBox: $('transcriptBox'), transcript: $('transcript'), transcriptInfo: $('transcriptInfo'),
+  liveTrBox: $('liveTrBox'), liveTr: $('liveTr'),
+  polishBox: $('polishBox'), polishFixBtn: $('polishFixBtn'), polishRewriteBtn: $('polishRewriteBtn'),
+  polishFixInfo: $('polishFixInfo'), polishFixStatus: $('polishFixStatus'), polishFixText: $('polishFixText'),
+  polishRewriteInfo: $('polishRewriteInfo'), polishRewriteStatus: $('polishRewriteStatus'), polishRewriteText: $('polishRewriteText'),
+  polishSrcRefine: $('polishSrcRefine'), polishSrcLive: $('polishSrcLive'), polishSrcRefineLabel: $('polishSrcRefineLabel'),
+  polishEngineLlm: $('polishEngineLlm'), polishEngineCsc: $('polishEngineCsc'), polishEngineCscLabel: $('polishEngineCscLabel'),
+  polishGlossary: $('polishGlossary'),
+  refineBox: $('refineBox'), refineBtn: $('refineBtn'), refineStatus: $('refineStatus'), refineText: $('refineText'), refineInfo: $('refineInfo'),
+  regenBtn: $('regenBtn'), copyBtn: $('copyBtn'), toEnBtn: $('toEnBtn'), toZhBtn: $('toZhBtn'), ttsBtn: $('ttsBtn'), enBox: $('enBox'),
+  trFullChk: $('trFullChk'), trFullStatus: $('trFullStatus'), trFullBox: $('trFullBox'),
+  ssid: $('ssid'), host: $('host'), qr: $('qr'), netSwitch: $('netSwitch'), toast: $('toast'),
+  btnOpenBtMgr: $('btnOpenBtMgr'), btnConnectDefault: $('btnConnectDefault'), btnQuickDisconnect: $('btnQuickDisconnect'),
+  btnBackToMain: $('btnBackToMain'), btnRefreshBtHub: $('btnRefreshBtHub'),
+  hubCurName: $('hubCurName'), hubCurMac: $('hubCurMac'), hubCurBadge: $('hubCurBadge'), hubCurStatus: $('hubCurStatus'),
+  hubBatteryPill: $('hubBatteryPill'), hubBatteryVal: $('hubBatteryVal'),
+  hubSignalPill: $('hubSignalPill'), hubSignalVal: $('hubSignalVal'), hubBtnDisconnect: $('hubBtnDisconnect'),
+  hubBtnScan: $('hubBtnScan'), hubScanContainer: $('hubScanContainer'), hubTrustedContainer: $('hubTrustedContainer'),
+  vuContainer: $('vuContainer'), vuStatusBadge: $('vuStatusBadge'), vuLinkBadge: $('vuLinkBadge'), vuDbVal: $('vuDbVal'),
+  vuBarFill: $('vuBarFill'), vuPeakIndicator: $('vuPeakIndicator'),
+  spectrumFills: document.querySelectorAll('.spectrum-fill')
+};
+
+let state = 'idle', result = null, pollTimer = null, lastJob = null;
+let handledDoneJob = null, doneHideTimer = null;
+let ws = null;
+let wsConnected = false;
+let wsReconnectDelay = 1000;
+let wsReconnectTimer = null;
+let httpSystemInterval = null;
+let httpBtInterval = null;
+
+/* ---------- 藍牙收音品質 ----------
+ * 優先用核心 SCO 收包計數算的掉包率 (100 − 到達率)：≥5% 黃、≥10% 紅；
+ * 讀不到 (非 mSBC 等) 時退回 ZeroSplicer 剪掉的空白比例：≥1% 黃、≥5% 紅。
+ * 2026-10-30 228 喇叭自測 (btmon 對照)：掉包 ≤5% 時 CER ≤0.35；8–10% 約 0.40；10% 以上 0.40–0.78。
+ * 剪掉的空白只是下限 (PipeWire 1.6 會把壞幀補成假音訊)，掉包 8–10% 時常常不到 1%。 */
+function linkLoss(arrival, dropout) {
+  if (arrival != null) {
+    const p = Math.max(0, 100 - arrival);
+    return {pct: p, label: '藍牙掉包', level: p >= 10 ? 2 : (p >= 5 ? 1 : 0)};
+  }
+  if (dropout != null) return {pct: dropout, label: '藍牙掉音', level: dropout >= 5 ? 2 : (dropout >= 1 ? 1 : 0)};
+  return null;
+}
+
+/* ---------- Task 09: 即時音量與頻譜視覺化更新 ---------- */
+function updateVuMeter(data) {
+  if (!el.vuContainer) return;
+  if (!data || !data.active) {
+    el.vuContainer.hidden = true;
+    if (el.vuLinkBadge) el.vuLinkBadge.hidden = true;
+    if (el.vuBarFill) el.vuBarFill.style.width = '0%';
+    if (el.vuPeakIndicator) el.vuPeakIndicator.style.left = '0%';
+    if (el.spectrumFills) {
+      el.spectrumFills.forEach(f => f.style.height = '4%');
+    }
+    return;
+  }
+  el.vuContainer.hidden = false;
+  const pct = Math.min(100, Math.max(0, data.level_pct || 0));
+  const peakPct = Math.min(100, Math.max(0, (data.peak || 0) * 100));
+
+  if (el.vuBarFill) el.vuBarFill.style.width = pct + '%';
+  if (el.vuPeakIndicator) el.vuPeakIndicator.style.left = Math.max(pct, peakPct) + '%';
+  if (el.vuDbVal) el.vuDbVal.textContent = (data.db != null ? data.db + ' dB' : '--');
+
+  if (el.vuStatusBadge) {
+    if (data.status === 'active') {
+      el.vuStatusBadge.className = 'vu-status-badge vu-active';
+      el.vuStatusBadge.textContent = '收音良好 🟢';
+    } else if (data.status === 'weak') {
+      el.vuStatusBadge.className = 'vu-status-badge vu-weak';
+      el.vuStatusBadge.textContent = '音量微弱 🟡';
+    } else {
+      el.vuStatusBadge.className = 'vu-status-badge vu-silent';
+      el.vuStatusBadge.textContent = '未收到聲音 🔴';
+    }
+  }
+
+  // 藍牙收音品質 (最近 10 秒)，見 linkLoss()
+  if (el.vuLinkBadge) {
+    const L = linkLoss(data.arrival_pct, data.dropout_pct);
+    if (L && L.level > 0) {
+      el.vuLinkBadge.hidden = false;
+      el.vuLinkBadge.className = 'vu-status-badge ' + (L.level >= 2 ? 'vu-silent' : 'vu-weak');
+      el.vuLinkBadge.textContent = `${L.label} ${Math.round(L.pct)}%`;
+    } else {
+      el.vuLinkBadge.hidden = true;
+    }
+  }
+
+  // 更新 8 頻段跳動頻譜柱
+  if (data.bands && el.spectrumFills && el.spectrumFills.length) {
+    data.bands.forEach((bHeight, idx) => {
+      if (el.spectrumFills[idx]) {
+        el.spectrumFills[idx].style.height = Math.min(100, Math.max(4, bHeight)) + '%';
+      }
+    });
+  }
+}
+
+/* ---------- 工具 ---------- */
+async function api(path, body, timeoutMs = 15000) {
+  if (MOCK) return mock(path, body);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const opts = body
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: controller.signal }
+      : { signal: controller.signal };
+    const r = await fetch(path, opts);
+    clearTimeout(timer);
+    if (!r.ok) {
+      let detail = '';
+      try {
+        const errData = await r.json();
+        detail = errData.detail || errData.msg || errData.message || '';
+      } catch (_) {}
+      throw new Error(detail || (path + ' ' + r.status));
+    }
+    return await r.json();
+  } catch (err) {
+    clearTimeout(timer);
+    if (err.name === 'AbortError') {
+      throw new Error(`請求逾時 (${timeoutMs / 1000}s)`);
+    }
+    throw err;
+  }
+}
+function toast(msg, ms = 1800) { try { window.__lnKeep(window.__lnToasts, msg); } catch (_) {} el.toast.textContent = msg; el.toast.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.toast.classList.remove('show'), ms); }
+function fmt(s) {
+  s = Math.max(0, Math.round(s));
+  const p2 = n => String(n).padStart(2, '0');
+  if (s >= 3600) return `${Math.floor(s / 3600)}:${p2(Math.floor(s / 60) % 60)}:${p2(s % 60)}`;   // 長會議 (最長 4 小時) 顯示 h:mm:ss
+  return p2(Math.floor(s / 60)) + ':' + p2(s % 60);
+}
+function fmtDurText(s) {
+  s = Math.max(0, Math.round(s));
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60;
+  return h ? `${h} 小時 ${m} 分` : `${Math.floor(s / 60)} 分 ${sec} 秒`;
+}
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+/* ---------- 視圖切換 (SPA Router) 與藍牙智慧自動更新 ---------- */
+let btHubHeartbeatTimer = null;
+let lastBtHubStateJson = '';
+
+function startBtHubHeartbeat() {
+  stopBtHubHeartbeat();
+  // 每 3.5 秒在背景自動獲取最新狀態，讓電量、訊號與連線變更無感即時反映
+  btHubHeartbeatTimer = setInterval(() => {
+    if (!el.viewBt.hidden && state !== 'recording') {
+      refreshBtHub(true);
+    }
+  }, 3500);
+}
+
+function stopBtHubHeartbeat() {
+  if (btHubHeartbeatTimer) {
+    clearInterval(btHubHeartbeatTimer);
+    btHubHeartbeatTimer = null;
+  }
+}
+
+function triggerBurstRefresh() {
+  // 切換或中斷連線後，於 0.8s、2s、4s 執行三次快速更新，立即捕捉 PipeWire Sink 與電量
+  [800, 2000, 4000].forEach(delay => {
+    setTimeout(() => {
+      if (!el.viewBt.hidden && state !== 'recording') {
+        refreshBtHub(true);
+      }
+      refreshBt();
+    }, delay);
+  });
+}
+
+function openBtView() {
+  el.viewMain.hidden = true;
+  el.viewBt.hidden = false;
+  window.location.hash = 'bt';
+  if (wsConnected) {
+    sendWsMessage({ action: 'subscribe_bt_hub', enable: true });
+    refreshBtHub(true);
+  } else {
+    refreshBtHub();
+    startBtHubHeartbeat();
+  }
+}
+function closeBtView() {
+  if (wsConnected) {
+    sendWsMessage({ action: 'subscribe_bt_hub', enable: false });
+  } else {
+    stopBtHubHeartbeat();
+  }
+  el.viewBt.hidden = true;
+  el.viewMain.hidden = false;
+  if (window.location.hash === '#bt') {
+    history.pushState('', document.title, window.location.pathname + window.location.search);
+  }
+  if (!wsConnected) {
+    refreshBt();
+  }
+}
+
+window.openBtView = openBtView;
+window.closeBtView = closeBtView;
+
+el.btnOpenBtMgr.addEventListener('click', openBtView);
+el.btChip.addEventListener('click', openBtView);
+el.btnBackToMain.addEventListener('click', closeBtView);
+el.btnRefreshBtHub.addEventListener('click', () => refreshBtHub(false));
+
+window.addEventListener('hashchange', () => {
+  if (window.location.hash === '#bt') openBtView();
+  else if (!el.viewBt.hidden) closeBtView();
+});
+if (window.location.hash === '#bt' || window.location.pathname === '/bluetooth' || window.location.pathname === '/bt') {
+  openBtView();
+}
+
+/* ---------- 頂部狀態 ---------- */
+let lastSystemData = null;
+
+function updateSystemUI(s) {
+  if (!s) return;
+  lastSystemData = s;
+  const isNarrow = window.innerWidth <= 600;
+  el.netPill.classList.toggle('online', !s.offline);
+  if (isNarrow) {
+    el.netText.textContent = s.offline ? '離線模式' : '維護 · 有外網';
+    el.sysPill.textContent = `⚡ ${Math.round(s.cpu)}% · ${Math.round(s.temp)}°C`;
+  } else {
+    el.netText.textContent = s.offline ? '離線運作 · 資料不出盒子' : '維護模式 · 有外網';
+    el.sysPill.textContent = `盒子：${state === 'processing' ? '整理中' : state === 'recording' ? '錄音中' : '待命'} · 負載 ${Math.round(s.cpu)}% · ${Math.round(s.temp)}°C`;
+  }
+  const npu = (s && s.npu && s.npu.detected) ? s.npu : (s && s.hailo && s.hailo.detected ? s.hailo : (lastSystemData && lastSystemData.npu && lastSystemData.npu.detected ? lastSystemData.npu : null));
+  if (npu) {
+    // stale：超過 10 秒沒有真實取樣 (錄音／語音轉文字／紀要整理期間會暫停量測，避免干擾 NPU)，一律顯示「—」而不是舊值
+    const npuStale = !!npu.stale;
+    const npuPauseTxt = { recording: '錄音中，暫停量測', stt: '語音轉文字使用中', summary: '紀要整理使用中' }[npu.paused] || '';
+    const npuAgeTxt = npu.age_s != null ? `最後量測：${Math.round(npu.age_s)} 秒前` : '尚未量測';
+    const npuNote = npuPauseTxt || (npu.age_s != null ? `無最新資料（${Math.round(npu.age_s)} 秒前）` : '量測中…');
+    if (el.npuPill) {
+      el.npuPill.style.display = 'inline-flex';
+      const tempVal = (!npuStale && npu.temp_c != null) ? `${Math.round(npu.temp_c)}°C` : '—';
+      const utilVal = (!npuStale && npu.nnc_util_pct != null) ? `${Math.round(npu.nnc_util_pct)}%` : '—';
+      if (npuStale) {
+        el.npuPill.textContent = isNarrow ? `⚡ NPU ${npuNote}` : `⚡ NPU：${npuNote}`;
+      } else if (isNarrow) {
+        el.npuPill.textContent = `⚡ NPU ${utilVal} · ${tempVal}`;
+      } else {
+        el.npuPill.textContent = `⚡ NPU：負載 ${utilVal} · ${tempVal}`;
+      }
+      el.npuPill.title = `AI 加速晶片 (NPU)\n核心負載: ${utilVal}\n晶片溫度: ${tempVal}\nRAM: ${npuStale ? '—' : (npu.ram_usage_mb || '—')}\n` +
+        `電壓: ${npuStale ? '—' : (npu.voltage_mv || '—')} mV\n${npuAgeTxt}`;
+    }
+    const tDisp = $('hailoTempDisplay');
+    const nncDisp = $('hailoNncDisplay');
+    const ramDisp = $('hailoRamDisplay');
+    const ramPct = $('hailoRamPct');
+    const voltDisp = $('hailoVoltDisplay');
+    const tempStatus = $('hailoTempStatus');
+    const nncStatus = $('hailoNncStatus');
+    const liveBadge = $('hailoLiveBadge');
+    if (npuStale) {
+      [tDisp, nncDisp, ramDisp, ramPct, voltDisp, $('btHubHailoTempDisplay'), $('btHubHailoNncDisplay'), $('btHubHailoRamDisplay')]
+        .forEach(d => { if (d) d.textContent = '—'; });
+      [tempStatus, nncStatus].forEach(d => { if (d) { d.textContent = npuNote; d.style.color = '#94a3b8'; } });
+      if (liveBadge) {
+        liveBadge.textContent = npu.paused ? `● ${npuPauseTxt}` : '● 無最新資料';
+        liveBadge.style.color = npu.paused ? '#38bdf8' : '#94a3b8';
+        liveBadge.style.borderColor = npu.paused ? '#0284c7' : '#475569';
+      }
+    } else {
+    if (tDisp && npu.temp_c != null) {
+      tDisp.textContent = `${npu.temp_c.toFixed(1)} °C`;
+      if (tempStatus) {
+        tempStatus.textContent = npu.temp_c < 65 ? '低溫良好' : npu.temp_c < 75 ? '正常' : '偏高';
+        tempStatus.style.color = npu.temp_c < 65 ? '#34d399' : npu.temp_c < 75 ? '#fbbf24' : '#f87171';
+      }
+    }
+    if (nncDisp && npu.nnc_util_pct != null) {
+      nncDisp.textContent = `${Math.round(npu.nnc_util_pct)} %`;
+      if (nncStatus) {
+        nncStatus.textContent = npu.nnc_util_pct > 5 ? '推論加速中 🚀' : (state === 'recording' ? '錄音待命中' : '待命');
+        nncStatus.style.color = npu.nnc_util_pct > 5 ? '#38bdf8' : '#94a3b8';
+      }
+    }
+    if (liveBadge) {
+      liveBadge.textContent = (npu.nnc_util_pct > 5) ? '● 正在推論加速' : '● 待命就緒';
+      liveBadge.style.color = (npu.nnc_util_pct > 5) ? '#38bdf8' : '#34d399';
+      liveBadge.style.borderColor = (npu.nnc_util_pct > 5) ? '#0284c7' : '#059669';
+    }
+    if (ramDisp && npu.ram_usage_mb) ramDisp.textContent = `${npu.ram_usage_mb} MB`;
+    if (ramPct && npu.ram_util_pct != null) ramPct.textContent = `${npu.ram_util_pct.toFixed(1)} %`;
+    if (voltDisp && npu.voltage_mv) voltDisp.textContent = `${npu.voltage_mv} mV`;
+
+    const btTDisp = $('btHubHailoTempDisplay');
+    const btNncDisp = $('btHubHailoNncDisplay');
+    const btRamDisp = $('btHubHailoRamDisplay');
+    if (btTDisp && npu.temp_c != null) btTDisp.textContent = `${npu.temp_c.toFixed(1)} °C`;
+    if (btNncDisp && npu.nnc_util_pct != null) btNncDisp.textContent = `${Math.round(npu.nnc_util_pct)} %`;
+    if (btRamDisp && npu.ram_usage_mb) btRamDisp.textContent = `${npu.ram_usage_mb} MB`;
+    }
+  }
+  if (s.ssid) el.ssid.textContent = s.ssid;
+  if (s.host) el.host.textContent = s.host;
+  if (s.wifi_qr) { el.qr.src = s.wifi_qr; el.qr.hidden = false; }
+  el.netSwitch.textContent = s.mode === 'ap' ? '切回家用 Wi-Fi' : '切到演示熱點';
+  el.netSwitch.dataset.to = s.mode === 'ap' ? 'sta' : 'ap';
+}
+
+async function refreshSystem() {
+  try {
+    const s = await api(API.system);
+    updateSystemUI(s);
+  } catch (e) {
+    if (!wsConnected) el.netText.textContent = '連不上盒子';
+  }
+}
+
+let lastBtData = null;
+
+function updateBtUI(b) {
+  if (!b) return;
+  lastBtData = b;
+  el.btChip.classList.toggle('off', !b.connected);
+  el.btText.textContent = b.connected ? `耳麥 ${b.name || ''} 已連線` : '耳麥未連線';
+  el.btDetail.textContent = b.connected ? `${b.name || ''} · 已連線` : '未連線。按「找耳麥 / 管理」。';
+  if (state === 'idle') {
+    el.recBtn.disabled = false;
+    el.recBtn.classList.toggle('disconnected', !b.connected);
+  }
+}
+
+async function refreshBt() {
+  try {
+    const b = await api(API.bt);
+    updateBtUI(b);
+  } catch (e) {
+    if (!wsConnected) el.btText.textContent = '耳麥狀態未知';
+  }
+}
+
+/* ---------- 藍牙裝置管理中心 (Bluetooth Hub) ---------- */
+function getRssiQualityText(rssi) {
+  if (rssi == null) return '';
+  if (rssi >= -60) return '極佳';
+  if (rssi >= -75) return '良好';
+  return '微弱';
+}
+
+// HCI Read_RSSI on a BR/EDR link is NOT dBm: it is the dB offset from the controller's
+// Golden Receive Power Range (0 = inside range = ideal; negative = that many dB below it).
+function formatRssi(rssi, kind) {
+  if (rssi == null) return '';
+  if (kind === 'golden_delta') {
+    if (rssi >= 0) return '鏈路 0 dB (黃金範圍內)';
+    if (rssi >= -10) return `鏈路 ${rssi} dB (略低於黃金範圍)`;
+    return `鏈路 ${rssi} dB (低於黃金範圍，訊號弱)`;
+  }
+  return `${rssi} dBm (${getRssiQualityText(rssi)})`;
+}
+
+function updateBtHubUI(b) {
+  if (!b) return;
+  const conn = !!b.connected;
+  el.hubCurName.textContent = b.connected_name || (conn ? '未知設備' : '未連線耳麥');
+  el.hubCurMac.textContent = 'MAC: ' + (b.connected_mac || '--:--:--:--:--:--');
+  el.hubCurBadge.className = 'chip ' + (conn ? '' : 'off');
+  el.hubCurStatus.textContent = conn ? 'CONNECTED' : 'DISCONNECTED';
+  el.hubBtnDisconnect.disabled = !conn;
+
+  // 電量顯示
+  if (conn) {
+    if (b.battery_level != null) {
+      el.hubBatteryPill.className = 'chip ' + (b.battery_level <= 20 ? 'err' : (b.battery_level <= 50 ? 'minor' : 'out'));
+      el.hubBatteryVal.textContent = b.battery_level + '%';
+    } else {
+      el.hubBatteryPill.className = 'chip off';
+      el.hubBatteryVal.textContent = '電量未回報';
+    }
+  } else {
+    el.hubBatteryPill.className = 'chip off';
+    el.hubBatteryVal.textContent = '未連線';
+  }
+
+  // 訊號強度顯示
+  if (conn) {
+    el.hubSignalPill.className = 'chip';
+    if (b.rssi != null) {
+      el.hubSignalVal.textContent = formatRssi(b.rssi, b.rssi_kind);
+    } else if (b.signal_level_pct) {
+      el.hubSignalVal.textContent = `訊號良好 (${b.signal_level_pct}%)`;
+    } else {
+      el.hubSignalVal.textContent = '已連線 (正常)';
+    }
+  } else {
+    el.hubSignalPill.className = 'chip off';
+    el.hubSignalVal.textContent = '離線';
+  }
+
+  // 只有資料發生變動時才重新渲染 DOM，避免打斷使用者點擊
+  const currentJson = JSON.stringify(b.trusted_devices || []);
+  if (currentJson !== lastBtHubStateJson) {
+    lastBtHubStateJson = currentJson;
+    renderTrustedDevices(b.trusted_devices || []);
+  }
+}
+
+async function refreshBtHub(silent = false) {
+  try {
+    const b = await api(API.btStatus);
+    updateBtHubUI(b);
+  } catch (e) {
+    if (!silent) toast('讀取藍牙詳細狀態失敗');
+  }
+}
+
+function renderTrustedDevices(list) {
+  if (!list || list.length === 0) {
+    el.hubTrustedContainer.innerHTML = '<div class="empty">尚未儲存任何已配對耳麥，請在上方搜尋周圍設備進行配對。</div>';
+    return;
+  }
+  el.hubTrustedContainer.innerHTML = list.map(dev => {
+    const isConn = !!dev.connected;
+    const isDef = !!dev.is_default;
+    const autoConn = !!dev.auto_connect;
+    const batBadge = (isConn && dev.battery_level != null)
+      ? `<span class="chip ${dev.battery_level <= 20 ? 'err' : 'out'}" style="font-size:11px">🔋 ${dev.battery_level}%</span>`
+      : '';
+    const rssiBadge = (isConn && dev.rssi != null)
+      ? `<span class="chip" style="font-size:11px">📶 ${formatRssi(dev.rssi, dev.rssi_kind)}</span>`
+      : '';
+    return `
+      <div class="bt-item">
+        <div class="bt-item-info">
+          <strong>${esc(dev.name || '耳麥')} ${isDef ? '<span class="tag set" style="font-size:10px">⭐ 預設</span>' : ''}</strong>
+          <div style="display:flex;align-items:center;gap:6px;margin-top:2px;flex-wrap:wrap">
+            <span style="font-family:monospace">${esc(dev.mac)}</span>
+            ${batBadge}
+            ${rssiBadge}
+          </div>
+        </div>
+        <div class="bt-item-actions">
+          <span class="chip ${isConn ? '' : 'off'}" style="font-size:12px"><span class="dot"></span>${isConn ? '已連線' : '離線'}</span>
+          <button class="btn sm ${isConn ? 'ghost' : 'primary'}" data-action="connect" data-mac="${esc(dev.mac)}" data-name="${esc(dev.name || dev.mac)}" ${isConn ? 'disabled' : ''}>
+            ${isConn ? '已連線' : '連線'}
+          </button>
+          <button class="btn sm ghost" data-action="default" data-mac="${esc(dev.mac)}" data-name="${esc(dev.name || dev.mac)}" ${isDef ? 'disabled' : ''}>
+            ${isDef ? '已設預設' : '設為預設'}
+          </button>
+          <button class="toggle-btn ${autoConn ? 'active' : ''}" data-action="toggle-auto" data-mac="${esc(dev.mac)}" data-name="${esc(dev.name || dev.mac)}" data-curr="${autoConn}">
+            ${autoConn ? '✓ 自動連線: 開' : '✕ 自動連線: 關'}
+          </button>
+          <button class="btn sm ghost" data-action="remove" data-mac="${esc(dev.mac)}" data-name="${esc(dev.name || dev.mac)}" style="color:#ef4444;border-color:rgba(239,68,68,0.3)" title="取消配對並從信任清單中刪除">
+            🗑️ 刪除
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // 綁定項目操作按鈕
+  el.hubTrustedContainer.querySelectorAll('[data-action]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const act = btn.dataset.action;
+      const mac = btn.dataset.mac;
+      const devName = btn.dataset.name || mac;
+      btn.disabled = true;
+      try {
+        if (act === 'connect') {
+          const isCurrentlyConnectedToOther = el.hubCurStatus.textContent === 'CONNECTED' && !el.hubCurMac.textContent.includes(mac);
+          btn.innerHTML = '<span class="spinner"></span> 切換中...';
+          if (isCurrentlyConnectedToOther) {
+            toast(`正在自動中斷原設備並切換至 ${devName}...`, 3000);
+          } else {
+            toast(`正在連線 ${devName}...`);
+          }
+          const r = await api(API.btConnect, { target: mac });
+          toast(r.msg || r.message || `🎧 已成功切換連線至 ${devName}`);
+          lastBtHubStateJson = ''; // 強制更新 DOM
+          await refreshBtHub(true);
+          await refreshBt();
+          triggerBurstRefresh();
+        } else if (act === 'default') {
+          await api(API.btAuto, { mac: mac, auto_connect: true, set_default: true });
+          toast(`已將 ${devName} 設為預設耳麥`);
+          lastBtHubStateJson = '';
+          await refreshBtHub(true);
+        } else if (act === 'toggle-auto') {
+          const nextVal = btn.dataset.curr !== 'true';
+          btn.innerHTML = '<span class="spinner"></span> 更新中...';
+          await api(API.btAuto, { mac: mac, auto_connect: nextVal, set_default: false });
+          toast(`已更新 ${devName} 自動連線設定為 ${nextVal ? '開' : '關'}`);
+          lastBtHubStateJson = '';
+          await refreshBtHub(true);
+        } else if (act === 'remove') {
+          if (!confirm(`確定要取消配對並從清單中移除耳麥「${devName}」嗎？`)) {
+            return;
+          }
+          btn.innerHTML = '<span class="spinner"></span> 移除中...';
+          const r = await api(API.btRemove, { mac: mac });
+          toast(r.message || `已移除設備 ${devName}`);
+          lastBtHubStateJson = '';
+          await refreshBtHub(true);
+          await refreshBt();
+        }
+      } catch (err) {
+        toast('操作失敗：' + err.message);
+        lastBtHubStateJson = '';
+        await refreshBtHub(true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+}
+
+// 掃描周圍耳麥
+el.hubBtnScan.addEventListener('click', async () => {
+  const btn = el.hubBtnScan;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> 正在搜尋周圍耳麥 (約需 6 秒)...';
+  el.hubScanContainer.innerHTML = '<div class="empty">正在掃描周圍藍牙設備，請確保耳麥處於配對狀態...</div>';
+  try {
+    const r = await api(API.btScan, {}, 25000);
+    const devs = r.devices || [];
+    if (devs.length === 0) {
+      el.hubScanContainer.innerHTML = '<div class="empty">未找到可配對的耳麥。請確認耳麥處於紅藍燈配對狀態後重試。</div>';
+    } else {
+      el.hubScanContainer.innerHTML = devs.map(d => {
+        const q = getRssiQualityText(d.rssi);
+        const rssiLabel = d.rssi != null ? `<span class="chip" style="font-size:11px">📶 ${d.rssi} dBm (${q})</span>` : '';
+        const batLabel = d.battery_level != null ? `<span class="chip out" style="font-size:11px">🔋 ${d.battery_level}%</span>` : '';
+        return `
+          <div class="bt-item">
+            <div class="bt-item-info">
+              <strong>🎧 ${esc(d.name || '未知藍牙設備')}</strong>
+              <div style="display:flex;align-items:center;gap:6px;margin-top:2px;flex-wrap:wrap">
+                <span style="font-family:monospace">${esc(d.mac)}</span>
+                ${rssiLabel}
+                ${batLabel}
+              </div>
+            </div>
+            <div class="bt-item-actions">
+              <button class="btn sm primary" data-pair="${esc(d.mac)}">🔗 配對並連線</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      el.hubScanContainer.querySelectorAll('[data-pair]').forEach(pBtn => {
+        pBtn.addEventListener('click', async () => {
+          const targetMac = pBtn.dataset.pair;
+          pBtn.disabled = true;
+          pBtn.innerHTML = '<span class="spinner"></span> 配對中...';
+          try {
+            toast(`正在配對 ${targetMac}...`);
+            await api(API.btPair, { target: targetMac });
+            toast(`配對成功，正在建立音訊連線...`);
+            await api(API.btConnect, { target: targetMac });
+            lastBtHubStateJson = '';
+            await refreshBtHub(true);
+            triggerBurstRefresh();
+          } catch (pErr) {
+            toast('配對連線失敗：' + pErr.message);
+          } finally {
+            pBtn.disabled = false;
+            pBtn.textContent = '🔗 配對並連線';
+          }
+        });
+      });
+    }
+  } catch (err) {
+    el.hubScanContainer.innerHTML = `<div class="empty" style="color:var(--rec)">掃描失敗：${esc(err.message)}</div>`;
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '🔍 開始掃描 (6秒)';
+  }
+});
+
+// 中斷連線按鈕
+async function handleBtDisconnect() {
+  try {
+    toast('正在中斷耳麥連線...');
+    const r = await api(API.btDisconnect, {});
+    toast(r.msg || r.message || '已中斷連線');
+    lastBtHubStateJson = '';
+    await refreshBtHub(true);
+    await refreshBt();
+    triggerBurstRefresh();
+  } catch (err) {
+    toast('中斷失敗：' + err.message);
+  }
+}
+el.hubBtnDisconnect.addEventListener('click', handleBtDisconnect);
+el.btnQuickDisconnect.addEventListener('click', handleBtDisconnect);
+
+// 連線常用/預設耳麥
+el.btnConnectDefault.addEventListener('click', async () => {
+  try {
+    toast('正在連線常用耳麥...');
+    const r = await api(API.btConnect, {});
+    toast(r.msg || r.message || '已連線');
+    await refreshBt();
+  } catch (err) {
+    toast('連線失敗：' + err.message);
+  }
+});
+
+/* ---------- 錄音與進度 ---------- */
+function setState(s) {
+  state = s;
+  el.recBtn.classList.toggle('recording', s === 'recording');
+  el.recBtn.classList.toggle('busy', s === 'processing');
+  const isFinished = (s === 'idle' || s === 'done' || s === 'completed' || s === 'error');
+  el.recBtn.disabled = !isFinished;
+  el.dur.disabled = s === 'recording' || s === 'processing';
+  if (isFinished) { el.recLabel.textContent = '開始錄音'; el.recSub.textContent = ''; }
+  if (s === 'recording') el.recLabel.textContent = '錄音中';
+  if (s === 'processing') { el.recLabel.textContent = '整理中'; el.recSub.textContent = '請稍等'; }
+  el.regenBtn.disabled = !(result && isFinished);
+  if (lastSystemData) updateSystemUI(lastSystemData);
+  else refreshSystem();
+  document.dispatchEvent(new CustomEvent('ln-state', { detail: s }));
+}
+// 錄音中或會議紀要生成中不能潤稿／重新辨識（後端也會回 409）：紀要和潤稿都用 NPU，潤稿會排在紀要後面逾時 (11-11)。
+function meetingBusyHint() {
+  if (state === 'recording') return '錄音中，結束後才能執行';
+  if (state === 'processing') return '會議紀要生成中，完成後才能執行';
+  return '';
+}
+// 狀態列只在「沒有其他內容」或「上次放的也是提示」時才換成提示，結果文字不會被蓋掉。
+function showBusyHint(statusEl, busy) {
+  const hint = meetingBusyHint();
+  if (!busy && hint && (!statusEl.textContent || statusEl.dataset.hint === '1')) {
+    statusEl.textContent = hint;
+    statusEl.dataset.hint = '1';
+  } else if (!hint && statusEl.dataset.hint === '1') {
+    statusEl.textContent = '';
+    statusEl.dataset.hint = '';
+  } else if (busy) {
+    statusEl.dataset.hint = '';
+  }
+}
+function scrollToMinutes() {
+  const target = document.getElementById('secMinutes') || el.minutes;
+  if (target) {
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    target.classList.remove('pulse-highlight');
+    void target.offsetWidth;
+    target.classList.add('pulse-highlight');
+  }
+}
+function renderProgress(st) {
+  const p = el.progress;
+  if (st.state === 'idle') {
+    p.hidden = true;
+    if (el.btnFinishEarly) el.btnFinishEarly.hidden = true;
+    handledDoneJob = null;
+    updateVuMeter({ active: false });
+    return;
+  }
+  if (st.state === 'recording') {
+    p.hidden = false; p.className = 'progress rec';
+    if (el.btnFinishEarly) { el.btnFinishEarly.hidden = false; el.btnFinishEarly.disabled = false; }
+    // 標題照這場的收音來源 (後端 voice_pipeline.source_kind；12-03 以前不分來源都寫藍牙)
+    const src = (st.metrics || {}).record_source;
+    el.pTitle.textContent = `🎙️ ${src === 'bluetooth' ? '藍牙' : src === 'usb' ? 'USB 麥克風' : ''}收音中 (背景同步聽寫中 ⚡)`;
+    const recRemain = Math.max(0, (st.total || 90) - (st.elapsed || 0));
+    el.pEta.textContent = `已錄 ${fmt(st.elapsed || 0)} · 倒數 ${fmt(recRemain)}`;
+    el.pBar.style.width = Math.min(100, 100 * (st.elapsed || 0) / Math.max(1, (st.total || 90))) + '%';
+    // 輪流 NPU：第一個切片送進來才載入 Whisper (.228 Medium 首字 24 s；12-05 39ecab6 先讀進頁快取後約 10 s)，這段沒字不是當掉 (12-03)
+    const m = st.metrics || {};
+    const whisperLoading = npuMode === 'alternate' && m.live_asr === 'whisper'
+      && m.first_chunk_time != null && m.first_stt_time == null;
+    el.pSteps.textContent = whisperLoading
+      ? `正在載入 ${npuWhisper}（輪流使用 NPU），聲音照收，載完就出字...`
+      : 'AI 正邊聽邊切片轉錄，說完可按「立即整理」或等時間到自動收音...';
+    el.recSub.textContent = `剩 ${fmt(recRemain)}`;
+    handledDoneJob = null;
+    clearTimeout(doneHideTimer);
+  } else if (st.state === 'processing') {
+    updateVuMeter({ active: false });
+    if (el.btnFinishEarly) el.btnFinishEarly.hidden = true;
+    p.hidden = false; p.className = 'progress busy';
+    if (st.phase === 'transcribe') {
+      el.pTitle.textContent = '⚡ 錄音完成！AI 正彙整最後尾音';
+      el.pEta.textContent = '即將產出逐字稿 (約數秒)...';
+      el.pSteps.textContent = st.msg || '前段 90% 音訊已在錄音中轉出，正在整合母帶...';
+    } else if (bypassSummary || st.phase === 'done') {
+      el.pTitle.textContent = '🎉 逐字稿已就緒！(調校模式)';
+      el.pEta.textContent = '跳過 AI 總結，直出全稿...';
+      el.pSteps.textContent = st.msg || '逐字稿已出爐於下方...';
+    } else {
+      el.pTitle.textContent = '📝 逐字稿已就緒！AI 正提煉會議重點';
+      el.pEta.textContent = '正在結構化會議決議與待辦...';
+      el.pSteps.textContent = st.msg || '逐字稿已出爐於下方，AI 正在分析重點...';
+    }
+    el.pBar.style.width = Math.max(25, Math.min(96, st.progress ?? 50)) + '%';
+    handledDoneJob = null;
+    clearTimeout(doneHideTimer);
+    // 錄音結束進入處理中時，波形圖 0 延遲立即嘗試載入母帶
+    const waveCard = document.getElementById('waveformCard');
+    if (!wavesurfer || (waveCard && waveCard.hidden)) {
+      loadAudioWaveform(st.job);
+    }
+  } else if (st.state === 'done' || st.state === 'completed') {
+    updateVuMeter({ active: false });
+    if (el.btnFinishEarly) el.btnFinishEarly.hidden = true;
+    const currentJobKey = st.job || 'done';
+    if (handledDoneJob !== currentJobKey) {
+      handledDoneJob = currentJobKey;
+      p.hidden = false; p.className = 'progress ok';
+      el.pTitle.textContent = '🎉 任務全數完成！';
+      el.pEta.textContent = '100% 完工 ✓';
+      el.pBar.style.width = '100%';
+      const isSingleCol = window.innerWidth <= 700;
+      if (isSingleCol) {
+        el.pSteps.innerHTML = '<span style="cursor:pointer;text-decoration:underline" onclick="scrollToMinutes()">👇 成果已在下方展開 (點擊查看)</span>';
+        setTimeout(() => { scrollToMinutes(); }, 350);
+      } else {
+        el.pSteps.textContent = '👉 完整逐字稿與音訊波形圖已就緒';
+      }
+      clearTimeout(doneHideTimer);
+      doneHideTimer = setTimeout(() => { p.hidden = true; }, 10000);
+    }
+  } else if (st.state === 'error') {
+    updateVuMeter({ active: false });
+    p.hidden = false; p.className = 'progress err';
+    el.pTitle.textContent = '出錯了';
+    el.pEta.textContent = '';
+    el.pBar.style.width = '0%';
+    el.pSteps.textContent = st.msg || '再按一次開始錄音';
+    handledDoneJob = null;
+  }
+}
+
+async function handleStatusUpdate(st) {
+  if (!st) return;
+  renderProgress(st);
+  updateLangBadgeJob(st);
+  if (st.state !== state) setState(st.state);
+
+  // ⚡ 實時更新核心效能與耗時指標
+  if (st.metrics) {
+    updateMetricsUI(st.metrics);
+  }
+
+  // ⚡ 雙保險 1: 當 STT 進行中或完成且已有逐字稿時，立即逐段展開逐字稿，0 秒等待！
+  // 完整逐字稿區只放 ASR 原文 (transcript_live)；transcript 是整理＋規則修正後給紀要用的版本 (舊後端只有 transcript)。
+  const liveText = st.transcript_live || st.transcript;
+  if (st.metrics && st.metrics.stt_engine !== undefined) renderTranscriptInfo(st.metrics);
+  if (liveText && (el.transcriptBox.hidden || !el.transcriptBox.open || plainText(el.transcript) !== liveText)) {
+    el.transcriptBox.hidden = false;
+    el.transcriptBox.open = true;
+    const cursor = (st.phase === 'transcribe') ? ' <span class="streaming-cursor"></span>' : '';
+    el.transcript.innerHTML = esc(liveText).replace(/\n\n/g, '<br><br>') + cursor;
+    try { el.transcript.scrollTop = el.transcript.scrollHeight; } catch (_) {}
+    if (st.job && st.state !== 'recording') loadAudioWaveform(st.job);
+  }
+
+  if (st.translation_live) renderLiveTranslation(st.translation_live);
+
+  // ⚡ 雙保險 2: 當 LLM 正在生成時，若輪詢到 summary_stream，以打字機呈現
+  if (st.summary_stream && st.state === 'processing' && st.phase === 'summarize') {
+    renderStreamingMinutes(st.summary_stream);
+  }
+
+  if ((st.state === 'done' || st.state === 'completed') && st.job && st.job !== lastJob) {
+    lastJob = st.job;
+    await loadResult();
+  }
+}
+
+async function poll() {
+  try {
+    const st = await api(API.status);
+    await handleStatusUpdate(st);
+    // 雙軌保險機制：在 recording 或 processing 期間，即使 WebSocket 已連線，
+    // 依然每 2.5 秒定時執行一次 HTTP 輪詢校驗，杜絕因手機休眠或網路毛刺錯過 done 事件
+    if (st.state === 'recording' || st.state === 'processing') {
+      pollTimer = setTimeout(poll, 2500);
+    } else if (!wsConnected) {
+      pollTimer = setTimeout(poll, POLL_MS * 3);
+    }
+  } catch (e) {
+    if (state === 'recording' || state === 'processing') {
+      pollTimer = setTimeout(poll, 2500);
+    } else if (!wsConnected) {
+      pollTimer = setTimeout(poll, POLL_MS * 2);
+    }
+  }
+}
+
+/* ---------- 新錄音自動清空舊內容開關 (手動設定 & 本地持久化) ---------- */
+let autoClearOnRecord = localStorage.getItem('localnote_auto_clear_on_record') !== '0';
+
+function updateAutoClearUI() {
+  const btn = $('btnToggleAutoClear');
+  if (!btn) return;
+  if (autoClearOnRecord) {
+    btn.className = 'toggle-btn active';
+    btn.innerHTML = '✓ 自動清空: 開';
+    btn.title = '點擊切換：目前為開啟（開始新錄音時會先清空舊畫面）';
+  } else {
+    btn.className = 'toggle-btn';
+    btn.innerHTML = '✕ 自動清空: 關';
+    btn.title = '點擊切換：目前為關閉（開始新錄音時保留舊波形與文稿，直到新結果出爐）';
+  }
+}
+
+function clearPreviousOutputs() {
+  // 1. 清空會議紀要輸出
+  if (el.minutes) el.minutes.innerHTML = '<div class="empty">錄音中，完成後將在此整理出會議紀要。</div>';
+  result = null;
+  lastJob = null;
+  if (el.copyBtn) el.copyBtn.disabled = true;
+  if (el.regenBtn) el.regenBtn.disabled = true;
+  if (el.toEnBtn) el.toEnBtn.disabled = true;
+  if (el.toZhBtn) el.toZhBtn.disabled = true;
+  if (el.enBox) el.enBox.hidden = true;
+  if (el.trFullBox) { el.trFullBox.hidden = true; el.trFullBox.textContent = ''; }
+  if (el.trFullStatus) { el.trFullStatus.hidden = true; el.trFullStatus.textContent = ''; }
+
+  // 2. 清空並收合逐字稿
+  if (el.transcriptBox) {
+    el.transcriptBox.hidden = true;
+    el.transcriptBox.open = false;
+  }
+  if (el.transcript) el.transcript.innerText = '';
+  if (el.transcriptInfo) el.transcriptInfo.innerHTML = '';
+  if (el.minutesInfo) el.minutesInfo.innerHTML = '';
+  if (el.liveTrBox) { el.liveTrBox.hidden = true; el.liveTrBox.open = false; }
+  if (el.liveTr) el.liveTr.innerText = '';
+
+  // 3. 隱藏並清空音訊波形圖
+  const waveCard = document.getElementById('waveformCard');
+  if (waveCard) waveCard.hidden = true;
+  if (wavesurfer) {
+    try {
+      wavesurfer.stop();
+      wavesurfer.empty();
+    } catch (_) {}
+  }
+  const regionBox = document.getElementById('regionTranscriptBox');
+  if (regionBox) regionBox.hidden = true;
+  activeAudioUrl = null;
+}
+
+const btnToggleAutoClear = $('btnToggleAutoClear');
+if (btnToggleAutoClear) {
+  btnToggleAutoClear.addEventListener('click', () => {
+    autoClearOnRecord = !autoClearOnRecord;
+    localStorage.setItem('localnote_auto_clear_on_record', autoClearOnRecord ? '1' : '0');
+    updateAutoClearUI();
+    toast(autoClearOnRecord ? '已開啟：新錄音時將自動清空舊畫面' : '已關閉：新錄音時將保留舊文稿與波形');
+  });
+}
+updateAutoClearUI();
+
+/* ---------- 快速調校模式：跳過 AI 總結開關 (Bypass Summary) ---------- */
+let bypassSummary = localStorage.getItem('localnote_bypass_summary') === '1'; // 預設 0 (關閉)
+
+function updateBypassSummaryUI() {
+  const btn = $('btnToggleBypassSummary');
+  if (!btn) return;
+  if (bypassSummary) {
+    btn.className = 'toggle-btn active';
+    btn.innerHTML = '✓ 跳過總結: 開 (純逐字稿)';
+    btn.title = '點擊切換：目前為開啟（錄音完成後僅輸出逐字稿，跳過 AI 會議總結）';
+  } else {
+    btn.className = 'toggle-btn';
+    btn.innerHTML = '✕ 跳過總結: 關 (完整總結)';
+    btn.title = '點擊切換：目前為關閉（錄音完成後進行 AI 會議總結與待辦生成）';
+  }
+}
+
+const btnToggleBypassSummary = $('btnToggleBypassSummary');
+if (btnToggleBypassSummary) {
+  btnToggleBypassSummary.addEventListener('click', () => {
+    bypassSummary = !bypassSummary;
+    localStorage.setItem('localnote_bypass_summary', bypassSummary ? '1' : '0');
+    updateBypassSummaryUI();
+    toast(bypassSummary ? '⚡ 已開啟調校模式：僅產出逐字稿，跳過 AI 總結' : '已關閉調校模式：完整生成會議摘要與待辦');
+    fetch('/api/config/bypass_summary', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: bypassSummary })
+    }).catch(() => {});
+  });
+}
+updateBypassSummaryUI();
+
+/* ---------- 錄音麥克風偏好 (藍牙耳麥／USB 麥克風)，存在伺服器端，下一場錄音生效 ---------- */
+let micPref = 'bluetooth';
+
+function renderMicPref(cfg) {
+  const btn = $('btnToggleMicPref'), label = $('micPrefLabel');
+  if (!btn || !cfg) return;
+  micPref = cfg.prefer === 'usb' ? 'usb' : 'bluetooth';
+  const mics = cfg.microphones || [];
+  const has = kind => mics.some(m => m.kind === kind);
+  btn.className = micPref === 'usb' ? 'toggle-btn active' : 'toggle-btn';
+  btn.textContent = micPref === 'usb' ? 'USB 麥克風優先' : '藍牙耳麥優先';
+  const now = micPref === 'usb' ? (has('usb') ? 'usb' : 'bluetooth') : (has('bluetooth') ? 'bluetooth' : 'usb');
+  const used = mics.find(m => m.kind === now);
+  if (label) label.textContent = '🎙️ 錄音麥克風：' + (used ? used.name : '未偵測到');
+  btn.title = '目前接著：' + (mics.length ? mics.map(m => m.name).join('、') : '沒有麥克風') +
+    '。偏好的不在時自動改用另一種，下一場錄音生效';
+}
+
+async function loadMicPref() {
+  try {
+    const r = await fetch('/api/config/mic');
+    if (r.ok) renderMicPref(await r.json());
+  } catch (e) {
+    console.warn('mic config load failed', e);
+  }
+}
+
+const btnToggleMicPref = $('btnToggleMicPref');
+if (btnToggleMicPref) {
+  btnToggleMicPref.addEventListener('click', async () => {
+    const next = micPref === 'usb' ? 'bluetooth' : 'usb';
+    try {
+      const r = await fetch('/api/config/mic', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prefer: next })
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      renderMicPref(await r.json());
+      toast(next === 'usb' ? '🎙️ 下一場錄音改用 USB 麥克風（沒接時用藍牙耳麥）' : '🎧 下一場錄音改用藍牙耳麥（沒連線時用 USB 麥克風）');
+    } catch (e) {
+      toast('切換麥克風失敗：' + e.message);
+    }
+  });
+}
+loadMicPref();
+
+/* ---------- 語音辨識引擎 (2026-11-13；12-07 Andrew：四種都可選、不綁語音語系)，存在伺服器端 ----------
+   即時稿 (下一場錄音生效)、高精度逐字稿 (下一次做高精度稿生效) 各一個選單；選項來自後端 /api/config/live_asr 的 engines：
+   SenseVoice (CPU)、Qwen3-ASR-0.6B／1.7B (CPU)、Hailo Whisper (NPU)。這台沒裝的引擎顯示但不能選。
+   SenseVoice 只認得中／英／粵／日／韓，選了其他語系那一場改用 Hailo Whisper；後端 PI5_LIVE_SV_ON_BT=0 時藍牙收音也改用 Whisper。 */
+let liveAsr = 'whisper';      // 即時稿選單存的選擇
+let refineAsr = 'sensevoice'; // 高精度逐字稿選單存的選擇
+let refineLang = 'follow';    // 高精度逐字稿的語系：follow＝同即時稿 (照這場錄音時的語音語系)，或另外指定
+let liveAsrCfg = null;
+let asrLangSetting = null, asrLangJob = null;   // 語音語系設定／這一場實際用的 (下面「語音語系」區塊；renderLiveAsr 也要用)
+
+function asrEngineOpt(cfg, value) {
+  return ((cfg && cfg.engines) || []).find(e => e.value === value) || null;
+}
+function asrEngineName(cfg, value) {
+  const o = asrEngineOpt(cfg, value);
+  return o ? o.label.replace(/（.*?）$/, '') : value;
+}
+// 這個引擎能不能辨識目前的語音語系 (langs＝null 表示全部)
+function asrEngineSupportsLang(opt, lang) {
+  return !opt || !opt.langs || lang === null || opt.langs.includes(lang);
+}
+// 高精度逐字稿選單多一個「關閉」(12-08 Andrew：不使用高精度逐字稿，只用即時逐字稿)；即時逐字稿選單沒有
+const REFINE_OFF = 'off';
+const REFINE_OFF_OPTION = [{ value: REFINE_OFF, label: '關閉（只用即時逐字稿）' }];
+function fillAsrEngineSelect(sel, cfg, value, extra) {
+  const want = (cfg.engines || []).map(e => e.value + (e.unavailable ? '!' : '') + e.label).concat((extra || []).map(e => e.value + e.label)).join('|');
+  if (sel.dataset.sig !== want) {   // 選項有變才重畫 (選單正在操作時不打斷)
+    sel.innerHTML = '';
+    for (const e of (cfg.engines || [])) {
+      const o = document.createElement('option');
+      o.value = e.value;
+      o.textContent = e.label + (e.unavailable ? '（這台沒裝）' : '');
+      o.disabled = !!e.unavailable;
+      if (e.unavailable) o.title = e.unavailable;
+      sel.appendChild(o);
+    }
+    for (const e of (extra || [])) {
+      const o = document.createElement('option');
+      o.value = e.value;
+      o.textContent = e.label;
+      sel.appendChild(o);
+    }
+    sel.dataset.sig = want;
+  }
+  if (document.activeElement !== sel) sel.value = value;
+}
+function setAsrNote(id, text) {
+  const el = $(id);
+  if (!el) return;
+  el.textContent = text;
+  el.hidden = !text;
+}
+
+function renderLiveAsr(cfg) {
+  if (cfg) liveAsrCfg = cfg;
+  cfg = liveAsrCfg;
+  const sel = $('liveAsrSel'), rsel = $('refineAsrSel');
+  if (!sel || !cfg) return;
+  liveAsr = cfg.engine || 'whisper';
+  refineAsr = cfg.refine_engine || 'sensevoice';
+  refineLang = cfg.refine_language || 'follow';
+  fillAsrEngineSelect(sel, cfg, liveAsr);
+  if (rsel) fillAsrEngineSelect(rsel, cfg, refineAsr, REFINE_OFF_OPTION);
+  const rlsel = $('refineLangSel');
+  if (rlsel && document.activeElement !== rlsel) rlsel.value = refineLang;
+  if (rlsel) rlsel.disabled = refineAsr === REFINE_OFF;   // 關閉時語系用不到
+  const lang = asrLangSetting;
+  // 高精度逐字稿實際用的語系；跟即時稿不同＝另外指定 → 錄完從頭重新辨識，不沿用即時稿的辨識結果
+  const rlang = refineLang === 'follow' ? lang : refineLang;
+  const rlangOwn = refineLang !== 'follow' && lang !== null && refineLang !== lang;
+  const opt = asrEngineOpt(cfg, liveAsr);
+  // 這一場實際會用的引擎：這台沒裝、或不支援這個語系 → Hailo Whisper (後端 asr_language.live_engine_for／voice_pipeline.live_asr_engine)
+  const langOk = asrEngineSupportsLang(opt, lang);
+  const usable = !!opt && !opt.unavailable && langOk;
+  const used = usable ? liveAsr : 'whisper';
+  const usedOpt = asrEngineOpt(cfg, used);
+  const usedName = asrEngineName(cfg, used);
+  let note = '';
+  if (opt && opt.unavailable) note = `這台不能用 ${asrEngineName(cfg, liveAsr)}，錄音改用 ${usedName}`;
+  else if (!langOk) note = `${asrEngineName(cfg, liveAsr)} 不支援這個語音語系，錄音改用 ${usedName}`;
+  else if (opt && opt.slow) note = '⚠️ 比即時慢約 2 倍：即時稿會越錄越落後，錄完還要等它轉完（30 分鐘會議約多等 25 分鐘）';
+  else if (liveAsr === 'sensevoice' && !cfg.sensevoice_on_bluetooth) note = '藍牙收音時改用 Hailo Whisper';
+  setAsrNote('liveAsrNote', note);
+  sel.title = '錄音中的即時逐字稿用哪個語音辨識，下一場錄音生效。SenseVoice、Qwen3-ASR 在 CPU 上跑；Hailo Whisper 用 NPU（輪流模式錄完要重新載入 LLM）';
+  // 高精度逐字稿：實際用的引擎由後端決定 (refine_transcript.resolve_refine_engine)，這裡只提示
+  const ropt = asrEngineOpt(cfg, refineAsr);
+  let rnote = '';
+  if (refineAsr === REFINE_OFF) rnote = '已關閉：錄完不做高精度逐字稿（不分說話人、不自動修同音字），只用即時逐字稿';
+  else if (ropt && ropt.unavailable) rnote = `這台不能用 ${asrEngineName(cfg, refineAsr)}，改用 SenseVoice`;
+  else if (refineAsr === 'whisper') {
+    rnote = rlangOwn ? '語系跟即時稿不同：Whisper 即時稿的文字不能用，改用 SenseVoice 重新辨識'
+      : (used === 'whisper' ? '直接用 Hailo Whisper 即時稿的文字' : '即時稿不是 Hailo Whisper 的場次改用 SenseVoice（錄完 NPU 要讓給 LLM，不重跑 Whisper）');
+  } else if (ropt && !ropt.npu && refineAsr !== 'sensevoice') {
+    rnote = used === refineAsr && !rlangOwn ? '即時稿是同一個模型：直接沿用，不必重新辨識'
+      : (ropt.slow ? '⚠️ 錄完從頭重新辨識，約要音檔長度的 2 倍時間（30 分鐘會議約 1 小時）' : '錄完從頭重新辨識，約要音檔長度的 0.9 倍時間（30 分鐘會議約 27 分鐘）');
+  } else if (refineAsr === 'sensevoice' && !asrEngineSupportsLang(ropt, rlang)) rnote = 'SenseVoice 不支援這個語音語系：改用即時稿的文字';
+  else if (refineAsr === 'sensevoice' && rlangOwn) rnote = '語系跟即時稿不同：錄完從頭重新辨識';
+  setAsrNote('refineAsrNote', rnote);
+  document.dispatchEvent(new CustomEvent('ln-refine-setting'));   // 「高精度逐字稿」區塊的按鈕跟著開關 (syncRefineBox)
+  renderNpuInfo(cfg.npu, {
+    cpu: !!usedOpt && !usedOpt.npu,                       // 即時稿在 CPU 上跑 (SenseVoice／Qwen3-ASR)
+    probe: used === 'sensevoice' && lang === 'auto',      // SenseVoice＋語系自動：錄音中用 Whisper 比對是不是外語
+    unknown: lang === null,                               // 語音語系還沒讀到
+    name: usedName, isSv: used === 'sensevoice', svOnBt: !!cfg.sensevoice_on_bluetooth
+  });
+}
+
+// NPU 上是哪個 Whisper、哪個 LLM、共用還是輪流 (12-02 Andrew：網頁上都要標清是哪一種；後端 npu_share.npu_models)
+let npuMode = null;
+let npuWhisper = 'Whisper';
+let npuTrWhisper = false;   // 即時翻譯用 Whisper 內建翻譯 (PI5_LIVE_TRANSLATE_ENGINE=whisper，12-04 demo)
+let npuLlmResident = false; // 輪流模式下一場 LLM 會整場留在 NPU (即時稿在 CPU 上、不必用 Whisper 比對外語)：可以邊錄邊翻 (12-07)
+function npuWhisperName(cfg) {
+  return (cfg && cfg.npu && cfg.npu.whisper) || 'Whisper';
+}
+// live：下一場的即時稿在不在 CPU 上 (cpu)、要不要用 Whisper 比對外語 (probe)、語系還沒讀到 (unknown)、引擎名稱 (name)、
+// 是不是 SenseVoice (isSv)、藍牙能不能用 SenseVoice (svOnBt)
+function renderNpuInfo(npu, live) {
+  const row = $('npuInfoRow'), info = $('npuInfo');
+  if (!row || !info || !npu) return;
+  npuMode = npu.mode;
+  npuWhisper = npu.whisper || 'Whisper';
+  let text, title;
+  npuTrWhisper = npu.live_translate_engine === 'whisper';
+  npuLlmResident = npu.mode === 'alternate' && !npuTrWhisper && !!live && !!live.cpu && !live.probe && !live.unknown;
+  if (npu.mode === 'alternate' && npuTrWhisper) {
+    // 12-04 demo：錄音中的 Whisper 兼做即時翻譯 (Whisper 內建翻譯，只翻成英文)；即時稿用 SenseVoice
+    text = `${npu.whisper} ↔ ${npu.llm}（輪流使用 NPU；即時翻譯：${npu.whisper}，只翻成英文）`;
+    title = `錄音中 ${npu.whisper} 獨占 NPU 做即時翻譯（Whisper 內建翻譯，中文和其他外語一律翻成英文；語系選英文時照抄）；`
+      + `錄完放開 Whisper、載入 ${npu.llm} 寫紀要（載入約 1 分鐘）。即時稿建議用 SenseVoice。`;
+  } else if (npu.mode === 'alternate' && live && live.cpu && !live.probe && !live.unknown) {
+    // 即時稿在 CPU 上 (SenseVoice＋固定語系，或 Qwen3-ASR)：錄音中用不到 Whisper，LLM 一直常駐 NPU，錄完直接寫紀要
+    // (後端 meeting_minutes._ensure_npu_for_whisper 只在用到 Whisper 時才卸 LLM；12-05 .228 3 分紀要 60 s，不必載入)
+    text = `${npu.llm} 常駐 NPU（即時稿 ${live.name} 用 CPU，錄完不必重新載入）`;
+    title = `這個設定錄音中用不到 ${npu.whisper}：即時稿 ${live.name} 在 CPU 上跑，${npu.llm} 一直留在 NPU，錄完直接寫紀要。`
+      + (live.isSv ? `即時稿改用 Hailo Whisper、語系選自動${live.svOnBt ? '' : '、或藍牙收音'}時` : '即時稿改用 Hailo Whisper 時')
+      + `，才輪流使用 NPU（錄音中 ${npu.whisper} 獨占，錄完重新載入 ${npu.llm} 約 1 分鐘）。`;
+  } else if (npu.mode === 'alternate') {
+    text = `${npu.whisper} ↔ ${npu.llm}（輪流使用 NPU）`;
+    const use = live && live.probe ? '比對是不是外語（即時稿用 SenseVoice）' : '出即時稿';
+    title = `錄音中 ${npu.whisper} 獨占 NPU ${use}；錄完放開 Whisper、載入 ${npu.llm} 寫紀要（載入約 1 分鐘）。`
+      + '輪流模式下錄音中不能即時翻譯、不預先整理紀要。';
+  } else if (npu.llm_live) {
+    text = `${npu.whisper}＋${npu.llm_live}（錄音中）→ ${npu.llm}（紀要）`;
+    title = `共用 NPU：錄音中 ${npu.llm_live} 做即時翻譯，錄完換成 ${npu.llm} 寫紀要（換模型約 1 分鐘）`;
+  } else {
+    text = `${npu.whisper}＋${npu.llm}（共用 NPU）`;
+    title = 'Whisper 與 LLM 同時常駐 NPU';
+  }
+  info.textContent = text;
+  row.title = title;
+  row.hidden = false;
+  applyNpuModeToLiveTr();
+}
+// 輪流模式選單停用：手機看不到 title，另顯示一行說明 (12-03)；切回共用時還原原本的 title。
+// 「翻譯時錄音中先整理紀要」在輪流模式也沒作用 (預先整理只在共用 NPU 時跑，meeting_minutes shared_group)，一起停用。
+function applyNpuModeToLiveTr() {
+  const sel = $('liveTrSel');
+  if (!sel) return;
+  const alt = npuMode === 'alternate';
+  // Whisper 翻譯引擎 (12-04 demo) 在輪流模式也能翻 (只翻成英文)；即時稿在 CPU 上、LLM 常駐 NPU 時用 LLM 翻 (12-07)
+  const trBlocked = alt && !npuTrWhisper && !npuLlmResident;
+  if (sel.dataset.title === undefined) sel.dataset.title = sel.title || '';
+  sel.disabled = trBlocked;
+  sel.title = trBlocked ? '輪流使用 NPU 時錄音中不能即時翻譯（Whisper 獨占 NPU）；即時稿改用 SenseVoice（固定語系）或 Qwen3-ASR 就能選'
+    : (alt && npuTrWhisper ? '即時翻譯用錄音中的 Whisper（一律翻成英文；語系選英文時照抄原文）'
+      : (alt ? '輪流模式：即時稿在 CPU 上跑、LLM 留在 NPU，可以邊錄邊翻，但用的是寫紀要的大模型、翻得比講話慢，會越錄越落後、沒翻完的錄完才補上（12-08 實測：英文→中文 5.6 分鐘錄完時 28 段只翻完 16 段、落後從 17 秒增加到約 2.5 分鐘；中文→英文 3 分鐘內落後從 12 秒增加到 77 秒；紀要時間不受影響）。要跟得上請用共用 NPU 模式；這個模式預設關'
+        : sel.dataset.title));
+  const note = $('liveTrAltNote');
+  if (note) note.style.display = trBlocked ? '' : 'none';
+  const pm = $('liveTrPremap'), lab = pm && pm.closest('label');
+  const pmOff = alt && !npuLlmResident;   // LLM 常駐時錄音中會預先整理紀要，這個選項有作用
+  if (pm) pm.disabled = pmOff;
+  if (lab) {
+    if (lab.dataset.title === undefined) lab.dataset.title = lab.title || '';
+    lab.title = pmOff ? '輪流使用 NPU 時錄音中不翻譯、也不預先整理紀要（Whisper 獨占 NPU），這個選項沒有作用' : lab.dataset.title;
+    lab.style.opacity = pmOff ? '0.5' : '';
+  }
+}
+
+async function loadLiveAsr() {
+  try {
+    const r = await fetch('/api/config/live_asr');
+    if (r.ok) renderLiveAsr(await r.json());
+  } catch (e) {
+    console.warn('live ASR config load failed', e);
+  }
+}
+
+async function saveAsrEngine(sel, url, what) {
+  const next = sel.value;
+  try {
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ engine: next })
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
+    sel.blur();   // 讓重讀的設定能把選單改回來
+    renderLiveAsr(data);
+    toast(next === REFINE_OFF ? what + '已關閉：只用即時逐字稿' : what + '改用 ' + asrEngineName(data, next));
+  } catch (e) {
+    sel.blur();
+    renderLiveAsr();
+    toast('切換' + what.replace(/^\S+\s*/, '') + '引擎失敗：' + e.message);
+  }
+}
+const liveAsrSel = $('liveAsrSel'), refineAsrSel = $('refineAsrSel');
+if (liveAsrSel) liveAsrSel.addEventListener('change', () => saveAsrEngine(liveAsrSel, '/api/config/live_asr', '📝 下一場錄音的即時逐字稿'));
+if (refineAsrSel) refineAsrSel.addEventListener('change', () => saveAsrEngine(refineAsrSel, '/api/config/refine_asr', '📄 高精度逐字稿'));
+const refineLangSel = $('refineLangSel');
+if (refineLangSel) {
+  refineLangSel.addEventListener('change', async () => {
+    const next = refineLangSel.value;
+    try {
+      const r = await fetch('/api/config/refine_asr', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language: next })
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
+      refineLangSel.blur();   // 讓重讀的設定能把選單改回來
+      renderLiveAsr(data);
+      toast('📄 高精度逐字稿的語系：' + refineLangSel.options[refineLangSel.selectedIndex].text);
+    } catch (e) {
+      refineLangSel.blur();
+      renderLiveAsr();
+      toast('設定高精度逐字稿語系失敗：' + e.message);
+    }
+  });
+}
+if (!MOCK) loadLiveAsr();
+
+/* ---------- 即時翻譯 (2026-11-20)：錄音中逐段翻譯即時逐字稿，目標語言存在伺服器端，下一場錄音生效 ---------- */
+function renderLiveTranslation(text) {
+  if (!el.liveTrBox || !el.liveTr || !text) return;
+  if (el.liveTr.innerText === text && !el.liveTrBox.hidden) return;
+  el.liveTrBox.hidden = false;
+  el.liveTrBox.open = true;
+  el.liveTr.innerText = text;
+  try { el.liveTr.scrollTop = el.liveTr.scrollHeight; } catch (_) {}
+}
+
+const liveTrSel = $('liveTrSel');
+async function loadLiveTranslate() {
+  try {
+    const r = await fetch('/api/config/live_translate');
+    if (r.ok) {
+      const d = await r.json();
+      if (liveTrSel) liveTrSel.value = d.target;
+      const pm = $('liveTrPremap');
+      if (pm && typeof d.premap === 'boolean') pm.checked = d.premap;
+    }
+  } catch (e) {
+    console.warn('live translate config load failed', e);
+  }
+}
+if (liveTrSel) {
+  liveTrSel.addEventListener('change', async () => {
+    const target = liveTrSel.value;
+    try {
+      const r = await fetch('/api/config/live_translate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target })
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
+      toast(target === 'off' ? '🌐 下一場錄音不做即時翻譯' : '🌐 下一場錄音的即時翻譯：' + liveTrSel.options[liveTrSel.selectedIndex].text);
+    } catch (e) {
+      toast('切換即時翻譯失敗：' + e.message);
+      loadLiveTranslate();
+    }
+  });
+}
+const liveTrPremap = $('liveTrPremap');
+if (liveTrPremap) {
+  liveTrPremap.addEventListener('change', async () => {
+    try {
+      const r = await fetch('/api/config/live_translate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ premap: liveTrPremap.checked })
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
+      toast(liveTrPremap.checked ? '🌐 翻譯時照常在錄音中整理紀要（錄音後紀要較快）' : '🌐 翻譯時錄音中不整理紀要（翻譯較快、錄音後紀要較慢）');
+    } catch (e) {
+      toast('切換失敗：' + e.message);
+      loadLiveTranslate();
+    }
+  });
+}
+if (!MOCK) loadLiveTranslate();
+
+/* ---------- 語音語系 (2026-11-20)：存在伺服器端，下一場錄音生效 ---------- */
+const asrLangSel = $('asrLangSel');
+/* 錄音按鈕下的語系提示 (2026-12-01)：設定是整台盒子共用，曾停在英文辨識中文會議 (三場全錯)，固定語系要看得很清楚。
+ * 錄音／整理中顯示這一場實際用的語系 (status.metrics.asr_language)；中途改設定只影響下一場。 */
+const langBadge = $('langBadge');
+function asrLangName(value) {
+  const o = asrLangSel && [...asrLangSel.options].find(x => x.value === value);
+  return o ? o.text : value;
+}
+function renderLangBadge() {
+  if (!langBadge || !asrLangSetting) return;
+  const used = asrLangJob || asrLangSetting;
+  const fixed = used !== 'auto';
+  let text = (asrLangJob ? '本場' : '下一場') + '語音語系：' + asrLangName(used);
+  if (fixed) text = '⚠️ ' + text + (asrLangJob ? '' : '。會議講的不是這個語言，請改成「自動偵測」');
+  else text = '🗣️ ' + text;
+  if (asrLangJob && asrLangJob !== asrLangSetting) text += '（下一場：' + asrLangName(asrLangSetting) + '）';
+  const warn = fixed || (asrLangJob !== null && asrLangSetting !== 'auto');
+  if (langBadge.textContent !== text) langBadge.textContent = text;   // 沒變不重寫，螢幕報讀器才不會每 10 秒念一次
+  langBadge.classList.toggle('warn', warn);
+  langBadge.hidden = false;
+}
+function updateLangBadgeJob(st) {
+  const busy = st && (st.state === 'recording' || st.state === 'processing');
+  asrLangJob = (busy && st.metrics && st.metrics.asr_language) || null;
+  renderLangBadge();
+  renderLiveAsrHint(st);
+}
+
+// 錄音中即時稿還沒有字時說明原因 (12-16)：後端載入模型時 metrics.live_asr_loading＝引擎名稱；載完還沒出字＝等第一段辨識
+function liveAsrHintText(st) {
+  if (!st || st.state !== 'recording') return '';
+  const m = st.metrics || {};
+  if ((st.transcript_live || st.transcript || '').trim()) return '';
+  if (m.live_asr_loading) {
+    const slow = /1\.7B/.test(m.live_asr_loading) ? '，約 1 分鐘' : '';
+    return `⏳ 即時稿模型 ${m.live_asr_loading} 載入中${slow}；載好後才開始出字，錄音照常進行`;
+  }
+  const slowFirst = m.live_asr === 'qwen17' ? '（1.7B 第一段約 45 秒）' : '';
+  return `⏳ 等第一段即時稿辨識結果${slowFirst}`;
+}
+function renderLiveAsrHint(st) {
+  const box = document.getElementById('liveAsrHint');
+  if (!box) return;
+  const text = liveAsrHintText(st);
+  box.textContent = text;
+  box.hidden = !text;
+}
+if (langBadge) {
+  langBadge.addEventListener('click', () => {
+    asrLangSel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    asrLangSel.focus({ preventScroll: true });
+  });
+}
+function renderAsrLanguage(cfg) {
+  if (!asrLangSel || !cfg) return;
+  if (document.activeElement !== asrLangSel) asrLangSel.value = cfg.language;   // 選單正在操作時不蓋掉；提示照樣更新
+  asrLangSetting = cfg.language;
+  renderLangBadge();
+  renderLiveAsr();   // 引擎選單的提示跟著語系 (SenseVoice 不支援的語系會改用 Whisper)
+}
+async function loadAsrLanguage() {
+  try {
+    const r = await fetch('/api/config/asr_language');
+    if (r.ok) renderAsrLanguage(await r.json());
+  } catch (e) {
+    console.warn('ASR language config load failed', e);
+  }
+}
+if (asrLangSel) {
+  asrLangSel.addEventListener('change', async () => {
+    try {
+      const r = await fetch('/api/config/asr_language', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language: asrLangSel.value })
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
+      renderAsrLanguage(data);
+      toast('🗣️ 下一場錄音的語音語系：' + asrLangSel.options[asrLangSel.selectedIndex].text);
+    } catch (e) {
+      toast('切換語音語系失敗：' + e.message);
+      asrLangSel.blur();   // 讓重讀的設定能把選單改回來
+      loadAsrLanguage();
+    }
+  });
+}
+if (!MOCK) {
+  loadAsrLanguage();
+  const syncAsrLanguage = () => { if (!document.hidden) loadAsrLanguage(); };
+  setInterval(syncAsrLanguage, 10000);
+  document.addEventListener('visibilitychange', syncAsrLanguage);
+}
+
+/* ---------- 核心效能與耗時指標面板 (即時更新 & 手動切換開關，預設隱藏) ---------- */
+const btnToggleMetrics = $('btnToggleMetrics');
+const metricsPanel = $('metricsPanel');
+let showMetrics = localStorage.getItem('localnote_show_telemetry') === '1'; // 預設為 false (隱藏)
+
+function updateMetricsToggleUI() {
+  if (metricsPanel) metricsPanel.hidden = !showMetrics;
+  if (btnToggleMetrics) {
+    btnToggleMetrics.style.color = showMetrics ? 'var(--op)' : 'var(--muted)';
+    btnToggleMetrics.style.borderColor = showMetrics ? 'var(--op)' : 'var(--line)';
+    btnToggleMetrics.style.background = showMetrics ? 'var(--op-soft)' : 'var(--card)';
+    btnToggleMetrics.innerHTML = showMetrics ? '📊 效能指標 (開)' : '📊 效能指標';
+  }
+}
+
+if (btnToggleMetrics) {
+  btnToggleMetrics.addEventListener('click', () => {
+    showMetrics = !showMetrics;
+    localStorage.setItem('localnote_show_telemetry', showMetrics ? '1' : '0');
+    updateMetricsToggleUI();
+    toast(showMetrics ? '已顯示核心效能與耗時指標面板' : '已隱藏效能指標面板 (Demo 模式)');
+  });
+}
+updateMetricsToggleUI();
+
+// ---- AI 加速晶片 (NPU) 狀態卡片顯示開關 (與效能指標同款，localStorage 持久化，預設顯示) ----
+const btnToggleNpu = $('btnToggleNpu');
+let showNpuCards = localStorage.getItem('localnote_show_npu') !== '0';
+
+function updateNpuToggleUI() {
+  document.querySelectorAll('.npu-card').forEach(c => { c.hidden = !showNpuCards; });
+  if (btnToggleNpu) {
+    btnToggleNpu.style.color = showNpuCards ? 'var(--op)' : 'var(--muted)';
+    btnToggleNpu.style.borderColor = showNpuCards ? 'var(--op)' : 'var(--line)';
+    btnToggleNpu.style.background = showNpuCards ? 'var(--op-soft)' : 'var(--card)';
+    btnToggleNpu.innerHTML = showNpuCards ? '⚡ NPU 狀態 (開)' : '⚡ NPU 狀態';
+  }
+}
+
+if (btnToggleNpu) {
+  btnToggleNpu.addEventListener('click', () => {
+    showNpuCards = !showNpuCards;
+    localStorage.setItem('localnote_show_npu', showNpuCards ? '1' : '0');
+    updateNpuToggleUI();
+    toast(showNpuCards ? '已顯示 AI 加速晶片 (NPU) 狀態卡片' : '已隱藏 AI 加速晶片 (NPU) 狀態卡片');
+  });
+}
+updateNpuToggleUI();
+
+function updateMetricsUI(m) {
+  if (!m) return;
+  const elRecStatus = $('metricRecStatus');
+  const elRecTime = $('metricRecTime');
+  const elSttStatus = $('metricSttStatus');
+  const elSttTime = $('metricSttTime');
+  const elSttDesc = $('metricSttDesc');
+  const elTotalTime = $('metricTotalTime');
+  const elTotalGoal = $('metricTotalGoal');
+  const elTotalDesc = $('metricTotalDesc');
+  const elOutputWords = $('metricOutputWords');
+  const elOutputSpeed = $('metricOutputSpeed');
+  const elTargetStatus = $('metricTargetStatus');
+
+  // 1. 錄音時間
+  if (elRecStatus) {
+    if (m.record_status === 'running') {
+      elRecStatus.textContent = '收音中 🔴';
+      elRecStatus.style.color = '#ef4444';
+    } else if (m.record_status === 'done') {
+      elRecStatus.textContent = '完成 🟢';
+      elRecStatus.style.color = '#34d399';
+    } else {
+      elRecStatus.textContent = '待命';
+      elRecStatus.style.color = '#94a3b8';
+    }
+  }
+  if (elRecTime) {
+    const recSec = m.record_elapsed || m.record_duration || 0;
+    const totSec = m.record_total || 180;
+    elRecTime.textContent = `${fmt(recSec)} / ${fmt(totSec)}`;
+  }
+
+  // 2. 逐字稿等待時間 (Tail Latency & Realtime STT Lag)
+  if (elSttStatus) {
+    if (m.stt_status === 'done') {
+      elSttStatus.textContent = '已出稿 🟢';
+      elSttStatus.style.color = '#34d399';
+    } else if (m.first_stt_time != null) {
+      elSttStatus.textContent = '邊錄邊轉 ⚡';
+      elSttStatus.style.color = '#34d399';
+    } else if (m.first_chunk_time != null) {
+      elSttStatus.textContent = '首片推論中 🔄';
+      elSttStatus.style.color = '#fbbf24';
+    } else if (m.record_status === 'running') {
+      elSttStatus.textContent = '採集中 ⏳';
+      elSttStatus.style.color = '#38bdf8';
+    } else if (m.record_status === 'done' && m.stt_status === 'running') {
+      elSttStatus.textContent = '尾端結算中 ⏳';
+      elSttStatus.style.color = '#fbbf24';
+    } else if (m.stt_status === 'running') {
+      elSttStatus.textContent = '收尾中 ⚡';
+      elSttStatus.style.color = '#38bdf8';
+    } else {
+      elSttStatus.textContent = '即時解算';
+      elSttStatus.style.color = '#38bdf8';
+    }
+  }
+  if (elSttTime) {
+    const fc = m.first_chunk_time; // 第一次進 STT 時間點 (秒)
+    const fs = m.first_stt_time;   // 第一次 STT 出字時間點 (秒)
+    const fl = m.first_stt_latency != null ? m.first_stt_latency : (fc != null && fs != null ? Math.max(0.1, +(fs - fc).toFixed(1)) : null);
+
+    if (m.stt_status === 'done') {
+      const waitSec = m.stt_tail_wait != null ? m.stt_tail_wait : (m.stt_duration || 0);
+      if (fs != null && fl != null) {
+        elSttTime.textContent = `首字 ${fs.toFixed(1)}s (差 ${fl.toFixed(1)}s) · 尾端 ${waitSec <= 0.5 ? '0s' : waitSec.toFixed(1) + 's'}`;
+      } else {
+        elSttTime.textContent = waitSec <= 0.5 ? '即時 0 延遲 (秒出)' : `等待: ${waitSec.toFixed(1)} 秒`;
+      }
+      elSttTime.style.color = '#34d399';
+    } else if (m.record_status === 'done' && m.stt_status === 'running') {
+      const waitSec = m.stt_tail_wait != null ? m.stt_tail_wait : 0;
+      elSttTime.textContent = `尾端等待: ${waitSec.toFixed(1)}s (出字中...)`;
+      elSttTime.style.color = '#fbbf24';
+    } else if (m.record_status === 'running') {
+      if (fs != null && fl != null) {
+        const audioDelay = m.stt_audio_delay != null ? ` · 即時差 ${m.stt_audio_delay.toFixed(1)}s` : '';
+        elSttTime.textContent = `首字 ${fs.toFixed(1)}s (時差 ${fl.toFixed(1)}s)${audioDelay}`;
+        elSttTime.style.color = '#34d399';
+      } else if (fc != null) {
+        elSttTime.textContent = `進 STT: ${fc.toFixed(1)}s (首字解算中...)`;
+        elSttTime.style.color = '#fbbf24';
+      } else {
+        const recSec = m.record_elapsed || 0;
+        elSttTime.textContent = `採集中: ${recSec.toFixed(0)}s（等第一段說話）`;
+        elSttTime.style.color = '#38bdf8';
+      }
+    } else if (m.stt_status === 'running') {
+      const waitSec = m.stt_tail_wait != null ? m.stt_tail_wait : 0;
+      elSttTime.textContent = `尾端等待: ${waitSec.toFixed(1)}s...`;
+      elSttTime.style.color = '#fbbf24';
+    } else {
+      elSttTime.textContent = '等待: --';
+      elSttTime.style.color = '#94a3b8';
+    }
+  }
+  if (elSttDesc) {
+    const fc = m.first_chunk_time;
+    const fs = m.first_stt_time;
+    const fl = m.first_stt_latency != null ? m.first_stt_latency : (fc != null && fs != null ? Math.max(0.1, +(fs - fc).toFixed(1)) : null);
+
+    if (m.stt_status === 'done') {
+      const waitSec = m.stt_tail_wait != null ? m.stt_tail_wait : (m.stt_duration || 0);
+      const L = linkLoss(m.link_arrival_pct, m.link_dropout_pct);
+      const linkNote = (L && L.level > 0) ? ` · ⚠️ ${L.label} ${L.pct.toFixed(1)}%${L.level >= 2 ? '（逐字稿可能不準，請讓耳麥靠近主機）' : ''}` : '';
+      if (fc != null && fs != null) {
+        elSttDesc.textContent = `⚡ 首進 STT: ${fc.toFixed(1)}s → 首出字: ${fs.toFixed(1)}s (推論時差 ${fl.toFixed(1)}s) · 尾端整合 ${waitSec.toFixed(1)}s${linkNote}`;
+      } else {
+        elSttDesc.textContent = `⚡ 錄音結束僅等 ${waitSec.toFixed(1)}s (快取直出)${linkNote}`;
+      }
+    } else if (m.record_status === 'done' && m.stt_status === 'running') {
+      elSttDesc.textContent = '⏳ 錄音結束，正在依序解算剩餘音訊切片入稿...';
+    } else if (m.record_status === 'running') {
+      if (fc != null && fs != null) {
+        elSttDesc.textContent = `🎙️ 首進 STT: ${fc.toFixed(1)}s → 首出字: ${fs.toFixed(1)}s (推論時差 ${fl.toFixed(1)}s)`;
+      } else if (fc != null) {
+        elSttDesc.textContent = `⏳ 首切片已於 ${fc.toFixed(1)}s 送入 STT 隊列，正在解算首句...`;
+      } else {
+        elSttDesc.textContent = '🎙️ 正在緩衝首段 8s 音訊，切片後立即啟動 STT';
+      }
+    }
+  }
+
+  // 3. 總完工時間 (錄音 + STT，門檻動態計算為 錄音目標 + 30 秒)
+  const recTarget = m.record_total || m.record_duration || 90;
+  const targetThreshold = Math.round(recTarget + 30);
+  const totalSec = m.total_stt_time || m.total_elapsed || (m.record_duration ? m.record_duration + (m.stt_duration || 0) : null);
+
+  if (elTotalTime) {
+    if (totalSec != null && m.stt_status === 'done') {
+      elTotalTime.textContent = `總時長: ${totalSec.toFixed(1)} 秒 (${fmt(Math.round(totalSec))})`;
+      if (totalSec <= targetThreshold) {
+        elTotalTime.style.color = '#34d399';
+      } else {
+        elTotalTime.style.color = '#f87171';
+      }
+    } else if (m.record_status === 'done' && m.stt_status === 'running') {
+      const curTotal = totalSec || (m.record_elapsed || 0);
+      const tailWait = m.stt_tail_wait != null ? ` (尾端 ${m.stt_tail_wait.toFixed(1)}s)` : '';
+      elTotalTime.textContent = `尾端收尾中: ${curTotal.toFixed(1)}s${tailWait}`;
+      elTotalTime.style.color = '#fbbf24';
+    } else if (m.record_status === 'running') {
+      const curRec = m.record_elapsed || 0;
+      elTotalTime.textContent = `錄音中: ${fmt(Math.round(curRec))}`;
+      elTotalTime.style.color = '#38bdf8';
+    } else {
+      elTotalTime.textContent = '總耗時: --';
+    }
+  }
+  if (elTotalGoal) {
+    if (totalSec != null && m.stt_status === 'done') {
+      if (totalSec <= targetThreshold) {
+        elTotalGoal.textContent = `目標 <= ${targetThreshold}s ✅ 達標`;
+        elTotalGoal.style.color = '#34d399';
+      } else {
+        elTotalGoal.textContent = `門檻 ${targetThreshold}s ⚠️ 超時`;
+        elTotalGoal.style.color = '#f87171';
+      }
+    } else if (m.record_status === 'done' && m.stt_status === 'running') {
+      elTotalGoal.textContent = `消化最後切片中...`;
+      elTotalGoal.style.color = '#fbbf24';
+    } else {
+      elTotalGoal.textContent = `目標 <= ${targetThreshold}s`;
+      elTotalGoal.style.color = '#94a3b8';
+    }
+  }
+  if (elTargetStatus) {
+    if (totalSec != null && m.stt_status === 'done') {
+      elTargetStatus.textContent = totalSec <= targetThreshold ? `🎉 極速達標！總耗時 <= ${targetThreshold} 秒` : `⚠️ 總耗時超過 ${targetThreshold} 秒`;
+      elTargetStatus.style.color = totalSec <= targetThreshold ? '#34d399' : '#f87171';
+    } else if (m.record_status === 'done' && m.stt_status === 'running') {
+      elTargetStatus.textContent = `⏳ 錄音結束，正在即時消化尾端切片...`;
+      elTargetStatus.style.color = '#fbbf24';
+    } else {
+      elTargetStatus.textContent = `門檻: 總耗時 <= ${targetThreshold}s`;
+      elTargetStatus.style.color = '#38bdf8';
+    }
+  }
+
+  // 4. 成果與字數
+  if (elOutputWords) {
+    const chars = m.stt_chars || 0;
+    const paras = m.stt_paragraphs || 0;
+    if (chars > 0) {
+      elOutputWords.textContent = `${chars} 字 (${paras} 段)`;
+    } else {
+      elOutputWords.textContent = '文字: --';
+    }
+  }
+  if (elOutputSpeed) {
+    const cps = m.stt_chars_per_sec;
+    if (cps != null && cps > 0) {
+      elOutputSpeed.textContent = `辨識速率: ~${cps} 字/秒 · 繁中頂級`;
+    } else {
+      elOutputSpeed.textContent = '繁中頂級無同音錯字';
+    }
+  }
+}
+
+el.recBtn.addEventListener('click', async () => {
+  if (state === 'recording' || state === 'processing') return;
+  if (lastBtData && !lastBtData.connected) {
+    toast('⚠️ 耳麥未連線！請先至藍牙管理頁面連線耳麥', 3000);
+    openBtView();
+    return;
+  }
+  try {
+    el.recBtn.disabled = true;
+    const durSec = +el.dur.value;
+
+    // 依據使用者設定：若開啟清空開關，新錄音啟動時先清空上一份輸出
+    if (autoClearOnRecord) {
+      clearPreviousOutputs();
+    }
+
+    setState('recording');
+    renderProgress({ state: 'recording', elapsed: 0, total: durSec });
+    toast(bypassSummary ? '開始錄音 (調校模式: 跳過總結)' : '開始錄音');
+    await api(API.record, { seconds: durSec, bypass_summary: bypassSummary });
+    if (!wsConnected) {
+      clearTimeout(pollTimer);
+      poll();
+    }
+  } catch (e) {
+    toast('無法開始錄音：' + e.message);
+    setState('idle');
+  }
+});
+
+el.regenBtn.addEventListener('click', async () => {
+  try {
+    setState('processing');
+    renderProgress({ state: 'processing', phase: 'summarize', progress: 5, eta: 5 });
+    toast('重新整理中');
+    await api(API.regenerate, {});
+    if (!wsConnected) {
+      clearTimeout(pollTimer);
+      poll();
+    }
+  } catch (e) {
+    toast('無法重新整理：' + e.message);
+  }
+});
+
+/* ---------- 紀要 ---------- */
+async function loadResult() {
+  try {
+    result = await api(API.result);
+    renderMinutes(result);
+    el.copyBtn.disabled = !result.markdown;
+    el.regenBtn.disabled = false; el.toEnBtn.disabled = false; el.toZhBtn.disabled = false;
+    loadAudioWaveform(result?.job);
+  } catch (e) { toast('讀取紀要失敗'); }
+}
+
+/* ---------- Task 11: 異步工作佇列與取消權杖 (Job Queue & Cancellation Token) ---------- */
+async function cancelActiveJob() {
+  try {
+    toast('正在中斷任務並釋放硬體資源...');
+    await api(API.cancelJob, {});
+    toast('任務已手動中斷');
+    setState('idle');
+    renderProgress({ state: 'idle' });
+  } catch (e) {
+    toast('中斷失敗：' + e.message);
+  }
+}
+
+async function finishRecordingEarly() {
+  try {
+    toast('⏹️ 收到提前結束指令，正在整理會議紀要...');
+    if (el.btnFinishEarly) el.btnFinishEarly.disabled = true;
+    await api(API.finishRecord, {});
+  } catch (e) {
+    toast('提前結算失敗：' + e.message);
+    if (el.btnFinishEarly) el.btnFinishEarly.disabled = false;
+  }
+}
+
+/* ---------- Task 12: Wavesurfer 音訊波形試聽與區間剪輯 ---------- */
+let wavesurfer = null;
+let wsRegions = null;
+let currentRegion = null;
+let activeAudioUrl = null;
+
+function initWaveSurfer() {
+  if (wavesurfer) return;
+  const container = document.getElementById('waveform');
+  if (!container || typeof WaveSurfer === 'undefined') return;
+
+  try {
+    wavesurfer = WaveSurfer.create({
+      container: '#waveform',
+      waveColor: '#627d98',
+      progressColor: '#0f766e',
+      cursorColor: '#d9534f',
+      cursorWidth: 2,
+      barWidth: 3,
+      barGap: 2,
+      barRadius: 2,
+      height: 64,
+      normalize: true
+    });
+
+    const RegionPluginClass = window.RegionsPlugin || (WaveSurfer.Regions ? WaveSurfer.Regions : null);
+    if (RegionPluginClass && typeof RegionPluginClass.create === 'function') {
+      wsRegions = wavesurfer.registerPlugin(RegionPluginClass.create());
+
+      wsRegions.on('region-created', (region) => {
+        wsRegions.getRegions().forEach(r => {
+          if (r !== region) r.remove();
+        });
+        currentRegion = region;
+        updateRegionUI(region);
+      });
+
+      wsRegions.on('region-updated', (region) => {
+        currentRegion = region;
+        updateRegionUI(region);
+      });
+
+      wsRegions.on('region-clicked', (region, e) => {
+        e.stopPropagation();
+        region.play();
+      });
+    }
+
+    wavesurfer.on('audioprocess', () => updateWaveTime());
+    wavesurfer.on('seeking', () => updateWaveTime());
+    wavesurfer.on('play', () => {
+      const icon = document.getElementById('wavePlayIcon');
+      if (icon) icon.textContent = '⏸ 暫停';
+    });
+    wavesurfer.on('pause', () => {
+      const icon = document.getElementById('wavePlayIcon');
+      if (icon) icon.textContent = '▶ 播放';
+    });
+    wavesurfer.on('finish', () => {
+      const icon = document.getElementById('wavePlayIcon');
+      if (icon) icon.textContent = '▶ 播放';
+    });
+    wavesurfer.on('loading', (percent) => {
+      const elTime = document.getElementById('waveTimeDisplay');
+      if (elTime) elTime.textContent = `解碼中 ${percent}%`;
+    });
+    wavesurfer.on('ready', () => {
+      updateWaveTime();
+      const btn = document.getElementById('btnWavePlayPause');
+      if (btn) btn.disabled = false;
+      if (wsRegions && typeof wsRegions.enableDragSelection === 'function') {
+        wsRegions.enableDragSelection({
+          color: 'rgba(15, 118, 110, 0.22)'
+        });
+      }
+    });
+  } catch (err) {
+    console.warn('[WaveSurfer] Init error:', err);
+  }
+}
+
+function updateWaveTime() {
+  if (!wavesurfer) return;
+  const cur = wavesurfer.getCurrentTime();
+  const dur = wavesurfer.getDuration();
+  const elTime = document.getElementById('waveTimeDisplay');
+  if (elTime) elTime.textContent = `${fmt(cur)} / ${fmt(dur)}`;
+}
+
+function toggleWavePlay() {
+  if (!wavesurfer) return;
+  const dur = wavesurfer.getDuration();
+  if (!dur || dur <= 0) {
+    toast('音訊母帶載入解碼中，請稍候 1~2 秒...');
+    return;
+  }
+  wavesurfer.playPause();
+}
+
+function stopWavePlay() {
+  if (!wavesurfer) return;
+  wavesurfer.stop();
+  const icon = document.getElementById('wavePlayIcon');
+  if (icon) icon.textContent = '▶ 播放';
+  updateWaveTime();
+}
+
+function updateRegionUI(region) {
+  const lbl = document.getElementById('regionLabel');
+  const btnPlay = document.getElementById('btnPlayRegion');
+  const btnTrans = document.getElementById('btnTranscribeRegion');
+  const btnSaveRegion = document.getElementById('btnSaveAudioRegion');
+  if (region) {
+    if (lbl) lbl.textContent = `選取區間: ${fmt(region.start)} ~ ${fmt(region.end)}`;
+    if (btnPlay) btnPlay.disabled = false;
+    if (btnTrans) btnTrans.disabled = false;
+    if (btnSaveRegion) btnSaveRegion.disabled = false;
+  } else {
+    if (lbl) lbl.textContent = '選取區間: 全段';
+    if (btnPlay) btnPlay.disabled = true;
+    if (btnTrans) btnTrans.disabled = true;
+    if (btnSaveRegion) btnSaveRegion.disabled = true;
+  }
+}
+
+/* ---------- 另存音檔 (12-16 Andrew) ---------- */
+function audioFileOfUrl(url) {
+  // "/audio/m_123.smooth.ogg?x" → "m_123.smooth.ogg"
+  const m = /\/audio\/([A-Za-z0-9_.-]+\.ogg)/.exec(url || '');
+  return m ? m[1] : '';
+}
+function downloadBlob(blob, filename) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+function saveAudioAll() {
+  const file = audioFileOfUrl(activeAudioUrl);
+  if (!file) { toast('還沒有錄音母帶可以另存'); return; }
+  const a = document.createElement('a');
+  a.href = activeAudioUrl;
+  a.download = file;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  toast(`另存 ${file}`);
+}
+async function saveAudioRegion() {
+  const file = audioFileOfUrl(activeAudioUrl);
+  if (!file || !currentRegion) { toast('請先在波形圖上拖曳選取要另存的區間'); return; }
+  const btn = document.getElementById('btnSaveAudioRegion');
+  if (btn) btn.disabled = true;
+  const start = Math.max(0, currentRegion.start), end = currentRegion.end;
+  toast(`切出 ${fmt(start)} ~ ${fmt(end)}...`);
+  try {
+    const q = new URLSearchParams({ file, start: start.toFixed(3), end: end.toFixed(3) });
+    const res = await fetch(`/api/audio/clip?${q}`);
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try { detail = (await res.json()).detail || detail; } catch (_) { /* 不是 JSON：用 HTTP 狀態碼 */ }
+      throw new Error(detail);
+    }
+    const disp = res.headers.get('Content-Disposition') || '';
+    const name = (/filename="([^"]+)"/.exec(disp) || [])[1] || file.replace(/\.ogg$/, '_clip.ogg');
+    downloadBlob(await res.blob(), name);
+    toast(`另存 ${name}`);
+  } catch (e) {
+    toast(`另存選區失敗：${e.message || e}`);
+  } finally {
+    if (btn) btn.disabled = !currentRegion;
+  }
+}
+
+function playSelectedRegion() {
+  if (currentRegion) {
+    currentRegion.play();
+  }
+}
+
+async function transcribeSelectedRegion() {
+  if (!currentRegion) {
+    toast('請先在波形圖上拖曳滑鼠選取欲轉錄的時間區間');
+    return;
+  }
+  const btn = document.getElementById('btnTranscribeRegion');
+  if (btn) btn.disabled = true;
+  toast(`正在局部聽寫 (${fmt(currentRegion.start)} ~ ${fmt(currentRegion.end)})...`);
+
+  try {
+    const res = await api(API.transcribeRegion, {
+      job_id: result?.job || null,
+      start_sec: currentRegion.start,
+      end_sec: currentRegion.end
+    });
+
+    const box = document.getElementById('regionTranscriptBox');
+    const span = document.getElementById('regionSpan');
+    const text = document.getElementById('regionTranscriptText');
+    if (box && span && text) {
+      span.textContent = `${fmt(currentRegion.start)} ~ ${fmt(currentRegion.end)}`;
+      text.textContent = res.transcript || '（所選範圍內未檢測到清晰人聲語音）';
+      box.hidden = false;   // clearPreviousOutputs() 會設 hidden，只改 display 開新錄音後就再也看不到 (2026-12-01)
+      box.style.display = 'block';
+    }
+    toast('局部轉錄完成！');
+  } catch (e) {
+    toast('局部轉錄失敗：' + e.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function closeRegionTranscript() {
+  const box = document.getElementById('regionTranscriptBox');
+  if (box) box.style.display = 'none';
+}
+
+let isLoadingAudio = false;
+let lastLoadedAudioJob = null;
+// 回放「修平順／原始」(2026-11-03)：修平順檔在錄音結束後於背景產生 (<job>.smooth.ogg)，還沒好時先播原始錄音
+let playbackSmooth = (() => { try { return localStorage.getItem('localnote_playback_smooth') !== '0'; } catch (_) { return true; } })();
+let smoothRetryJob = null;
+function updatePlaybackModeBtn() {
+  const b = document.getElementById('btnPlaybackMode');
+  if (b) b.textContent = playbackSmooth ? '🎚 回放：修平順' : '🎚 回放：原始';
+}
+async function togglePlaybackMode() {
+  playbackSmooth = !playbackSmooth;
+  try { localStorage.setItem('localnote_playback_smooth', playbackSmooth ? '1' : '0'); } catch (_) {}
+  updatePlaybackModeBtn();
+  try {
+    const res = await api(API.latestAudio);
+    if (res.status === 'success' && res.audio_url) {
+      if (playbackSmooth && !res.smooth_url) toast('修平順版本還在處理，先播放原始錄音');
+      if (wavesurfer && wavesurfer.isPlaying && wavesurfer.isPlaying()) wavesurfer.stop();
+      lastLoadedAudioJob = null;
+      await loadAudioWaveform(null, res.peaks, playbackSmooth && res.smooth_url ? res.smooth_url : res.audio_url);
+    }
+  } catch (e) { toast('切換失敗：' + e.message); }
+}
+window.togglePlaybackMode = togglePlaybackMode;
+updatePlaybackModeBtn();
+
+async function loadAudioWaveform(jobId, precomputedPeaks, directAudioUrl) {
+  if (jobId && lastLoadedAudioJob === jobId && wavesurfer && wavesurfer.getDuration()) {
+    return;
+  }
+  if (isLoadingAudio) return;
+  isLoadingAudio = true;
+
+  try {
+    let targetUrl = directAudioUrl;
+    let peaks = precomputedPeaks;
+    if (!targetUrl) {
+      const res = await api(API.latestAudio);
+      if (res.status === 'success' && res.audio_url) {
+        targetUrl = playbackSmooth && res.smooth_url ? res.smooth_url : res.audio_url;
+        peaks = peaks || res.peaks;
+        if (playbackSmooth && !res.smooth_url && jobId && smoothRetryJob !== jobId) {   // 修平順檔約幾秒後才好，晚點再載一次
+          smoothRetryJob = jobId;
+          setTimeout(() => {
+            if (wavesurfer && wavesurfer.isPlaying && wavesurfer.isPlaying()) return;
+            lastLoadedAudioJob = null;
+            loadAudioWaveform(jobId);
+          }, 15000);
+        }
+      }
+    }
+    if (targetUrl) {
+      if (jobId) lastLoadedAudioJob = jobId;
+      const waveCard = document.getElementById('waveformCard');
+      if (waveCard) waveCard.hidden = false;
+      initWaveSurfer();
+      if (wavesurfer && (activeAudioUrl !== targetUrl || !wavesurfer.getDuration())) {
+        activeAudioUrl = targetUrl;
+        const elTime = document.getElementById('waveTimeDisplay');
+        if (elTime && (!peaks || peaks.length === 0)) elTime.textContent = '載入解碼中...';
+        const btn = document.getElementById('btnWavePlayPause');
+        if (btn && (!peaks || peaks.length === 0)) btn.disabled = true;
+
+        if (peaks && peaks.length > 0) {
+          wavesurfer.load(targetUrl, [peaks]);
+        } else {
+          wavesurfer.load(targetUrl);
+        }
+
+        if (wsRegions && typeof wsRegions.clearRegions === 'function') {
+          wsRegions.clearRegions();
+        }
+        currentRegion = null;
+        updateRegionUI(null);
+      }
+    }
+  } catch (e) {
+    console.warn('[WaveSurfer] Load error:', e);
+  } finally {
+    isLoadingAudio = false;
+  }
+}
+
+window.cancelActiveJob = cancelActiveJob;
+window.finishRecordingEarly = finishRecordingEarly;
+window.toggleWavePlay = toggleWavePlay;
+window.stopWavePlay = stopWavePlay;
+window.playSelectedRegion = playSelectedRegion;
+window.transcribeSelectedRegion = transcribeSelectedRegion;
+// ── 潤稿區 (LLM 潤稿，待辦 #11)：逐字稿有內容才顯示。後端是背景工作：POST 啟動、GET 查進度。
+//    錄音中後端回 409；錄音一開始，後端會在段落之間停下 (state=stopped)。
+let polishBusy = false;
+// 兩區各自保留結果：① 修同音字與漏字、② 整段重新潤稿（後端同時只跑一個潤稿工作）。
+const POLISH_UI = {
+  fix: { btn: el.polishFixBtn, info: el.polishFixInfo, status: el.polishFixStatus, text: el.polishFixText,
+         start: '用 LLM 逐段修正同音字與漏字（較慢：10 分鐘會議約 10 分鐘），請稍候…' },
+  rewrite: { btn: el.polishRewriteBtn, info: el.polishRewriteInfo, status: el.polishRewriteStatus, text: el.polishRewriteText,
+             start: '逐段重新潤稿（較慢），請稍候…' },
+};
+function clearPolishZone(z) {
+  z.text.innerHTML = '';
+  z.info.innerHTML = '';
+  z.status.textContent = '';
+}
+// 潤稿來源：有高精度逐字稿時預設用它（11-11 量測：SenseVoice 稿 CER 比即時稿低 4–8 個百分點，小模型從錯很多的稿猜不回原意）；
+// 使用者自己點過就照他選的。
+let polishSrcTouched = false;
+const POLISH_SRC_LABEL = { refine: '高精度逐字稿（SenseVoice）', live: '完整逐字稿（即時 ASR）' };
+// 卡片 (<details>) 收合時 innerText 會回傳空字串（11-11 Playwright 實測），所以不能用 innerText 判斷「有沒有逐字稿」或取潤稿來源。
+// 改從 DOM 取字：<br> 換回換行、拿掉打字游標，結果和展開時的 innerText 相同。
+function plainText(node) {
+  if (!node) return '';
+  const copy = node.cloneNode(true);
+  copy.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+  copy.querySelectorAll('.streaming-cursor').forEach(c => c.remove());
+  return copy.textContent;
+}
+function transcriptPlainText() { return plainText(el.transcript).trim(); }
+function refinePlainText() { return (el.refineText && el.refineText.textContent || '').trim(); }
+function polishSource() { return el.polishSrcRefine.checked && refinePlainText() ? 'refine' : 'live'; }
+function syncPolishSource() {
+  const hasRefine = !!refinePlainText();
+  el.polishSrcRefine.disabled = !hasRefine || polishBusy;
+  el.polishSrcLive.disabled = polishBusy;
+  el.polishSrcRefineLabel.classList.toggle('off', !hasRefine);
+  if (!hasRefine && el.polishSrcRefine.checked) el.polishSrcLive.checked = true;
+  if (hasRefine && !polishSrcTouched) el.polishSrcRefine.checked = true;
+}
+el.polishSrcRefine.addEventListener('change', () => { polishSrcTouched = true; });
+el.polishSrcLive.addEventListener('change', () => { polishSrcTouched = true; });
+// 修同音字引擎（11-12）：LLM 較準（60 分鐘會議約 54 分鐘）；MacBERT4CSC 很快（60 分鐘約 49 秒），CER 高 0.1–0.3 個百分點。
+// 每次按之前自己選，記在這個瀏覽器；這台沒裝 MacBERT 就不能選（後端 GET /api/polish 的 fix_engines）。
+const POLISH_ENGINE_KEY = 'localnote_polish_fix_engine';
+let cscUnavailable = null;
+function polishEngine() { return el.polishEngineCsc.checked && !cscUnavailable ? 'csc' : 'llm'; }
+function syncPolishEngine() {
+  el.polishEngineLlm.disabled = polishBusy;
+  el.polishEngineCsc.disabled = !!cscUnavailable || polishBusy;
+  el.polishEngineCscLabel.classList.toggle('off', !!cscUnavailable);
+  el.polishEngineCscLabel.title = cscUnavailable ? '這台不能用：' + cscUnavailable : '';
+  if (cscUnavailable && el.polishEngineCsc.checked) el.polishEngineLlm.checked = true;
+}
+function applyFixEngines(fe) {
+  if (!fe) return;
+  cscUnavailable = fe.csc_unavailable || null;
+  let want = fe.default;
+  try { want = localStorage.getItem(POLISH_ENGINE_KEY) || want; } catch (_) {}
+  (want === 'csc' && !cscUnavailable ? el.polishEngineCsc : el.polishEngineLlm).checked = true;
+  syncPolishEngine();
+}
+for (const r of [el.polishEngineLlm, el.polishEngineCsc]) {
+  r.addEventListener('change', () => { try { localStorage.setItem(POLISH_ENGINE_KEY, polishEngine()); } catch (_) {} });
+}
+// 會議詞彙：使用者自己填（人名、公司、產品、術語），在「錄一段會議」卡片，會前就能填。
+// 存在盒子上（POST /api/glossary）：會後自動快修（高精度逐字稿完成後的會議詞彙＋MacBERT）在後端跑，網頁關著也用得到；
+// 兩種潤稿也照舊送給後端。瀏覽器另記一份：盒子從沒存過時（換盒子、資料夾清掉）開頁就把這份送上去。
+const POLISH_GLOSSARY_KEY = 'localnote_polish_glossary';
+let glossarySaveTimer = null;
+function showGlossaryState(text) {
+  const s = $('glossaryState');
+  if (s) s.textContent = text ? '：' + text : '';
+}
+async function saveGlossary() {
+  if (MOCK) return;
+  try {
+    const res = await api(API.glossary, { text: el.polishGlossary.value });
+    showGlossaryState((res.terms || []).length ? `已存到盒子，${res.terms.length} 個詞` : '');
+  } catch (err) {
+    showGlossaryState('沒存到盒子（' + (err.message || err) + '）');
+  }
+}
+if (el.polishGlossary) {
+  try { el.polishGlossary.value = localStorage.getItem(POLISH_GLOSSARY_KEY) || ''; } catch (_) {}
+  el.polishGlossary.addEventListener('input', () => {
+    try { localStorage.setItem(POLISH_GLOSSARY_KEY, el.polishGlossary.value); } catch (_) {}
+    clearTimeout(glossarySaveTimer);
+    glossarySaveTimer = setTimeout(saveGlossary, 800);
+  });
+  if (!MOCK) {
+    api(API.glossary).then(res => {
+      const server = (res && res.text) || '';
+      if (res.saved || server.trim()) {
+        el.polishGlossary.value = server;   // 盒子上那份為準（可能是另一台手機填的或清空的）
+        try { localStorage.setItem(POLISH_GLOSSARY_KEY, server); } catch (_) {}
+        showGlossaryState((res.terms || []).length ? `已存到盒子，${res.terms.length} 個詞` : '');
+      } else if (el.polishGlossary.value.trim()) {
+        saveGlossary();
+      }
+    }).catch(err => console.warn('glossary load failed', err));
+  }
+}
+function polishGlossary() { return el.polishGlossary ? el.polishGlossary.value.trim() : ''; }
+function syncPolishBox() {
+  const has = !!transcriptPlainText();
+  el.polishBox.hidden = !has;
+  syncPolishSource();
+  syncPolishEngine();
+  const blocked = !has || polishBusy || !!meetingBusyHint();
+  for (const z of Object.values(POLISH_UI)) {
+    z.btn.disabled = blocked;
+    if (!has && !polishBusy) clearPolishZone(z);
+    if (has) showBusyHint(z.status, polishBusy);
+  }
+}
+document.addEventListener('ln-state', syncPolishBox);
+if (el.transcript) {
+  new MutationObserver(syncPolishBox).observe(el.transcript, { childList: true, characterData: true, subtree: true });
+}
+if (el.refineText) {
+  new MutationObserver(syncPolishBox).observe(el.refineText, { childList: true, characterData: true, subtree: true });
+}
+
+// 後端回的 segments：[[op, text, orig]]，op = eq／rep（替換）／ins（補上）／del（刪掉）。
+function renderPolishSegments(target, segments, mode) {
+  const br = t => esc(t).replace(/\n/g, '<br>');
+  target.innerHTML = (segments || []).map(([op, text, orig]) => {
+    if (op === 'eq') return br(text);
+    if (op === 'del') return `<del class="pl-del" title="刪掉的字">${br(text)}</del>`;
+    if (mode === 'rewrite') return `<mark class="pl-rw" title="${op === 'rep' ? '原文：' + esc(orig) : '新增'}">${br(text)}</mark>`;
+    if (op === 'rep') return `<mark class="pl-rep" title="原字：${esc(orig)}">${br(text)}</mark>`;
+    return `<mark class="pl-ins" title="補上的字">${br(text)}</mark>`;
+  }).join('');
+}
+
+function renderPolishResult(job, mode) {
+  const z = POLISH_UI[(job.result && job.result.mode) || mode] || POLISH_UI.fix;
+  if (job.state === 'error') {
+    z.status.textContent = '潤稿失敗：' + (job.error || '未知錯誤');
+    return;
+  }
+  if (job.state === 'idle' || !job.result) {
+    z.status.textContent = '潤稿工作已不存在（服務可能重啟），請再試一次';
+    return;
+  }
+  const res = job.result;
+  if (res.segments) renderPolishSegments(z.text, res.segments, res.mode);
+  else z.text.textContent = res.polished || '';
+  renderInfo(z.info, [['來源', POLISH_SRC_LABEL[res.source] || ''], ['模型', res.backend]]);
+  const c = res.diff_counts || {};
+  const marks = res.mode === 'fix'
+    ? `同音字 ${c.rep || 0} 處、漏字 ${c.ins || 0} 處、刪字 ${c.del || 0} 處`
+    : `改寫 ${(c.rep || 0) + (c.ins || 0)} 處、刪除 ${c.del || 0} 處`;
+  const notes = [];
+  if (res.glossary_terms) notes.push(`依會議詞彙（${res.glossary_terms} 個）改 ${res.glossary_edits || 0} 處`);
+  if (res.pre_fix_engine === 'csc') notes.push(`先用 MacBERT 修同音字 ${res.pre_fix_edits || 0} 處，再${res.mode === 'fix' ? '用 LLM 校對' : '重新潤稿'}（標色含這些修改）`);
+  if (job.state === 'stopped') notes.push(`錄音開始，已中止（完成 ${job.done}/${job.total} 段，其餘保留原文）`);
+  if (res.failed_chunks) notes.push(`${res.failed_chunks} 段失敗，已保留原文`);
+  if (res.rejected_chunks) notes.push(`${res.rejected_chunks} 段長度異常，已保留原文`);
+  if (res.fact_rejected_chunks) notes.push(`${res.fact_rejected_chunks} 段改到數字，已保留原文`);
+  if (res.rejected_lines) notes.push(`${res.rejected_lines} 行改到數字或長度異常，已保留原文`);
+  if (res.reverted_chars) notes.push(`${res.reverted_chars} 個字疑似模型輸出亂碼，已改回原字`);
+  if (res.rejected_edits) notes.push(`模型另有 ${res.rejected_edits} 處較大的改動未採用（只收短的替換與補字）`);
+  const secs = job.elapsed ? `，${Math.round(job.elapsed)} 秒` : '';
+  z.status.textContent = `完成：${res.chunks} 段${secs}；${res.segments ? marks : '（舊版結果沒有標色資料）'}` + (notes.length ? `；${notes.join('；')}` : '');
+}
+
+// 背景工作輪詢到結束；連續 5 次查詢失敗（手機 Wi-Fi 斷線）才放棄。onRunning(job) 用來更新進度文字。
+async function pollJob(path, onRunning) {
+  let failures = 0;
+  for (;;) {
+    let job;
+    try {
+      job = await api(path);
+      failures = 0;
+    } catch (err) {
+      failures += 1;
+      if (failures >= 5) throw err;
+      await new Promise(r => setTimeout(r, 3000));
+      continue;
+    }
+    if (job.state !== 'running') return job;
+    onRunning(job);
+    await new Promise(r => setTimeout(r, 2000));
+  }
+}
+
+// mode：這次要啟動的模式；null = 頁面重新整理時接著顯示後端還在跑的工作（runningMode 是它的模式）。
+async function runPolish(mode, runningMode) {
+  const source = polishSource();
+  const src = source === 'refine' ? refinePlainText() : transcriptPlainText();
+  if (mode && !src) { toast('沒有逐字稿可潤稿'); return; }
+  const z = POLISH_UI[mode || runningMode] || POLISH_UI.fix;
+  const label = z.btn.textContent;
+  polishBusy = true;
+  syncPolishBox();
+  z.btn.textContent = '潤稿中…';
+  try {
+    if (mode) {
+      clearPolishZone(z);
+      const engine = mode === 'fix' ? polishEngine() : undefined;
+      z.status.textContent = engine === 'csc' ? '用 MacBERT 修正同音字（約數秒到 1 分鐘）…' : z.start;
+      const body = { text: src, mode, source };
+      if (engine) body.engine = engine;
+      const glossary = polishGlossary();
+      if (glossary) body.glossary = glossary;
+      await api(API.polish, body);
+    }
+    const job = await pollJob(API.polish, j => {
+      z.status.textContent = `潤稿中：已完成 ${j.done}/${j.total} 段（${Math.round(j.elapsed || 0)} 秒）…`;
+    });
+    renderPolishResult(job, mode || runningMode);
+  } catch (err) {
+    z.status.textContent = '潤稿失敗：' + (err.message || err);
+  } finally {
+    z.btn.textContent = label;
+    polishBusy = false;
+    syncPolishBox();
+  }
+}
+el.polishFixBtn.addEventListener('click', () => runPolish('fix', null));
+el.polishRewriteBtn.addEventListener('click', () => runPolish('rewrite', null));
+// 重新整理頁面時，若後端還在潤稿就接著顯示進度。
+if (!MOCK) {
+  api(API.polish).then(job => {
+    if (job) applyFixEngines(job.fix_engines);
+    if (job && job.state === 'running') runPolish(null, job.mode || 'fix');
+  }).catch(err => console.warn('polish status check failed', err));
+}
+
+// ── 高精度逐字稿＋分說話人 (SenseVoice＋CAM++，大改第 2、3 項)：錄音結束後在 Pi 的 CPU 上重新辨識整段錄音。
+//    後端是背景工作：POST /api/refine 啟動、GET 查進度；錄音一開始後端就停下 (state=stopped)。
+let refineBusy = false;
+let refineUnavailable = null;
+// 開頁時已完成的結果：要等逐字稿載入後才顯示，否則下面「沒有逐字稿就清空」會把它清掉（11-11 Playwright 實測開頁看不到結果）。
+let pendingRefine = null;
+const REFINE_PHASE = { load: '解碼錄音', asr: 'SenseVoice 辨識', diarize: '分說話人', fix: '修同音字（會議詞彙＋MacBERT）' };
+function syncRefineBox() {
+  const has = !!transcriptPlainText();
+  el.refineBox.hidden = !has;
+  const refineOff = refineAsr === REFINE_OFF;   // 設定把高精度逐字稿關了 (12-08)：不自動做，按鈕也不能按
+  el.refineBtn.disabled = !has || refineBusy || !!refineUnavailable || !!meetingBusyHint() || refineOff;
+  el.refineBtn.title = refineOff ? '高精度逐字稿已在設定關閉；要用請先在「📄 高精度逐字稿」選一個辨識引擎' : '';
+  if (!has && !refineBusy) {
+    el.refineText.textContent = '';
+    el.refineInfo.innerHTML = '';
+    el.refineStatus.textContent = refineUnavailable ? '這台裝置無法使用：' + refineUnavailable : '';
+  }
+  if (refineOff && !refineBusy && !el.refineText.textContent) {
+    el.refineStatus.textContent = '已在設定關閉：這場只有即時逐字稿（沒有分說話人、沒有自動修同音字）。要用請先在設定的「📄 高精度逐字稿」選一個辨識引擎';
+  } else if (!refineOff && el.refineStatus.textContent.startsWith('已在設定關閉')) {
+    el.refineStatus.textContent = '';
+  }
+  if (has && pendingRefine) {
+    const job = pendingRefine;
+    pendingRefine = null;
+    renderRefine(job);
+  }
+  if (has && !refineUnavailable) showBusyHint(el.refineStatus, refineBusy);
+  // 高精度逐字稿有沒有內容會決定潤稿來源能不能選它（預設選它）。
+  syncPolishSource();
+}
+document.addEventListener('ln-state', syncRefineBox);
+document.addEventListener('ln-refine-setting', syncRefineBox);
+// 後端會自動跑高精度逐字稿 (AUTO_REFINE；紀要只用 Hailo 時整理中就開始)：狀態變成 done 時看一下，
+// 在跑就接著顯示進度；整理中已經跑完 (同一場會議) 就直接顯示結果。
+document.addEventListener('ln-state', ev => {
+  if (MOCK || ev.detail !== 'done' || refineBusy) return;
+  setTimeout(() => {
+    Promise.all([api(API.refine), api(API.status)]).then(([job, st]) => {
+      if (!job || refineBusy) return;
+      if (job.state === 'running') runRefine(false);
+      else if (st && job.job && job.job === st.job && (job.state === 'done' || job.state === 'stopped')) renderRefine(job);
+    }).catch(err => console.warn('auto refine check failed', err));
+  }, 1500);
+});
+if (el.transcript) {
+  new MutationObserver(syncRefineBox).observe(el.transcript, { childList: true, characterData: true, subtree: true });
+}
+
+function renderRefine(job) {
+  if (job.state === 'error') {
+    el.refineStatus.textContent = '處理失敗：' + (job.error || '未知錯誤');
+    return;
+  }
+  if (job.state === 'idle' || !job.result) {
+    el.refineStatus.textContent = '工作已不存在（服務可能重啟），請再試一次';
+    return;
+  }
+  const r = job.result;
+  const qf = r.quick_fix || {};
+  const changed = renderRefineText(r.transcript || '', r.transcript_raw);
+  renderInfo(el.refineInfo, [['ASR', r.asr || r.engine], ['VAD', r.vad], ['分說話人', r.diarize], ['後處理', r.post],
+    ['自動修同音字', qf.status === 'done' ? `${qf.glossary_terms ? '會議詞彙＋' : ''}${qf.engine || 'MacBERT'}` : '']]);
+  const parts = [];
+  if (r.speakers) parts.push(`${r.speakers} 位說話人`);
+  if (r.audio_s) parts.push(`錄音 ${Math.round(r.audio_s)} 秒`);
+  if (r.asr_s != null) parts.push(`辨識 ${r.asr_s} 秒`);
+  if (r.diarize_s != null) parts.push(`分說話人 ${r.diarize_s} 秒`);
+  const head = job.state === 'stopped'
+    ? '錄音開始，已中止' + (r.phase === 'diarize' ? '（已辨識，未分說話人）' : '（尚未辨識完）')
+    : '完成';
+  let fixNote = '';
+  if (qf.status === 'done') {
+    fixNote = `；已自動修同音字 ${changed} 處（標色處，滑過看原字`
+      + (qf.glossary_terms ? `；依會議詞彙 ${qf.glossary_edits || 0} 處` : '；沒填會議詞彙') + '）';
+  } else if (qf.status === 'stopped') {
+    fixNote = '；錄音開始，沒有自動修同音字';
+  } else if (qf.status === 'error') {
+    fixNote = '；自動修同音字失敗，顯示原稿（' + (qf.reason || '') + '）';
+  }
+  el.refineStatus.textContent = head + (parts.length ? `：${parts.join('，')}` : '') + (r.engine && !r.asr ? `（${r.engine}）` : '') + fixNote;
+}
+
+// 自動修同音字只換字（字數、換行與原稿相同）：逐字比對標出改過的字；對不上（舊結果、沒有原稿）就只顯示文字。
+// 標色用 <mark>，textContent 仍是修正後全文（潤稿來源、複製都用它）。回傳改了幾處。
+function renderRefineText(text, raw) {
+  if (!raw || raw.length !== text.length || raw === text) {
+    el.refineText.textContent = text;
+    return 0;
+  }
+  let html = '';
+  let n = 0;
+  let i = 0;
+  while (i < text.length) {
+    let j = i;
+    const same = raw[i] === text[i];
+    while (j < text.length && (raw[j] === text[j]) === same) j += 1;
+    if (same) html += esc(text.slice(i, j));
+    else {
+      html += `<mark class="pl-rep" title="原字：${esc(raw.slice(i, j))}">${esc(text.slice(i, j))}</mark>`;
+      n += 1;
+    }
+    i = j;
+  }
+  el.refineText.innerHTML = html;
+  return n;
+}
+
+async function runRefine(start) {
+  refineBusy = true;
+  syncRefineBox();
+  const label = el.refineBtn.textContent;
+  el.refineBtn.textContent = '處理中…';
+  try {
+    if (start) {
+      el.refineText.textContent = '';
+      el.refineInfo.innerHTML = '';
+      el.refineStatus.textContent = '開始處理…';
+      await api(API.refine, {});
+    }
+    renderRefine(await pollJob(API.refine, job => {
+      el.refineStatus.textContent = `處理中：${REFINE_PHASE[job.phase] || job.phase || ''} ${job.progress || 0}%（${Math.round(job.elapsed || 0)} 秒）…`;
+    }));
+  } catch (err) {
+    el.refineStatus.textContent = '處理失敗：' + (err.message || err);
+  } finally {
+    el.refineBtn.textContent = label;
+    refineBusy = false;
+    syncRefineBox();
+  }
+}
+el.refineBtn.addEventListener('click', () => runRefine(true));
+// 開頁時：查這台能不能用；工作還在跑就接著顯示；已完成且是目前這場會議才顯示結果（不顯示上一場的）。
+if (!MOCK) {
+  Promise.all([api(API.refine), api(API.status)]).then(([job, st]) => {
+    refineUnavailable = (job && job.unavailable) || null;
+    if (refineUnavailable) el.refineStatus.textContent = '這台裝置無法使用：' + refineUnavailable;
+    const sameMeeting = !!(job && st && job.job && job.job === st.job);
+    if (job && job.state === 'running') runRefine(false);
+    else if (sameMeeting && (job.state === 'done' || job.state === 'stopped')) pendingRefine = job;
+    syncRefineBox();
+  }).catch(err => console.warn('refine status check failed', err));
+}
+
+// 每一區標出實際用的 ASR／VAD（後端依執行的路徑回報；舊紀錄沒有這些欄位就不顯示）。
+function renderInfo(target, rows) {
+  if (!target) return;
+  target.innerHTML = rows.filter(([, v]) => v).map(([k, v]) => `<b>${esc(k)}</b>：${esc(v)}`).join('<br>');
+}
+function renderTranscriptInfo(src) {
+  if (!src || !src.stt_engine) return;
+  renderInfo(el.transcriptInfo, [['ASR', src.stt_engine], ['VAD／切片', src.stt_vad], ['後處理', src.stt_post]]);
+}
+
+function handleTranscriptStream(data) {
+  if (!data || !data.transcript) return;
+  // ⚡ STT 逐段即時噴出：秒開展開卡片，即時動態滾動！
+  el.transcriptBox.hidden = false;
+  el.transcriptBox.open = true;
+  const cursor = data.is_final ? '' : ' <span class="streaming-cursor"></span>';
+  el.transcript.innerHTML = esc(data.transcript).replace(/\n\n/g, '<br><br>') + cursor;
+  try {
+    el.transcript.scrollTop = el.transcript.scrollHeight;
+  } catch (_) {}
+}
+
+function handleTranscriptReady(data) {
+  if (!data) return;
+  const liveText = data.transcript_live || data.transcript;
+  if (liveText) {
+    el.transcriptBox.hidden = false;
+    el.transcriptBox.open = true;
+    el.transcript.innerHTML = esc(liveText).replace(/\n\n/g, '<br><br>');
+    toast('🎧 逐字稿已全部聽寫完成！');
+    try {
+      el.transcriptBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch (_) {}
+  }
+  if (data.job_id) {
+    loadAudioWaveform(data.job_id);
+  }
+}
+
+function handleSummaryStream(data) {
+  if (!data || !data.accumulated) return;
+  renderStreamingMinutes(data.accumulated);
+}
+
+function renderStreamingMinutes(text) {
+  if (!text) return;
+  const html = text
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/^### (.*$)/gim, '<h4 style="margin:10px 0 4px;color:var(--op);font-size:14px">$1</h4>')
+    .replace(/^## (.*$)/gim, '<h3 style="margin:14px 0 6px;color:var(--out);border-bottom:1px solid var(--line);padding-bottom:4px;font-size:16px">$1</h3>')
+    .replace(/^\- (.*$)/gim, '<li style="margin-left:18px;line-height:1.6">$1</li>')
+    .replace(/\n/g, '<br>');
+
+  el.minutes.innerHTML = `
+    <div class="streaming-container" style="line-height:1.75">
+      <div style="font-size:12.5px;font-weight:700;color:var(--op);margin-bottom:10px;display:flex;align-items:center;gap:6px">
+        <span class="dot" style="background:#0f766e;animation:pulseGlow 1s infinite"></span> AI 即時摘要提煉中…
+      </div>
+      <div style="font-size:14.5px;color:var(--fg)">${html}<span class="streaming-cursor"></span></div>
+    </div>`;
+}
+
+function renderMinutes(r) {
+  if (!r) { el.minutes.innerHTML = '<div class="empty">還沒有紀要。</div>'; return; }
+  if ((!r.summary || !r.summary.length) && (!r.todos || !r.todos.length) && r.transcript) {
+    // 沒有辨識到人聲 (後端不出紀要，2026-12-01)：不是快速調校模式，也不要叫人按重新整理
+    const noSpeech = /^（[^）]*未能[^）]*辨識出清晰人聲語音）$/.test((r.transcript || '').trim());
+    el.minutes.innerHTML = noSpeech
+      ? '<div style="padding:14px;background:var(--set-bg);border-radius:8px;color:var(--text);font-size:14px;line-height:1.6">🔇 <b>沒有辨識到人聲</b>，所以沒有產生紀要。<br><span style="color:var(--muted);font-size:13px">可以按上方播放器試聽有沒有錄到聲音，或檢查耳麥麥克風是否靜音。</span></div>'
+      : '<div style="padding:14px;background:var(--set-bg);border-radius:8px;color:var(--text);font-size:14px;line-height:1.6">⚡ <b>快速調校模式</b>：已跳過 AI 會議總結。<br><span style="color:var(--muted);font-size:13px">完整逐字稿已展開於下方，音訊波形圖已就緒。若需生成總結可隨時點擊下方「重新整理」按鈕。</span></div>';
+    el.transcriptBox.hidden = false;
+    el.transcriptBox.open = true;
+    el.transcript.innerText = r.transcript_live || r.transcript;
+    renderTranscriptInfo(r);
+    return;
+  }
+  if (!r.summary && !r.todos) { el.minutes.innerHTML = '<div class="empty">還沒有紀要。</div>'; return; }
+  const when = r.started_at ? new Date(r.started_at) : null;
+  const meta = [when ? `${when.getMonth() + 1} 月 ${when.getDate()} 日 ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}` : '', r.duration ? fmtDurText(r.duration) : ''].filter(Boolean).join(' · ');
+  const L = minutesLabels(r.lang);
+  el.minutes.innerHTML = `
+    <div><h3>${esc(r.title || '會議')}</h3><div class="meta">${esc(meta)}</div></div>
+    <div><h4>${L.summary}</h4><ul>${(r.summary || []).map(s => `<li>${esc(s)}</li>`).join('') || '<li>—</li>'}</ul></div>
+    <div><h4>${L.todos}</h4><table><thead><tr><th>${L.item}</th><th>${L.owner}</th><th>${L.due}</th></tr></thead><tbody>
+      ${(r.todos || []).map(t => `<tr><td>${esc(t.item)}</td><td>${esc(t.owner || L.tbd)}</td><td>${esc(t.due || L.tbd)}</td></tr>`).join('') || '<tr><td colspan="3">—</td></tr>'}
+    </tbody></table></div>
+    <div><h4>${L.decisions}</h4><ul>${(r.decisions || []).map(s => `<li>${esc(s)}</li>`).join('') || '<li>—</li>'}</ul></div>`;
+  if (el.minutesInfo) renderInfo(el.minutesInfo, [['紀要模型', r.llm_backend]]);
+  if (r.transcript) {
+    el.transcriptBox.hidden = false;
+    el.transcriptBox.open = true;
+    el.transcript.innerText = r.transcript_live || r.transcript;
+    renderTranscriptInfo(r);
+  } else {
+    el.transcriptBox.hidden = true;
+  }
+}
+el.copyBtn.addEventListener('click', async () => {
+  const text = result?.markdown || '';
+  try { await navigator.clipboard.writeText(text); toast('紀要已複製'); }
+  catch (e) {
+    const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); toast('紀要已複製'); } catch (_) { toast('請長按選取複製'); } ta.remove();
+  }
+});
+
+/* ---------- 各輸出區「另存新檔」 (2026-12-01) ----------
+ * showSaveFilePicker (真正的另存對話框) 只有 https／localhost 能用；盒子是 http，走瀏覽器下載
+ * (瀏覽器開「下載前詢問儲存位置」就會跳出選資料夾)。檔頭加 BOM，Windows 記事本中文才不會亂碼。 */
+const SAVE_ZONES = {
+  minutes: {name: '會議紀要', ext: 'md'}, transcript: {name: '完整逐字稿'}, liveTr: {name: '即時翻譯'},
+  polishFixText: {name: '潤稿_修同音字'}, polishRewriteText: {name: '潤稿_重新潤稿'}, refineText: {name: '高精度逐字稿'},
+  enBox: {name: '紀要翻譯'}, trFullBox: {name: '逐字稿翻譯'}, regionTranscriptText: {name: '局部轉錄'}
+};
+function zoneText(key) {
+  if (key === 'minutes') return el.copyBtn.disabled ? '' : (result?.markdown || '');
+  const node = $(key);
+  if (!node || node.hidden || (key === 'enBox' && !node.dataset.ready)) return '';
+  const copy = node.cloneNode(true);   // 收合中的區塊 innerText 拿不到換行，自己把 <br> 換回換行
+  copy.querySelectorAll('del.pl-del').forEach(n => n.remove());   // 潤稿標示的刪掉的字不進檔案
+  copy.querySelectorAll('br').forEach(n => n.replaceWith('\n'));
+  return copy.textContent.trim();
+}
+function saveFileName(zone, now) {
+  const p = n => String(n).padStart(2, '0');
+  return `LocalNote_${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}_${p(now.getHours())}${p(now.getMinutes())}_${zone.name}.${zone.ext || 'txt'}`;
+}
+async function saveZone(key) {
+  const zone = SAVE_ZONES[key];
+  const text = zone ? zoneText(key) : '';
+  if (!text) { toast('這一區還沒有內容可以存'); return; }
+  const name = saveFileName(zone, new Date());
+  const blob = new Blob(['\ufeff' + text + '\n'], {type: (zone.ext === 'md' ? 'text/markdown' : 'text/plain') + ';charset=utf-8'});
+  if (window.showSaveFilePicker) {
+    try {
+      const handle = await window.showSaveFilePicker({suggestedName: name});
+      const writer = await handle.createWritable();
+      await writer.write(blob);
+      await writer.close();
+      toast('已存檔：' + handle.name);
+      return;
+    } catch (err) {
+      if (err.name === 'AbortError') return;   // 使用者按取消
+      console.warn('showSaveFilePicker failed, fall back to download', err);
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);   // 太早撤銷時手機瀏覽器會下載失敗
+  toast('已下載：' + name);
+}
+document.querySelectorAll('.save-btn').forEach(b => b.addEventListener('click', () => saveZone(b.dataset.save)));
+
+/* ---------- 加分項 ---------- */
+// 紀要跟著逐字稿的語言 (result.lang：zh／en)；翻譯的對象一律是紀要本身，已是目標語言時直接顯示、不呼叫 LLM。
+function minutesLabels(lang) {
+  return lang === 'en'
+    ? { summary: 'Summary', todos: 'Action Items', decisions: 'Decisions', item: 'Item', owner: 'Owner', due: 'Due', tbd: 'TBD' }
+    : { summary: '摘要', todos: '待辦', decisions: '決議', item: '事項', owner: '負責人', due: '時間', tbd: '待定' };
+}
+
+// 段落標題直接用目標語言 (小模型常不翻「【摘要】」)；負責人、期限是「-」時不寫 (原本翻成「(-)」)。
+function getMinutesSummaryForTranslation(target) {
+  if (!result) return '';
+  const L = minutesLabels(target || result.lang);
+  const blank = v => !v || v === '-' || v === '—';
+  const lines = [];
+  if (result.summary && result.summary.length) {
+    lines.push(`【${L.summary}】`);
+    result.summary.forEach(s => lines.push(`• ${s}`));
+  }
+  if (result.todos && result.todos.length) {
+    lines.push(`\n【${L.todos}】`);
+    result.todos.forEach(t => {
+      const meta = [blank(t.owner) ? '' : t.owner, blank(t.due) ? '' : t.due].filter(Boolean).join(', ');
+      lines.push(`• ${t.item}${meta ? ` (${meta})` : ''}`);
+    });
+  }
+  if (result.decisions && result.decisions.length && result.decisions[0] !== '—') {
+    lines.push(`\n【${L.decisions}】`);
+    result.decisions.forEach(d => lines.push(`• ${d}`));
+  }
+  if (lines.length > 0) return lines.join('\n');
+  if (result.markdown) {
+    return result.markdown.split('## 逐字稿')[0].split('## 完整逐字稿')[0].split('## Transcript')[0].trim();
+  }
+  return '';
+}
+
+async function translateMinutesTo(target, btn) {
+  const text = getMinutesSummaryForTranslation(target);
+  if (!text || !text.trim()) {
+    toast('目前尚無會議紀要可供翻譯，請先錄音生成紀要');
+    return;
+  }
+  el.enBox.hidden = false;           // 開始新錄音時 clearPreviousOutputs() 會把結果框藏起來 (10-15 起)，之前翻譯結果因此看不到
+  // 不再因 result.lang === target 就直接顯示原文 (2026-11-19 自測)：外語會議判成 en，紀要裡夾的德文／西文行
+  // 按 Translate to English 會原樣顯示。後端逐行判斷，已是目標語言的行照抄 (整份都是時幾乎立刻回來)。
+  btn.disabled = true;
+  let secs = 0;
+  const label = target === 'en' ? 'Translating to English' : '翻譯成中文中';
+  delete el.enBox.dataset.ready;
+  el.enBox.textContent = `${label}（樹莓派上約需 20~120 秒，已耗時 0s）…`;
+  const timer = setInterval(() => {
+    secs++;
+    el.enBox.textContent = `${label}（樹莓派上約需 20~120 秒，已耗時 ${secs}s）…`;
+  }, 1000);
+  try {
+    const r = await api(API.translate, { text, to: target }, 300000);   // 逐行翻、數字不符會重翻：紀要約 20–120 秒
+    el.enBox.textContent = r.text || '（無翻譯結果）';
+    if (r.text) el.enBox.dataset.ready = '1';
+    el.ttsBtn.disabled = false;
+  } catch (e) {
+    el.enBox.textContent = '翻譯失敗：' + e.message;
+  } finally {
+    clearInterval(timer);
+    btn.disabled = false;
+  }
+  if (el.trFullChk && el.trFullChk.checked) translateTranscriptTo(target, null);
+}
+
+// 完整逐字稿翻譯 (2026-11-19)：後端背景工作 (POST/GET /api/translate_transcript)，翻好的前段先顯示。
+// 來源：有高精度逐字稿 (每行一位說話人) 就用它，否則用即時逐字稿。target = null：頁面重新整理時接著顯示還在跑的工作。
+let trFullBusy = false;
+async function translateTranscriptTo(target, runningTo) {
+  if (trFullBusy) return;
+  const to = target || runningTo;
+  const fromRefine = !!refinePlainText();
+  const src = fromRefine ? refinePlainText() : transcriptPlainText();
+  if (target && !src) { toast('沒有逐字稿可翻譯'); return; }
+  trFullBusy = true;
+  el.trFullStatus.hidden = false;
+  el.trFullBox.hidden = false;
+  const name = to === 'en' ? 'English' : '中文';
+  try {
+    if (target) {
+      el.trFullBox.textContent = '';
+      el.trFullStatus.textContent = `完整逐字稿翻成${name}（${fromRefine ? '高精度逐字稿' : '即時逐字稿'}）準備中…`;
+      await api(API.translateTranscript, { text: src, to: target });
+    }
+    const job = await pollJob(API.translateTranscript, j => {
+      el.trFullStatus.textContent = `完整逐字稿翻成${name}：已完成 ${j.done}/${j.total} 段（${Math.round(j.elapsed || 0)} 秒）…`;
+      if (j.partial) el.trFullBox.textContent = j.partial;
+    });
+    const res = job.result || {};
+    if (job.state === 'error') {
+      el.trFullStatus.textContent = '完整逐字稿翻譯失敗：' + (job.error || '未知錯誤');
+    } else {
+      el.trFullBox.textContent = res.text || job.partial || '（無翻譯結果）';
+      const notes = [];
+      if (res.kept_units) notes.push(`${res.kept_units} 句原本就是${name}照抄`);
+      if (res.fallback_units) notes.push(`${res.fallback_units} 句翻不出來保留原文`);
+      el.trFullStatus.textContent = (job.state === 'stopped' ? '已停止（開始錄音）：未翻的段落保留原文' : `完整逐字稿翻譯完成：${res.translated_chunks}/${res.chunks} 段`)
+        + `（${Math.round(job.elapsed || 0)} 秒）` + (notes.length ? `；${notes.join('；')}` : '');
+    }
+  } catch (err) {
+    el.trFullStatus.textContent = '完整逐字稿翻譯失敗：' + (err.message || err);
+  } finally {
+    trFullBusy = false;
+  }
+}
+if (!MOCK) {
+  api(API.translateTranscript).then(job => {
+    if (job && job.state === 'running') translateTranscriptTo(null, job.to || 'en');
+  }).catch(err => console.warn('translate status check failed', err));
+}
+
+el.toZhBtn.addEventListener('click', () => translateMinutesTo('zh', el.toZhBtn));
+el.toEnBtn.addEventListener('click', () => translateMinutesTo('en', el.toEnBtn));
+
+// 朗讀輸出「耳麥／網頁」(2026-11-03)：網頁模式只在樹莓派合成，由瀏覽器播放
+let ttsTarget = (() => { try { return localStorage.getItem('localnote_tts_target') === 'web' ? 'web' : 'bt'; } catch (_) { return 'bt'; } })();
+let ttsAudio = null;
+function updateTtsTargetBtn() {
+  const b = $('ttsTargetBtn');
+  if (b) b.textContent = ttsTarget === 'web' ? '🔈 輸出：網頁' : '🔈 輸出：耳麥';
+  if (el.ttsBtn) el.ttsBtn.textContent = ttsTarget === 'web' ? '在網頁念出來' : '在耳麥念出來';
+}
+if ($('ttsTargetBtn')) $('ttsTargetBtn').addEventListener('click', () => {
+  ttsTarget = ttsTarget === 'web' ? 'bt' : 'web';
+  try { localStorage.setItem('localnote_tts_target', ttsTarget); } catch (_) {}
+  updateTtsTargetBtn();
+});
+updateTtsTargetBtn();
+
+el.ttsBtn.addEventListener('click', async () => {
+  const txt = el.enBox.textContent;
+  if (!txt || txt === '—' || txt.startsWith('翻譯') || txt.startsWith('Translating') || !txt.trim()) {
+    toast('目前無內容可朗讀');
+    return;
+  }
+  el.ttsBtn.disabled = true;
+  const web = ttsTarget === 'web';
+  if (web) {                         // 在點擊當下先解鎖播放 (iOS Safari 要求在使用者手勢內呼叫 play)
+    if (ttsAudio) ttsAudio.pause();
+    ttsAudio = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=');
+    ttsAudio.play().catch(() => {});
+  }
+  try {
+    toast(web ? '正在合成語音...' : '正在耳麥朗讀...');
+    const r = await api(API.tts, { text: txt, target: ttsTarget }, 60000);
+    if (web) {
+      if (!r.audio_url) throw new Error('沒有收到語音檔');
+      ttsAudio.src = r.audio_url;
+      await ttsAudio.play();
+      toast('網頁播放中');
+    } else {
+      toast('已送到耳麥播放');
+    }
+  } catch (e) {
+    toast('播放失敗：' + e.message);
+  } finally {
+    el.ttsBtn.disabled = false;
+  }
+});
+
+/* ---------- 網路切換 ---------- */
+el.netSwitch.addEventListener('click', async () => {
+  const to = el.netSwitch.dataset.to || 'sta';
+  if (!el.netSwitch.dataset.armed) { el.netSwitch.dataset.armed = '1'; el.netSwitch.textContent = '再按一次確認切換'; setTimeout(() => { delete el.netSwitch.dataset.armed; refreshSystem(); }, 4000); return; }
+  try { await api(API.netSwitch, { mode: to }); toast('網路切換中，頁面可能短暫斷線'); } catch (e) { toast('切換失敗：' + e.message); }
+});
+
+/* ---------- WebSocket 即時雙向推播 ---------- */
+function sendWsMessage(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(obj));
+  }
+}
+
+function stopHttpFallbackPolling() {
+  if (httpSystemInterval) { clearInterval(httpSystemInterval); httpSystemInterval = null; }
+  if (httpBtInterval) { clearInterval(httpBtInterval); httpBtInterval = null; }
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+  stopBtHubHeartbeat();
+  console.log('[WS] WebSocket 連線正常，已關閉高頻 HTTP 輪詢');
+}
+
+function startHttpFallbackPolling() {
+  if (!httpSystemInterval) {
+    refreshSystem();
+    httpSystemInterval = setInterval(refreshSystem, 2000);
+  }
+  if (!httpBtInterval) {
+    refreshBt();
+    httpBtInterval = setInterval(refreshBt, 5000);
+  }
+  if (!pollTimer) {
+    poll();
+  }
+  if (!el.viewBt.hidden) {
+    startBtHubHeartbeat();
+  }
+  console.log('[WS] 降級模式：已啟用 HTTP 備援輪詢');
+}
+
+function initWebSocket() {
+  if (window.location.search.includes('mock=1')) {
+    startHttpFallbackPolling();
+    return;
+  }
+
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const wsUrl = `${proto}//${window.location.host}/ws/status`;
+
+  try {
+    ws = new WebSocket(wsUrl);
+  } catch (err) {
+    console.warn('[WS] 初始化失敗:', err);
+    startHttpFallbackPolling();
+    scheduleWsReconnect();
+    return;
+  }
+
+  ws.onopen = () => {
+    console.log('[WS] Connected to status stream:', wsUrl);
+    wsConnected = true;
+    wsReconnectDelay = 1000;
+    stopHttpFallbackPolling();
+
+    if (!el.viewBt.hidden) {
+      sendWsMessage({ action: 'subscribe_bt_hub', enable: true });
+    }
+  };
+
+  ws.onmessage = (event) => {
+    try {
+      const msg = JSON.parse(event.data);
+      if (msg.type === 'status') {
+        handleStatusUpdate(msg.data);
+      } else if (msg.type === 'audio_ready') {
+        loadAudioWaveform(msg.data?.job_id, msg.data?.peaks, msg.data?.audio_url);
+      } else if (msg.type === 'transcript_stream') {
+        handleTranscriptStream(msg.data);
+      } else if (msg.type === 'translation_stream') {
+        if (msg.data && msg.data.text) renderLiveTranslation(msg.data.text);
+      } else if (msg.type === 'transcript_ready') {
+        handleTranscriptReady(msg.data);
+      } else if (msg.type === 'summary_stream') {
+        handleSummaryStream(msg.data);
+      } else if (msg.type === 'system') {
+        updateSystemUI(msg.data);
+      } else if (msg.type === 'bt') {
+        updateBtUI(msg.data);
+      } else if (msg.type === 'bt_hub') {
+        updateBtHubUI(msg.data);
+      } else if (msg.type === 'vu') {
+        updateVuMeter(msg.data);
+      }
+    } catch (err) {
+      console.warn('[WS] 解析訊息錯誤:', err);
+    }
+  };
+
+  ws.onerror = (err) => {
+    console.warn('[WS] 連線異常:', err);
+  };
+
+  ws.onclose = () => {
+    console.warn('[WS] 連線關閉，降級至 HTTP 輪詢');
+    wsConnected = false;
+    ws = null;
+    startHttpFallbackPolling();
+    scheduleWsReconnect();
+  };
+}
+
+function scheduleWsReconnect() {
+  if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
+  wsReconnectTimer = setTimeout(() => {
+    console.log(`[WS] 嘗試重連 (${wsReconnectDelay}ms)...`);
+    wsReconnectDelay = Math.min(wsReconnectDelay * 1.5, 10000);
+    initWebSocket();
+  }, wsReconnectDelay);
+}
+
+/* ---------- 啟動 ---------- */
+setState('idle');
+initWebSocket();
+
+/* ---------- Task 10: 註冊 Service Worker (PWA 離線支援) ---------- */
+if ('serviceWorker' in navigator && !window.location.search.includes('mock=1')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' })
+      .then(reg => {
+        console.log('[PWA] Service Worker registered with scope:', reg.scope);
+      })
+      .catch(err => {
+        console.warn('[PWA] Service Worker registration failed:', err);
+      });
+  });
+}
+
+/* ---------- 假後端（?mock=1 預覽用） ---------- */
+let M = {
+  state: 'idle', t0: 0, total: 90, job: 0,
+  connectedMac: 'E8:07:BF:22:A1:99', connectedName: 'RichChipAN',
+  mockTrusted: [
+    { mac: 'E8:07:BF:22:A1:99', name: 'RichChipAN', is_default: true, auto_connect: true, battery_level: 85, rssi: -56 },
+    { mac: '00:1B:66:88:99:AA', name: 'Sony WH-1000XM4', is_default: false, auto_connect: true, battery_level: 90, rssi: -62 },
+    { mac: '44:5C:E9:12:34:56', name: 'AirPods Pro 2', is_default: false, auto_connect: false, battery_level: 75, rssi: -70 }
+  ]
+};
+function mock(path, body) {
+  const now = Date.now();
+  if (path === API.system) return { offline: true, cpu: M.state === 'processing' ? 97 : 6, temp: M.state === 'processing' ? 52 : 44, mode: 'ap', ssid: 'raspi543_AI', host: 'localnote.local' };
+  if (path === API.bt) return { connected: !!M.connectedMac, name: M.connectedName || '' };
+  if (path === API.btStatus) {
+    const isConn = !!M.connectedMac;
+    return {
+      connected: isConn, connected_name: M.connectedName, connected_mac: M.connectedMac,
+      battery_level: isConn ? 85 : null, signal_level_pct: isConn ? 92 : 0, rssi: isConn ? -56 : null,
+      trusted_devices: M.mockTrusted.map(d => ({
+        ...d,
+        connected: d.mac === M.connectedMac
+      }))
+    };
+  }
+  if (path === API.btScan) return {
+    ok: true, count: 2, msg: '找到 2 個周圍設備',
+    devices: [
+      { mac: 'A4:C1:38:99:88:77', name: 'Bose QuietComfort 45', rssi: -58, battery_level: 70 },
+      { mac: 'B8:D5:0B:44:33:22', name: 'Jabra Evolve2 65', rssi: -72, battery_level: 45 }
+    ]
+  };
+  if (path === API.btPair) {
+    if (body?.target && !M.mockTrusted.some(d => d.mac === body.target)) {
+      M.mockTrusted.push({ mac: body.target, name: '新耳麥', is_default: false, auto_connect: true, battery_level: 80, rssi: -60 });
+    }
+    return { ok: true, msg: '已成功配對並信任設備' };
+  }
+  if (path === API.btConnect) {
+    const target = body?.target || M.mockTrusted[0]?.mac;
+    M.connectedMac = target;
+    const found = M.mockTrusted.find(d => d.mac === target);
+    M.connectedName = found ? found.name : '耳麥';
+    return { ok: true, msg: `🎧 已成功切換連線至耳麥：${M.connectedName}` };
+  }
+  if (path === API.btDisconnect) {
+    M.connectedMac = null;
+    M.connectedName = null;
+    return { ok: true, msg: '已中斷連線' };
+  }
+  if (path === API.btAuto) {
+    const d = M.mockTrusted.find(item => item.mac === body?.mac);
+    if (d) {
+      if (body.auto_connect !== undefined) d.auto_connect = !!body.auto_connect;
+      if (body.set_default) {
+        M.mockTrusted.forEach(item => item.is_default = (item.mac === body.mac));
+      }
+    }
+    return { ok: true, msg: '已更新設定' };
+  }
+  if (path === API.record) { M = { state: 'recording', t0: now, total: Math.min(body.seconds, 8), job: M.job + 1 }; return { job: 'j' + M.job }; }
+  if (path === API.regenerate) { M.state = 'processing'; M.t0 = now; M.job++; return { job: 'j' + M.job }; }
+  if (path === API.status) {
+    const e = (now - M.t0) / 1000;
+    if (M.state === 'recording') { if (e >= M.total) { M.state = 'processing'; M.t0 = now; } else return { state: 'recording', elapsed: e, total: M.total }; }
+    if (M.state === 'processing') { const e2 = (now - M.t0) / 1000; if (e2 >= 6) M.state = 'done'; else return { state: 'processing', phase: e2 < 3 ? 'transcribe' : 'summarize', progress: Math.round(e2 / 6 * 100), eta: Math.round(6 - e2), job: 'j' + M.job }; }
+    return { state: M.state, job: 'j' + M.job };
+  }
+  if (path === API.result) return { job: 'j' + M.job, title: '客戶會議', started_at: new Date().toISOString(), duration: 90, summary: ['客戶要 200 台樣機，11 月前交貨', '對單價有異議，要求降 8%', '同意先簽 50 台試單'], todos: [{ item: '發修訂報價', owner: '張三', due: '週五' }, { item: '確認樣機產能', owner: '李四', due: '下週一' }], decisions: ['先簽 50 台試單，價格按新報價'], transcript: '[00:00] 發言人1：我們這邊希望 11 月前能拿到 200 台樣機……\n[00:21] 發言人2：單價還是偏高，能不能降 8%……', transcript_live: '[00:00] 發言人1：我們這邊希望 11 月前能拿到 200 台樣機……\n[00:21] 發言人2：單價還是偏高，能不能將 8%……', stt_engine: 'Hailo-10H Whisper-Small（NPU）', stt_vad: 'Silero VAD 語音閘門（faster-whisper，最短語音 250 ms；沒有語音的切片不送 NPU）；停頓處切片 4–9.5 秒（能量最低點下刀）＋能量快篩（峰值 < 0.035 且 RMS < 0.0025 的切片不送 STT）', stt_post: 'OpenCC s2twp＋規則修正 fix_meeting_terms（日期、職稱、人名…）＋解碼迴圈清理', markdown: '# 客戶會議 · 10-07 10:50 · 1 分 30 秒\n\n## 摘要\n- 客戶要 200 台樣機，11 月前交貨\n- 對單價有異議，要求降 8%\n- 同意先簽 50 台試單\n\n## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| 發修訂報價 | 張三 | 週五 |\n| 確認樣機產能 | 李四 | 下週一 |\n\n## 決議\n先簽 50 台試單，價格按新報價' };
+  if (path === API.polish) {
+    if (body) { M.polish = { mode: body.mode, t0: now, source: body.source }; return { state: 'running', mode: body.mode, done: 0, total: 1 }; }
+    if (!M.polish) return { state: 'idle' };
+    const pe = (now - M.polish.t0) / 1000;
+    if (pe < 1.5) return { state: 'running', mode: M.polish.mode, done: 0, total: 1, elapsed: pe };
+    const fix = M.polish.mode === 'fix';
+    const segments = fix
+      ? [['eq', '[00:00] 發言人1：我們這邊希望 11 月前能拿到 200 台樣機', ''], ['ins', '。', ''], ['eq', '……\n[00:21] 發言人2：單價還是偏高，能不能', ''], ['rep', '降', '將'], ['eq', ' 8%……', '']]
+      : [['eq', '[00:00] 發言人1：', ''], ['rep', '希望在 11 月前拿到 200 台樣機。', '我們這邊希望 11 月前能拿到 200 台樣機……'], ['eq', '\n[00:21] 發言人2：單價', ''], ['del', '還是', ''], ['eq', '偏高，', ''], ['rep', '希望能降 8%。', '能不能降 8%……']];
+    return { state: 'done', mode: M.polish.mode, done: 1, total: 1, elapsed: 1.5, result: {
+      mode: M.polish.mode, chunks: 1, backend: 'CPU Ollama qwen2.5:3b-opt', source: M.polish.source, segments,
+      polished: segments.filter(x => x[0] !== 'del').map(x => x[1]).join(''),
+      diff_counts: fix ? { rep: 1, ins: 1, del: 0 } : { rep: 2, ins: 0, del: 1 }, changes: [] } };
+  }
+  if (path === API.refine) {
+    if (body) { M.refine = now; return { state: 'running', phase: 'asr', progress: 0 }; }
+    if (!M.refine) return { state: 'idle', job: 'j' + M.job };
+    return { state: 'done', job: 'j' + M.job, result: {
+      transcript: '說話人1：我們這邊希望11月前能拿到200臺樣機。\n\n說話人2：單價還是偏高，能不能降8%？', speakers: 2, audio_s: 90, asr_s: 4.2, diarize_s: 1.8,
+      engine: 'SenseVoiceSmall int8 + CAM++（sherpa-onnx，CPU）', asr: 'SenseVoiceSmall int8（sherpa-onnx，CPU 4 執行緒，語言 auto，ITN）',
+      vad: 'Silero VAD（最短靜音 0.25 s；分說話人另用 0.1 s 找句內停頓）',
+      diarize: 'CAM++ 逐句分群（門檻 0.55、群中心合併 0.8）＋滑動視窗找句內換人（1.5 s 視窗、0.75 s 步進）', post: 'OpenCC s2twp＋台灣用字修正' } };
+  }
+  if (path === API.translate) return { text: body.to === 'en' ? '# Client meeting\n\n## Summary\n- Client wants 200 sample units before November\n- Objects to unit price, asks for 8% off\n- Agrees to a 50-unit trial order first' : '（中文翻譯預覽）' };
+  if (path === API.translateTranscript) return { state: 'done', elapsed: 3, result: { chunks: 1, translated_chunks: 1, kept_units: 0, fallback_units: 0,
+    text: body && body.to === 'zh' ? '說話人1：（中文翻譯預覽）' : 'Speaker 1: Okay, let us start today\'s weekly meeting.' } };
+  if (path === API.tts) return { ok: true };
+  if (path === API.netSwitch) return { ok: true };
+  return {};
+}
+</script>
+<dialog id="fbDialog" style="max-width:560px;width:calc(100% - 32px);border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--card);color:var(--ink)">
+  <form method="dialog" id="fbForm" style="display:flex;flex-direction:column;gap:10px">
+    <b style="font-size:16px">🐞 Issue 回報</b>
+    <div style="font-size:12.5px;color:var(--muted)">會自動記下：時間、版本、目前設定、會議／錄音狀態、服務 log（前 15 分鐘）、瀏覽器錯誤。請描述你看到的問題、當時在做什麼。</div>
+    <textarea id="fbDesc" rows="5" maxlength="5000" required placeholder="例：錄到第 3 分鐘即時翻譯停住不動；按停止後紀要一直轉圈…" style="font:inherit;font-size:14px;resize:vertical"></textarea>
+    <input id="fbName" maxlength="100" placeholder="你的名字（選填）" style="font:inherit;font-size:14px">
+    <label style="font-size:13px"><input type="checkbox" id="fbTranscript"> 附上本場逐字稿（即時稿、翻譯、高精度稿、紀要）</label>
+    <label style="font-size:13px"><input type="checkbox" id="fbAudio"> 附上本場錄音最後
+      <select id="fbAudioMin" style="font:inherit;font-size:13px"><option>1</option><option>3</option><option selected>5</option><option>10</option></select> 分鐘（錄音結束後才有）</label>
+    <div style="font-size:12px;color:var(--muted)">逐字稿與錄音可能含會議內容，預設不附；只存在這台盒子上。</div>
+    <div class="row" style="gap:8px;justify-content:flex-end">
+      <button type="button" class="btn" id="fbCancel">取消</button>
+      <button type="submit" class="btn primary" id="fbSubmit">送出回報</button>
+    </div>
+    <details id="fbListBox">
+      <summary style="font-size:13px">已存的回報（下載給工程除錯）</summary>
+      <div style="margin:6px 0"><a href="/api/feedback/export.zip" id="fbExportAll">⬇️ 全部打包下載（zip）</a></div>
+      <div id="fbList" style="font-size:12.5px;max-height:220px;overflow-y:auto"></div>
+    </details>
+  </form>
+</dialog>
+<dialog id="verDialog" style="max-width:640px;width:calc(100% - 32px);border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--card);color:var(--ink)">
+  <div style="display:flex;flex-direction:column;gap:10px">
+    <div class="row" style="justify-content:space-between;align-items:center">
+      <b style="font-size:16px">🏷️ 版本</b>
+      <span>
+        <button type="button" class="btn" id="verCopy" title="複製版本、上一版與改動清單 (純文字)，貼到更新紀錄">📋 複製版本紀錄</button>
+        <button type="button" class="btn" id="verClose">關閉</button>
+      </span>
+    </div>
+    <div id="verBody" style="font-size:13.5px;max-height:70vh;overflow-y:auto">讀取中…</div>
+  </div>
+</dialog>
+<script>
+/* ---------- 版本 (2026-12-04 Andrew)：部署對上的 commit、還沒進 git 的改動、和上一版的改動說明 ---------- */
+(function () {
+  const dlg = document.getElementById('verDialog');
+  const btn = document.getElementById('btnVersion');
+  if (!dlg || !btn) return;
+  const body = document.getElementById('verBody');
+  const esc3 = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const ORDER = ['新功能', '修正', '效能', '文件', '測試', '其他'];
+  let plain = '';
+  function render(v) {
+    const rel = v.release || {};
+    const c = rel.commit || {};
+    const ch = rel.changes || {};
+    const lines = [], txt = [];
+    const sha = v.commit || c.short || 'dev';
+    lines.push(`<div style="font-size:15px"><b>版本 <code style="font-size:15px">${esc3(sha)}</code></b>
+      <span style="color:var(--muted)">${esc3(v.commit_date || c.date || '')}</span></div>`);
+    if (c.subject) lines.push(`<div style="color:var(--muted);margin-top:2px">${esc3(c.subject)}</div>`);
+    txt.push(`版本 ${sha} (${v.commit_date || c.date || ''})`);
+    if (c.subject) txt.push(`  ${c.subject}`);
+    const warn = (title, items) => `<div style="margin-top:10px;padding:8px;border:1px solid #fdba74;background:#fff7ed;border-radius:8px;color:#9a3412">
+      <b>${title}</b><ul style="margin:4px 0 0 18px;padding:0">${items.join('')}</ul></div>`;
+    if (v.mismatch) {
+      lines.push(warn('⚠️ 版本說明和程式對不上', [`<li>${esc3(v.mismatch)}</li>`]));
+      txt.push(`⚠️ ${v.mismatch}`);
+    }
+    const local = rel.local_changes || [];
+    if (local.length) {
+      lines.push(warn(`⚠️ 打包時還沒進 git 的改動 (${local.length} 檔)：版本 = ${esc3(sha)} ＋ 這些改動`,
+        local.map(x => `<li><code>${esc3(x.path)}</code> ${esc3(x.diffstat || x.status)}</li>`)));
+      txt.push(`還沒進 git 的改動：${local.map(x => x.path).join('、')}`);
+    }
+    const mod = v.modified_on_box || [];
+    if (mod.length) {
+      lines.push(warn(`⚠️ 部署後在盒子上被改過的檔案 (${mod.length})`,
+        mod.map(x => `<li><code>${esc3(x.path)}</code> ${x.state === 'missing' ? '不見了' : (x.state === 'modified' ? '內容不同' : esc3(x.state))}</li>`)));
+      txt.push(`部署後在盒子上被改過：${mod.map(x => x.path).join('、')}`);
+    }
+    if (!v.release) {
+      lines.push(`<div style="margin-top:10px;color:var(--muted)">${esc3(v.note || '沒有版本說明')}</div>`);
+    } else {
+      const prev = ch.prev_info || {};
+      if (ch.prev) {
+        lines.push(`<div style="margin-top:12px"><b>和上一版 <code>${esc3(prev.short || ch.prev)}</code></b>
+          <span style="color:var(--muted)">${esc3(prev.date || '')}</span> 比：${ch.count != null ? `${ch.count} 個更新` : ''}
+          ${Object.entries(ch.counts || {}).map(([k, n]) => `<span class="pill" style="font-size:11px;margin-left:4px">${esc3(k)} ${n}</span>`).join('')}</div>`);
+        txt.push(`上一版 ${prev.short || ch.prev}${prev.date ? ` (${prev.date})` : ''}，${ch.count || 0} 個更新：`);
+      }
+      if (ch.note) lines.push(`<div style="margin-top:6px;color:var(--muted)">${esc3(ch.note)}</div>`);
+      const groups = {};
+      (ch.commits || []).forEach(x => { (groups[x.category] = groups[x.category] || []).push(x); });
+      ORDER.filter(k => groups[k]).forEach(k => {
+        lines.push(`<div style="margin-top:8px"><b>${esc3(k)}</b><ul style="margin:4px 0 0 18px;padding:0">` +
+          groups[k].map(x => `<li style="margin:2px 0"><code>${esc3(x.short)}</code> ${esc3(x.subject)}</li>`).join('') + '</ul></div>');
+        txt.push(`[${k}]`);
+        groups[k].forEach(x => txt.push(`  ${x.short} ${x.subject}`));
+      });
+      if (rel.generated_at) lines.push(`<div style="margin-top:10px;font-size:12px;color:var(--muted)">版本說明產生於 ${esc3(rel.generated_at)}（${esc3(rel.generated_on || '')}）</div>`);
+    }
+    body.innerHTML = lines.join('');
+    plain = txt.join('\n');
+  }
+  async function load() {
+    body.textContent = '讀取中…';
+    try {
+      const r = await fetch('/api/version');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      render(await r.json());
+    } catch (e) {
+      body.textContent = '讀不到版本資訊：' + e.message;
+      plain = '';
+    }
+  }
+  btn.addEventListener('click', () => { dlg.showModal(); load(); });
+  document.getElementById('verClose').addEventListener('click', () => dlg.close());
+  document.getElementById('verCopy').addEventListener('click', async () => {
+    if (!plain) return;
+    try {
+      await navigator.clipboard.writeText(plain);
+      toast('已複製版本紀錄', 2000);
+    } catch (e) {   // 不是 https／localhost 時瀏覽器不給寫剪貼簿：改用選取文字讓使用者自己複製
+      const ta = document.createElement('textarea');
+      ta.value = plain; ta.style.cssText = 'width:100%;height:160px;margin-top:8px;font-size:12px';
+      body.appendChild(ta); ta.select();
+      toast('瀏覽器不允許自動複製，已選取文字，請按 Ctrl+C／長按複製', 4000);
+    }
+  });
+})();
+</script>
+<script>
+/* ---------- Issue 回報 (2026-11-20) ---------- */
+(function () {
+  const dlg = document.getElementById('fbDialog');
+  if (!dlg) return;
+  const $f = id => document.getElementById(id);
+  const esc2 = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  async function loadList() {
+    try {
+      const r = await fetch('/api/feedback');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const d = await r.json();
+      const rows = (d.reports || []).map(x => `<div style="padding:4px 0;border-bottom:1px solid var(--line)">
+        <a href="/api/feedback/${encodeURIComponent(x.id)}/zip">⬇️ ${esc2(x.time || x.id)}</a> ${esc2(x.name)}<br>
+        <span style="color:var(--muted)">${esc2(x.description)}</span></div>`);
+      $f('fbList').innerHTML = rows.join('') || '<span style="color:var(--muted)">還沒有回報</span>';
+    } catch (e) {
+      $f('fbList').textContent = '讀不到回報清單：' + e.message;
+    }
+  }
+  $f('btnFeedback').addEventListener('click', () => { dlg.showModal(); loadList(); });
+  $f('fbCancel').addEventListener('click', () => dlg.close());
+  $f('fbListBox').addEventListener('toggle', loadList);
+  $f('fbForm').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const desc = $f('fbDesc').value.trim();
+    if (!desc) { $f('fbDesc').focus(); return; }
+    $f('fbSubmit').disabled = true;
+    try {
+      const body = { description: desc, name: $f('fbName').value.trim(), include_transcript: $f('fbTranscript').checked,
+        include_audio: $f('fbAudio').checked, audio_minutes: Number($f('fbAudioMin').value),
+        client: { url: location.href, user_agent: navigator.userAgent, screen: `${screen.width}x${screen.height}`,
+                  errors: window.__lnErrors.slice(-50), toasts: window.__lnToasts.slice(-50) } };
+      const r = await fetch('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail ? (typeof d.detail === 'string' ? d.detail : JSON.stringify(d.detail)) : 'HTTP ' + r.status);
+      $f('fbDesc').value = '';
+      dlg.close();
+      toast('🐞 已存下回報：' + d.id, 3500);
+    } catch (e) {
+      toast('Issue 回報失敗：' + e.message, 4000);
+    } finally {
+      $f('fbSubmit').disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,118 @@
+"""多人同時連線 (12-16 Andrew：盒子可以多人同時開網頁，多人同時按會出問題)。
+
+- 誰在操作：網頁每個請求帶 X-LN-Client (瀏覽器隨機 id) 與 X-LN-Client-Name (顯示名稱，URL 編碼)；
+  WebSocket 用 query ?cid=&name=。腳本、舊頁面 (/bak01) 不帶 → 名稱「訪客」，照舊可以操作。
+- 動態通知：錄音開始／取消／提前結束、改設定時廣播 WebSocket "activity"，其他人的網頁顯示是誰做了什麼、重讀設定。
+- 同一個工作只做一次 (single flight)：兩個人同時按同一個翻譯，第二個等第一個的結果，不重複占 LLM。
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import time
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable, Dict, Hashable, Mapping, Optional, Set
+from urllib.parse import unquote
+
+_log = logging.getLogger(__name__)
+
+GUEST_NAME = "訪客"
+NAME_MAX = 24
+_CID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+_CTRL_RE = re.compile(r"[\x00-\x1f\x7f<>]")
+
+
+@dataclass(frozen=True)
+class Who:
+    cid: str = ""
+    name: str = GUEST_NAME
+
+    def as_dict(self) -> Dict[str, str]:
+        return {"cid": self.cid, "name": self.name}
+
+
+def clean_cid(raw: Optional[str]) -> str:
+    raw = (raw or "").strip()
+    return raw if _CID_RE.match(raw) else ""
+
+
+def clean_name(raw: Optional[str]) -> str:
+    """URL 解碼、拿掉控制字元與 <>、最多 NAME_MAX 字；空的回「訪客」。"""
+    try:
+        name = unquote(raw or "", errors="strict")
+    except UnicodeDecodeError:
+        name = ""
+    name = _CTRL_RE.sub("", name).strip()[:NAME_MAX].strip()
+    return name or GUEST_NAME
+
+
+def who_from(mapping: Optional[Mapping[str, str]], cid_key: str = "x-ln-client", name_key: str = "x-ln-client-name") -> Who:
+    """從 HTTP headers (Starlette Headers 不分大小寫) 或 WebSocket query params 取出 Who。"""
+    if mapping is None:
+        return Who()
+    return Who(cid=clean_cid(mapping.get(cid_key)), name=clean_name(mapping.get(name_key)))
+
+
+# ---- 動態通知 (WebSocket "activity") ----
+_pending: Set["asyncio.Task[None]"] = set()   # event loop 對 task 只有弱參照，留住到送完
+
+
+def activity_payload(kind: str, who: Who, **extra: Any) -> Dict[str, Any]:
+    return {"kind": kind, "by": who.name, "by_cid": who.cid, "ts": round(time.time(), 3), **extra}
+
+
+def announce(kind: str, who: Who, **extra: Any) -> None:
+    """廣播一筆動態給所有網頁；不等送完 (卡住的分頁最多拖 ws_manager.SEND_TIMEOUT_S，不拖慢 API 回應)。"""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return   # 不在 event loop (同步端點跑在 threadpool)：呼叫端改用 announce_threadsafe
+    from ws_manager import ws_manager
+    task = loop.create_task(ws_manager.broadcast("activity", activity_payload(kind, who, **extra)))
+    _pending.add(task)
+    task.add_done_callback(_pending.discard)
+
+
+def announce_threadsafe(loop: Optional[asyncio.AbstractEventLoop], kind: str, who: Who, **extra: Any) -> None:
+    """同步端點 (threadpool) 用：排到主 event loop 上廣播。"""
+    if loop is None or not loop.is_running():
+        return
+    from ws_manager import ws_manager
+    asyncio.run_coroutine_threadsafe(ws_manager.broadcast("activity", activity_payload(kind, who, **extra)), loop)
+
+
+# ---- 同一個工作只做一次 ----
+_inflight: Dict[Hashable, "asyncio.Future[Any]"] = {}
+
+
+def _consume(fut: "asyncio.Future[Any]") -> None:
+    if not fut.cancelled():
+        fut.exception()   # 沒有人在等時也取走例外，避免 "exception was never retrieved"
+
+
+async def single_flight(key: Hashable, factory: Callable[[], Awaitable[Any]]) -> Any:
+    """同一個 key 正在做時，後來的呼叫等同一份結果 (成功或例外都一樣)，不再做一次。"""
+    fut = _inflight.get(key)
+    if fut is not None:
+        return await asyncio.shield(fut)
+    fut = asyncio.get_running_loop().create_future()
+    fut.add_done_callback(_consume)
+    _inflight[key] = fut
+    try:
+        result = await factory()
+    except asyncio.CancelledError:
+        fut.cancel()
+        raise
+    except Exception as exc:
+        fut.set_exception(exc)
+        raise
+    else:
+        fut.set_result(result)
+        return result
+    finally:
+        _inflight.pop(key, None)
+
+
+def inflight_count() -> int:
+    return len(_inflight)

@@ -7,6 +7,7 @@ Handles real-time status push, client subscriptions, and broadcast distribution.
 import asyncio
 import json
 import logging
+import time
 from typing import Set, Dict, Any, Optional
 from fastapi import WebSocket
 _log = logging.getLogger(__name__)
@@ -32,11 +33,14 @@ class ConnectionManager:
         self._lock = asyncio.Lock()
         # 關閉逾時連線的背景 task：event loop 對 task 只有弱參照，不留住的話可能還沒關完就被回收 (N8，asyncio 文件的警告)
         self._closing: Set["asyncio.Task[None]"] = set()
+        # 每個連線是誰 (12-16 多人同時連線)：{"cid", "name", "since"}；網頁用 /ws/status?cid=&name= 帶，舊頁面沒帶＝訪客
+        self.clients: Dict[WebSocket, Dict[str, Any]] = {}
 
-    async def connect(self, websocket: WebSocket):
+    async def connect(self, websocket: WebSocket, client: Optional[Dict[str, Any]] = None):
         await websocket.accept()
         async with self._lock:
             self.active_connections.add(websocket)
+            self.clients[websocket] = {"cid": "", "name": "訪客", **(client or {}), "since": time.time()}
             self._send_locks[websocket] = asyncio.Lock()
             self.subscriptions[websocket] = {
                 "*", "system", "status", "bt", "vu",
@@ -47,9 +51,26 @@ class ConnectionManager:
     async def disconnect(self, websocket: WebSocket):
         async with self._lock:
             self.active_connections.discard(websocket)
+            self.clients.pop(websocket, None)
             self._send_locks.pop(websocket, None)
             self.subscriptions.pop(websocket, None)
         logger.info(f"[WS] Client disconnected. Active clients: {len(self.active_connections)}")
+
+    def presence(self) -> Dict[str, Any]:
+        """目前連線的人：同一個 cid (同一個瀏覽器開多個分頁) 只算一次；沒帶 cid 的每個連線各算一位訪客。
+        逾時被移除 (_drop) 的連線不另外廣播，下一次有人連上或離開時大家看到的人數才更新 (不在 broadcast 裡再 broadcast)。"""
+        people: Dict[str, Dict[str, Any]] = {}
+        for ws, info in sorted(self.clients.items(), key=lambda kv: kv[1].get("since", 0.0)):
+            if ws not in self.active_connections:
+                continue
+            key = info.get("cid") or f"ws{id(ws)}"
+            if key not in people:
+                people[key] = {"cid": info.get("cid", ""), "name": info.get("name") or "訪客", "tabs": 0}
+            people[key]["tabs"] += 1
+        return {"count": len(people), "clients": list(people.values())}
+
+    async def broadcast_presence(self) -> None:
+        await self.broadcast("presence", self.presence())
 
     def subscribe(self, websocket: WebSocket, topic: str, enable: bool = True):
         if websocket in self.subscriptions:
@@ -76,6 +97,7 @@ class ConnectionManager:
             connections = [ws for ws in connections if ws in self.active_connections]   # 已移除的不重複處理
             for ws in connections:
                 self.active_connections.discard(ws)
+                self.clients.pop(ws, None)
                 self._send_locks.pop(ws, None)
                 self.subscriptions.pop(ws, None)
         if not connections:

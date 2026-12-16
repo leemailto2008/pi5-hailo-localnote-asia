@@ -192,6 +192,42 @@ del.pl-del{color:#dc2626;text-decoration:line-through;text-decoration-color:#dc2
   .topbar{justify-content:space-between}
   .topbar-pills{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 }
+/* 12-16 錄音設定卡片 (分組、標籤與選單對齊、可收合) 與多人同時連線 */
+.card.setcard{padding:12px 18px;gap:0;border-left:4px solid var(--op)}
+.setcard summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:2px 0}
+.setcard details{border-top:0;padding-top:0}
+.set-scope{font-size:12px;color:var(--muted);background:var(--set-bg);border:1px solid var(--line);border-radius:999px;padding:1px 10px}
+.set-scope.warn{background:var(--busy-soft);border-color:var(--busy);color:var(--busy-fg);font-weight:700}
+.set-body{display:flex;flex-direction:column;gap:14px;margin-top:12px}
+.set-group{display:flex;flex-direction:column;gap:6px}
+.set-group-title{font-size:12px;font-weight:700;color:var(--set);letter-spacing:.06em;padding-left:2px}
+.set-row{display:grid;grid-template-columns:minmax(7em,34%) minmax(0,1fr);align-items:center;gap:6px 10px;padding:7px 10px;background:var(--set-bg);border:1px solid var(--line);border-radius:10px}
+.set-row>label,.set-label{font-size:13px;color:var(--fg);display:flex;flex-direction:column;line-height:1.3;min-width:0}
+.set-row>label small,.set-label small{font-size:11.5px;color:var(--muted);font-weight:400;margin-top:1px}
+.set-row select{width:100%;min-width:0;font-size:13px;min-height:36px;padding:6px 10px}
+.set-pair{display:flex;gap:6px;min-width:0}
+.set-pair select:first-child{flex:0 0 38%}
+.set-pair select:last-child{flex:1 1 0}
+.set-row .toggle-btn{justify-self:end;font-size:12.5px;min-height:34px}
+.set-value{font-size:12.5px;color:var(--fg);text-align:right;line-height:1.45;min-width:0}
+.set-note{font-size:12px;color:var(--muted);padding:0 10px;line-height:1.45}
+.set-check{font-size:12.5px;color:var(--muted);padding:2px 10px;display:flex;gap:6px;align-items:flex-start;cursor:pointer}
+.set-check input{margin-top:3px}
+@media (max-width:420px){.set-row{grid-template-columns:minmax(0,1fr)}.set-row .toggle-btn{justify-self:start}.set-value{text-align:left}}
+.owner-banner{font-size:13px;line-height:1.5;border-radius:10px;padding:8px 12px}
+.owner-banner.other{background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a}
+.owner-banner.mine{background:var(--op-soft);border:1px solid #b7dcd6;color:var(--op)}
+.presence-wrap{position:relative;display:inline-flex}
+.pill.presence{background:var(--card);border:1px solid var(--line);color:var(--set);font-size:12px;font-weight:700}
+.pill.presence.many{background:#eff6ff;border-color:#93c5fd;color:#1e40af}
+.presence-pop{position:absolute;top:calc(100% + 6px);left:0;z-index:60;width:max-content;min-width:220px;max-width:min(300px,90vw);background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 28px rgba(15,23,42,.16);padding:10px 12px;font-size:13px;white-space:normal}
+.presence-pop ul{list-style:none;margin:6px 0 8px;padding:0;display:flex;flex-direction:column;gap:4px}
+.presence-pop li{display:flex;justify-content:space-between;gap:10px}
+.presence-pop li span:last-child{color:var(--muted);font-size:12px}
+.presence-pop li.me{color:var(--op);font-weight:700}
+.presence-me{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding-top:8px}
+.presence-tip{color:var(--muted);font-size:11.5px;margin-top:6px;line-height:1.45}
+@media (max-width:600px){.presence-pop{position:fixed;left:12px;right:12px;width:auto;max-width:none}}
 </style>
 </head>
 <body>
@@ -207,6 +243,49 @@ window.__lnErrors = []; window.__lnToasts = [];
   console.error = (...a) => { keep(window.__lnErrors, 'console.error: ' + a.map(x => (x && x.message) || x).join(' ')); ce(...a); };
 })();
 </script>
+<script>
+/* 12-16 多人同時連線：每個瀏覽器一個隨機 id＋顯示名稱 (預設「裝置·兩碼」，頁首「👥」可改)。
+ * 所有 /api/ 請求自動帶 X-LN-Client／X-LN-Client-Name (名稱 URL 編碼)：後端記下這場是誰開始的、誰改了設定 (client_presence.py)。 */
+window.LN_CLIENT = (function () {
+  const rnd = () => {
+    try { return Array.from(crypto.getRandomValues(new Uint8Array(10)), x => (x % 36).toString(36)).join(''); }
+    catch (_) { return (Math.random().toString(36) + Math.random().toString(36)).replace(/[^a-z0-9]/g, '').slice(0, 10); }
+  };
+  let id = '', name = '';
+  try { id = localStorage.getItem('ln_client_id') || ''; name = localStorage.getItem('ln_client_name') || ''; } catch (_) {}
+  if (!/^[A-Za-z0-9_-]{4,40}$/.test(id)) { id = rnd(); try { localStorage.setItem('ln_client_id', id); } catch (_) {} }
+  const ua = navigator.userAgent || '';
+  const dev = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android'
+    : /Macintosh|Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '瀏覽器';
+  const autoName = dev + '·' + id.slice(0, 2).toUpperCase();
+  return {
+    id, autoName,
+    get name() { return name || autoName; },
+    setName(v) {
+      name = String(v || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24);
+      if (name === autoName) name = '';
+      try { if (name) localStorage.setItem('ln_client_name', name); else localStorage.removeItem('ln_client_name'); } catch (_) {}
+    },
+  };
+})();
+(function () {
+  const orig = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    try {
+      const url = typeof input === 'string' ? input : ((input && input.url) || '');
+      const path = url.startsWith(location.origin) ? url.slice(location.origin.length) : url;
+      if (path.startsWith('/api/')) {
+        init = Object.assign({}, init || {});
+        const h = new Headers(init.headers || (typeof input !== 'string' && input.headers) || undefined);
+        h.set('X-LN-Client', window.LN_CLIENT.id);
+        h.set('X-LN-Client-Name', encodeURIComponent(window.LN_CLIENT.name));
+        init.headers = h;
+      }
+    } catch (err) { console.warn('LN_CLIENT header', err); }
+    return orig(input, init);
+  };
+})();
+</script>
 
 <header class="topbar">
   <div style="display:flex;align-items:center;gap:10px;min-width:0">
@@ -215,6 +294,15 @@ window.__lnErrors = []; window.__lnToasts = [];
   </div>
   <span class="spacer"></span>
   <div class="topbar-pills" style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">
+    <span class="presence-wrap">
+      <button type="button" class="pill presence" id="presencePill" title="開著這個網頁的人">👥 1 人連線</button>
+      <div class="presence-pop" id="presencePop" hidden>
+        <b>正在看這台盒子的人</b>
+        <ul id="presenceList"></ul>
+        <div class="presence-me"><span>你：<b id="presenceMe"></b></span><button type="button" class="btn sm ghost" id="presenceRename">改名稱</button></div>
+        <div class="presence-tip">錄音設定是整台盒子共用的：別人改了，你的畫面會跟著更新。別人開始的錄音，提前結束或取消前會先問你。</div>
+      </div>
+    </span>
     <span class="pill net" id="netPill"><span class="dot"></span><span id="netText">檢查連線狀態…</span></span>
     <span class="pill sys" id="sysPill">盒子：—</span>
     <span class="pill npu" id="npuPill" style="display:inline-flex;background:linear-gradient(135deg,#0284c7 0%,#0369a1 100%);color:#fff;font-weight:700;box-shadow:0 2px 6px rgba(2,132,199,0.3);border:1px solid #38bdf8;cursor:help" title="AI 加速晶片 (NPU)">⚡ NPU：負載 0% · --°C</span>
@@ -240,6 +328,8 @@ window.__lnErrors = []; window.__lnToasts = [];
             <span class="spacer"></span>
             <span class="chip" id="btChip" style="cursor:pointer;" title="點擊切換至耳麥管理頁面"><span class="dot"></span><span id="btText">耳麥：檢查中</span></span>
           </div>
+          <!-- 12-16 多人同時連線：別人開始的錄音顯示是誰、什麼時候開始的 (status.owner) -->
+          <div id="ownerBanner" class="owner-banner" aria-live="polite" hidden></div>
           <div class="recwrap">
             <button class="recbtn" id="recBtn" aria-label="開始錄音"><span id="recLabel">開始錄音</span><small id="recSub"></small></button>
             <button type="button" class="langbadge" id="langBadge" aria-live="polite" title="點一下到語音語系選單" hidden></button>
@@ -263,99 +353,6 @@ window.__lnErrors = []; window.__lnToasts = [];
                 <option value="10800">3 小時</option>
                 <option value="14400">4 小時（上限）</option>
               </select>
-            </div>
-            <div class="row" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;">
-              <span style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;">
-                🧹 新錄音清空舊內容
-              </span>
-              <button type="button" class="toggle-btn active" id="btnToggleAutoClear" title="點擊切換：開啟時開始新錄音會先清空舊畫面；關閉時保留舊波形與文稿直到新結果出爐">
-                ✓ 自動清空: 開
-              </button>
-            </div>
-            <div class="row" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;">
-              <span style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;">
-                ⚡ 快速調校 (跳過 AI 總結)
-              </span>
-              <button type="button" class="toggle-btn" id="btnToggleBypassSummary" title="點擊切換：開啟後僅執行 STT 語音轉逐字稿，跳過最後 AI 生成會議摘要與待辦">
-                ✕ 跳過總結: 關 (完整總結)
-              </button>
-            </div>
-            <div class="row" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;">
-              <span style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;" id="micPrefLabel">
-                🎙️ 錄音麥克風
-              </span>
-              <button type="button" class="toggle-btn" id="btnToggleMicPref" title="點擊切換錄音麥克風偏好；偏好的不在時自動改用另一種，下一場錄音生效">
-                藍牙耳麥優先
-              </button>
-            </div>
-            <div class="row" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;row-gap:6px;max-width:100%;box-sizing:border-box;">
-              <label for="liveAsrSel" style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;white-space:nowrap" id="liveAsrLabel">
-                📝 即時逐字稿
-              </label>
-              <span style="display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;flex:1 1 300px;min-width:0;max-width:100%">
-                <select id="asrLangSel" aria-label="語音語系" title="會議講的語言；選定後即時稿、高精度稿、即時翻譯都照它，不再自動偵測。每個語系都能選任何引擎（SenseVoice 不支援法、西、馬來、阿拉伯文，選了會改用 Hailo Whisper）；下一場錄音生效" style="font:inherit;font-size:13px;max-width:42%;min-width:0;flex:0 1 auto">
-                  <option value="auto">自動偵測</option>
-                  <option value="zh">中文 (zh)</option>
-                  <option value="yue">粵語 (yue)</option>
-                  <option value="en">英文 (en)</option>
-                  <option value="ja">日文 (ja)</option>
-                  <option value="ko">韓文 (ko)</option>
-                  <option value="fr">法文 (fr)</option>
-                  <option value="es">西班牙文 (es)</option>
-                  <option value="ms">馬來文 (ms)</option>
-                  <option value="ar">阿拉伯文 (ar)</option>
-                </select>
-                <select id="liveAsrSel" title="錄音中的即時逐字稿用哪個語音辨識（四種都可選，不綁語音語系；左邊選語系：指定或自動偵測）；下一場錄音生效" style="font:inherit;font-size:13px;max-width:56%;min-width:0;flex:1 1 auto"></select>
-              </span>
-            </div>
-            <div id="liveAsrNote" hidden style="margin-top:3px;padding:0 10px;font-size:12px;color:var(--muted);text-align:right"></div>
-            <div class="row" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;row-gap:6px;max-width:100%;box-sizing:border-box;">
-              <label for="refineAsrSel" style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;white-space:nowrap" id="refineAsrLabel">
-                📄 高精度逐字稿
-              </label>
-              <span style="display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;flex:1 1 300px;min-width:0;max-width:100%">
-                <select id="refineLangSel" aria-label="高精度逐字稿的語系" title="高精度逐字稿辨識用的語系。同即時稿＝照這場錄音時的語音語系；另外指定時，錄完從頭重新辨識（不沿用即時稿的辨識結果）；下一次做高精度逐字稿生效" style="font:inherit;font-size:13px;max-width:42%;min-width:0;flex:0 1 auto">
-                  <option value="follow">同即時稿</option>
-                  <option value="auto">自動偵測</option>
-                  <option value="zh">中文 (zh)</option>
-                  <option value="yue">粵語 (yue)</option>
-                  <option value="en">英文 (en)</option>
-                  <option value="ja">日文 (ja)</option>
-                  <option value="ko">韓文 (ko)</option>
-                  <option value="fr">法文 (fr)</option>
-                  <option value="es">西班牙文 (es)</option>
-                  <option value="ms">馬來文 (ms)</option>
-                  <option value="ar">阿拉伯文 (ar)</option>
-                </select>
-                <select id="refineAsrSel" title="錄完後的高精度逐字稿用哪個語音辨識；下一次做高精度逐字稿生效" style="font:inherit;font-size:13px;max-width:56%;min-width:0;flex:1 1 auto"></select>
-              </span>
-            </div>
-            <div id="refineAsrNote" hidden style="margin-top:3px;padding:0 10px;font-size:12px;color:var(--muted);text-align:right"></div>
-            <div class="row" id="npuInfoRow" hidden style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;gap:8px;">
-              <span style="font-size:12.5px;color:var(--muted);white-space:nowrap">🧠 NPU 模型</span>
-              <span id="npuInfo" style="font-size:12.5px;color:var(--fg);text-align:right"></span>
-            </div>
-            <div class="row" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;justify-content:space-between;align-items:center;">
-              <label for="liveTrSel" style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;">
-                🌐 即時翻譯
-              </label>
-              <select id="liveTrSel" title="錄音中逐段翻譯即時逐字稿（Hailo，和預先整理紀要輪流用 NPU）；下一場錄音生效" style="font:inherit;font-size:13px">
-                <option value="auto">自動（外語→中文 (zh)、中文→英文 (en)）</option>
-                <option value="en">一律翻成英文 (en)</option>
-                <option value="zh">一律翻成中文 (zh)</option>
-                <option value="off">關閉</option>
-              </select>
-            </div>
-            <div id="liveTrAltNote" style="display:none;margin-top:2px;padding:0 10px;font-size:12px;color:var(--muted)">輪流使用 NPU：錄音中不即時翻譯、不預先整理紀要（Whisper 獨占 NPU），錄完可翻譯紀要</div>
-            <div class="row" style="margin-top:4px;padding:4px 10px;justify-content:flex-start;align-items:center;">
-              <label style="font-size:12.5px;color:var(--muted)" title="即時翻譯和錄音中預先整理紀要共用 Hailo。取消勾選：翻譯較快（中文會議中位數約 26 → 12 秒），但錄音後紀要較慢（約 1 → 2.5 分鐘）；講話很快時翻譯仍會落後">
-                <input type="checkbox" id="liveTrPremap" checked> 翻譯時錄音中先整理紀要（錄音後紀要較快）</label>
-            </div>
-            <!-- 12-14 Andrew：demo 時不好看，會議詞彙輸入框先不顯示 (display:none；要恢復改回 display:flex)。盒子上已存的詞彙照樣套用。 -->
-            <div id="glossaryBox" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;display:none;flex-direction:column;gap:4px;align-self:stretch">
-              <label for="polishGlossary" style="font-size:12.5px;color:var(--muted)">📖 會議詞彙（選填）<span id="glossaryState"></span></label>
-              <textarea id="polishGlossary" rows="2" style="font:inherit;font-size:13px;resize:vertical"
-                placeholder="人名、公司、產品、術語，用逗號或換行分隔（例：李協理、宏遠科技、韌體）。會議紀要、會後自動修同音字與潤稿都會把聽起來一樣的錯字改成這些詞；錄音前填好效果最好"></textarea>
             </div>
             <p class="hint" id="hint">戴上耳麥，按下紅色按鈕開始說。時間到自動停，盒子接著整理成紀要。</p>
           </div>
@@ -444,6 +441,107 @@ window.__lnErrors = []; window.__lnToasts = [];
               </div>
             </div>
           </div>
+        </div>
+        <!-- 12-16 Andrew：設定原本一條條塞在錄音卡片裡、欄位寬度不一 → 獨立卡片、分組、標籤與選單對齊，可收合 (記在這個瀏覽器)。
+             這些多半是整台盒子共用的設定：別人改了，選單即時更新並提示 (WebSocket activity)。 -->
+        <div class="card setcard">
+          <details id="setCard" open>
+            <summary>
+              <h2>⚙️ 錄音設定</h2>
+              <span class="set-scope" id="setScope">整台盒子共用・下一場生效</span>
+            </summary>
+            <div class="set-body">
+              <div class="set-group">
+                <div class="set-group-title">語音辨識</div>
+                <div class="set-row">
+                  <label for="asrLangSel">🗣️ 語音語系<small>這場講的語言</small></label>
+                  <select id="asrLangSel" aria-label="語音語系" title="會議講的語言；選定後即時稿、高精度稿、即時翻譯都照它，不再自動偵測。每個語系都能選任何引擎（SenseVoice 不支援法、西、馬來、阿拉伯文，選了會改用 Hailo Whisper）；下一場錄音生效">
+                  <option value="auto">自動偵測</option>
+                  <option value="zh">中文 (zh)</option>
+                  <option value="yue">粵語 (yue)</option>
+                  <option value="en">英文 (en)</option>
+                  <option value="ja">日文 (ja)</option>
+                  <option value="ko">韓文 (ko)</option>
+                  <option value="fr">法文 (fr)</option>
+                  <option value="es">西班牙文 (es)</option>
+                  <option value="ms">馬來文 (ms)</option>
+                  <option value="ar">阿拉伯文 (ar)</option>
+                </select>
+                </div>
+                <div class="set-row">
+                  <label for="liveAsrSel" id="liveAsrLabel">📝 即時逐字稿<small>錄音中邊錄邊出字</small></label>
+                  <select id="liveAsrSel" title="錄音中的即時逐字稿用哪個語音辨識（四種都可選，不綁語音語系；左邊選語系：指定或自動偵測）；下一場錄音生效"></select>
+                </div>
+                <div id="liveAsrNote" class="set-note" hidden></div>
+                <div class="set-row">
+                  <label for="refineAsrSel" id="refineAsrLabel">📄 高精度逐字稿<small>錄完重新辨識、分說話人</small></label>
+                  <span class="set-pair">
+                    <select id="refineLangSel" aria-label="高精度逐字稿的語系" title="高精度逐字稿辨識用的語系。同即時稿＝照這場錄音時的語音語系；另外指定時，錄完從頭重新辨識（不沿用即時稿的辨識結果）；下一次做高精度逐字稿生效">
+                  <option value="follow">同即時稿</option>
+                  <option value="auto">自動偵測</option>
+                  <option value="zh">中文 (zh)</option>
+                  <option value="yue">粵語 (yue)</option>
+                  <option value="en">英文 (en)</option>
+                  <option value="ja">日文 (ja)</option>
+                  <option value="ko">韓文 (ko)</option>
+                  <option value="fr">法文 (fr)</option>
+                  <option value="es">西班牙文 (es)</option>
+                  <option value="ms">馬來文 (ms)</option>
+                  <option value="ar">阿拉伯文 (ar)</option>
+                </select>
+                    <select id="refineAsrSel" title="錄完後的高精度逐字稿用哪個語音辨識；下一次做高精度逐字稿生效"></select>
+                  </span>
+                </div>
+                <div id="refineAsrNote" class="set-note" hidden></div>
+                <div class="set-row" id="npuInfoRow" hidden>
+                  <span class="set-label">🧠 NPU 模型</span>
+                  <span id="npuInfo" class="set-value"></span>
+                </div>
+              </div>
+              <div class="set-group">
+                <div class="set-group-title">即時翻譯</div>
+                <div class="set-row">
+                  <label for="liveTrSel">🌐 翻譯方向</label>
+                  <select id="liveTrSel" title="錄音中逐段翻譯即時逐字稿（Hailo，和預先整理紀要輪流用 NPU）；下一場錄音生效">
+                <option value="auto">自動（外語→中文 (zh)、中文→英文 (en)）</option>
+                <option value="en">一律翻成英文 (en)</option>
+                <option value="zh">一律翻成中文 (zh)</option>
+                <option value="off">關閉</option>
+              </select>
+                </div>
+                <div id="liveTrAltNote" class="set-note" style="display:none">輪流使用 NPU：錄音中不即時翻譯、不預先整理紀要（Whisper 獨占 NPU），錄完可翻譯紀要</div>
+                <label class="set-check" title="即時翻譯和錄音中預先整理紀要共用 Hailo。取消勾選：翻譯較快（中文會議中位數約 26 → 12 秒），但錄音後紀要較慢（約 1 → 2.5 分鐘）；講話很快時翻譯仍會落後">
+                  <input type="checkbox" id="liveTrPremap" checked> 翻譯時錄音中先整理紀要（錄音後紀要較快）</label>
+              </div>
+              <div class="set-group">
+                <div class="set-group-title">錄音與畫面</div>
+                <div class="set-row">
+                  <span class="set-label" id="micPrefLabel">🎙️ 錄音麥克風</span>
+                  <button type="button" class="toggle-btn" id="btnToggleMicPref" title="點擊切換錄音麥克風偏好；偏好的不在時自動改用另一種，下一場錄音生效">
+                藍牙耳麥優先
+              </button>
+                </div>
+                <div class="set-row">
+                  <span class="set-label">⚡ 快速調校<small>跳過 AI 總結，只出逐字稿</small></span>
+                  <button type="button" class="toggle-btn" id="btnToggleBypassSummary" title="點擊切換：開啟後僅執行 STT 語音轉逐字稿，跳過最後 AI 生成會議摘要與待辦">
+                ✕ 跳過總結: 關 (完整總結)
+              </button>
+                </div>
+                <div class="set-row">
+                  <span class="set-label">🧹 新錄音清空舊內容<small>只影響這個瀏覽器的畫面</small></span>
+                  <button type="button" class="toggle-btn active" id="btnToggleAutoClear" title="點擊切換：開啟時開始新錄音會先清空舊畫面；關閉時保留舊波形與文稿直到新結果出爐">
+                ✓ 自動清空: 開
+              </button>
+                </div>
+              </div>
+              <!-- 12-14 Andrew：demo 時不好看，會議詞彙輸入框先不顯示 (display:none；要恢復改回 display:flex)。盒子上已存的詞彙照樣套用。 -->
+            <div id="glossaryBox" style="margin-top:6px;padding:6px 10px;background:var(--set-bg);border-radius:8px;display:none;flex-direction:column;gap:4px;align-self:stretch">
+              <label for="polishGlossary" style="font-size:12.5px;color:var(--muted)">📖 會議詞彙（選填）<span id="glossaryState"></span></label>
+              <textarea id="polishGlossary" rows="2" style="font:inherit;font-size:13px;resize:vertical"
+                placeholder="人名、公司、產品、術語，用逗號或換行分隔（例：李協理、宏遠科技、韌體）。會議紀要、會後自動修同音字與潤稿都會把聽起來一樣的錯字改成這些詞；錄音前填好效果最好"></textarea>
+            </div>
+            </div>
+          </details>
         </div>
       </section>
 
@@ -813,6 +911,8 @@ const el = {
 };
 
 let state = 'idle', result = null, pollTimer = null, lastJob = null;
+// 12-16 多人同時連線 (下面「多人同時連線」區塊)：連線人數、最新一筆狀態 (含 owner)、看過的最新一場錄音 job (null＝還沒收到第一筆狀態)
+let presence = { count: 1, clients: [] }, lastStatus = null, seenRecJob = null;
 let handledDoneJob = null, doneHideTimer = null;
 let ws = null;
 let wsConnected = false;
@@ -1531,6 +1631,15 @@ function renderProgress(st) {
 
 async function handleStatusUpdate(st) {
   if (!st) return;
+  lastStatus = st;
+  if (st.state === 'recording' && st.job) {
+    // 別人開始了新的一場：清掉畫面上的上一場 (跟自己按開始一樣，照「新錄音清空舊內容」開關)；自己開始的在按鈕那裡已經清過
+    if (seenRecJob !== null && st.job !== seenRecJob && !isMine(st.owner) && autoClearOnRecord) clearPreviousOutputs();
+    seenRecJob = st.job;
+  } else if (seenRecJob === null) {
+    seenRecJob = '';
+  }
+  renderOwnerBanner(st);
   renderProgress(st);
   updateLangBadgeJob(st);
   if (st.state !== state) setState(st.state);
@@ -2073,6 +2182,8 @@ function renderLiveAsrHint(st) {
 }
 if (langBadge) {
   langBadge.addEventListener('click', () => {
+    const sc = $('setCard');
+    if (sc) sc.open = true;
     asrLangSel.scrollIntoView({ behavior: 'smooth', block: 'center' });
     asrLangSel.focus({ preventScroll: true });
   });
@@ -2372,26 +2483,28 @@ el.recBtn.addEventListener('click', async () => {
     openBtView();
     return;
   }
+  // 12-16 多人同時連線：紀要只留最近一場，新錄音會換掉大家畫面上的上一場
+  const others = Math.max(0, (presence.count || 1) - 1);
+  if (others > 0 && result && result.markdown &&
+      !confirm(`目前還有 ${others} 人連線在看。開始新錄音會換掉所有人畫面上的上一場紀要和逐字稿（盒子只留最近一場）。確定開始？`)) return;
+  const durSec = +el.dur.value;
+  el.recBtn.disabled = true;
   try {
-    el.recBtn.disabled = true;
-    const durSec = +el.dur.value;
-
-    // 依據使用者設定：若開啟清空開關，新錄音啟動時先清空上一份輸出
-    if (autoClearOnRecord) {
-      clearPreviousOutputs();
-    }
-
-    setState('recording');
-    renderProgress({ state: 'recording', elapsed: 0, total: durSec });
-    toast(bypassSummary ? '開始錄音 (調校模式: 跳過總結)' : '開始錄音');
+    // 先等後端答應才清畫面：兩個人同時按，只有一個會開始，另一個收到 409 (誰在什麼時候開始的)，畫面不會被清掉
     await api(API.record, { seconds: durSec, bypass_summary: bypassSummary });
-    if (!wsConnected) {
-      clearTimeout(pollTimer);
-      poll();
-    }
   } catch (e) {
-    toast('無法開始錄音：' + e.message);
-    setState('idle');
+    toast('無法開始錄音：' + e.message, 5000);
+    el.recBtn.disabled = false;
+    refreshStatusNow();   // 照伺服器的實際狀態顯示 (可能別人剛開始錄音)
+    return;
+  }
+  if (autoClearOnRecord) clearPreviousOutputs();   // 依使用者設定：新錄音啟動時清空上一份輸出
+  setState('recording');
+  renderProgress({ state: 'recording', elapsed: 0, total: durSec });
+  toast(bypassSummary ? '開始錄音 (調校模式: 跳過總結)' : '開始錄音');
+  if (!wsConnected) {
+    clearTimeout(pollTimer);
+    poll();
   }
 });
 
@@ -2423,6 +2536,16 @@ async function loadResult() {
 
 /* ---------- Task 11: 異步工作佇列與取消權杖 (Job Queue & Cancellation Token) ---------- */
 async function cancelActiveJob() {
+  const st = lastStatus || { state };
+  const o = st.owner;
+  let ask = '';
+  if (o && !isMine(o) && (st.state === 'recording' || st.state === 'processing')) {
+    ask = `這場是 ${ownerLabel(o)} 開始的。取消後` + (st.state === 'recording' ? '整段錄音丟掉、不會產生紀要' : '紀要停止整理')
+      + '，所有人的畫面都會停下。確定取消？';
+  } else if (st.state === 'recording') {
+    ask = '取消會丟掉這段錄音、不產生紀要。確定取消？（說完了請按「立即整理」）';
+  }
+  if (ask && !confirm(ask)) return;
   try {
     toast('正在中斷任務並釋放硬體資源...');
     await api(API.cancelJob, {});
@@ -2435,6 +2558,8 @@ async function cancelActiveJob() {
 }
 
 async function finishRecordingEarly() {
+  const o = lastStatus && lastStatus.owner;
+  if (o && !isMine(o) && !confirm(`這場錄音是 ${ownerLabel(o)} 開始的。現在結束錄音、開始整理紀要？`)) return;
   try {
     toast('⏹️ 收到提前結束指令，正在整理會議紀要...');
     if (el.btnFinishEarly) el.btnFinishEarly.disabled = true;
@@ -3458,6 +3583,145 @@ el.netSwitch.addEventListener('click', async () => {
   try { await api(API.netSwitch, { mode: to }); toast('網路切換中，頁面可能短暫斷線'); } catch (e) { toast('切換失敗：' + e.message); }
 });
 
+/* ---------- 多人同時連線 (12-16 Andrew：盒子可以多人同時開網頁，多人同時按會出問題) ----------
+ * 身分：LN_CLIENT (頁首 script)，/api/ 請求自動帶；WebSocket 用 ?cid=&name=。後端 (client_presence.py) 記下這場是誰開始的
+ * (status.owner)，開始／取消／提前結束／重新整理／改設定時廣播 "activity"，連線人數廣播 "presence"。
+ * 這裡：頁首幾人連線、別人開始的錄音標出是誰、提前結束／取消前先確認、別人改了共用設定時選單即時更新並提示。 */
+function isMine(owner) { return !!(owner && owner.cid && owner.cid === LN_CLIENT.id); }
+function ownerLabel(o) {
+  const at = o && o.since ? new Date(o.since * 1000).toTimeString().slice(0, 5) : '';
+  return ((o && o.name) || '訪客') + (at ? ' 在 ' + at : '');
+}
+function refreshStatusNow() {
+  api(API.status).then(handleStatusUpdate).catch(err => console.warn('status refresh failed', err));
+}
+function renderPresence(p) {
+  if (p && typeof p.count === 'number') presence = p;
+  const pill = $('presencePill');
+  if (!pill) return;
+  const n = Math.max(1, presence.count || 0);
+  const people = presence.clients || [];
+  pill.textContent = `👥 ${n} 人連線`;
+  pill.title = '開著這個網頁的人：' + (people.map(c => c.name + (c.cid === LN_CLIENT.id ? '（你）' : '')).join('、') || '只有你')
+    + '。點一下看名單、改你的名稱';
+  pill.classList.toggle('many', n > 1);
+  const list = $('presenceList');
+  if (list) {
+    list.innerHTML = people.map(c => {
+      const me = c.cid === LN_CLIENT.id;
+      return `<li${me ? ' class="me"' : ''}><span>${esc(c.name)}${me ? '（你）' : ''}</span><span>${c.tabs > 1 ? c.tabs + ' 個分頁' : ''}</span></li>`;
+    }).join('') || '<li><span>只有你</span><span></span></li>';
+  }
+  if (lastStatus) renderOwnerBanner(lastStatus);
+}
+function renderOwnerBanner(st) {
+  const box = $('ownerBanner');
+  if (!box) return;
+  const busy = !!st && (st.state === 'recording' || st.state === 'processing');
+  const o = st && st.owner;
+  let text = '', cls = '';
+  if (busy && o && !isMine(o)) {
+    if (st.state === 'recording') text = `👤 這場錄音是 ${ownerLabel(o)} 開始的，你可以一起看即時逐字稿。要提前結束或取消，請先跟對方確認。`;
+    else if (o.action === 'regenerate') text = `👤 ${ownerLabel(o)} 按了重新整理紀要，盒子正在整理。`;
+    else text = `👤 這場錄音是 ${ownerLabel(o)} 開始的，盒子正在整理紀要。`;
+    cls = 'other';
+  } else if (busy && isMine(o) && presence.count > 1) {
+    text = `👥 你開始的這場，另外還有 ${presence.count - 1} 人在看。`;
+    cls = 'mine';
+  }
+  if (box.textContent !== text) box.textContent = text;
+  box.className = 'owner-banner ' + cls;
+  box.hidden = !text;
+}
+function renderSetScope(s) {
+  const tag = $('setScope');
+  if (!tag) return;
+  const busy = s === 'recording' || s === 'processing';
+  tag.textContent = busy ? '這場進行中：改了下一場才生效' : '整台盒子共用・下一場生效';
+  tag.classList.toggle('warn', busy);
+}
+document.addEventListener('ln-state', e => renderSetScope(e.detail));
+
+const SHARED_SETTING_NAMES = {
+  asr_language: '語音語系', live_asr: '即時逐字稿', refine_asr: '高精度逐字稿', refine_lang: '高精度逐字稿的語系',
+  live_translate: '即時翻譯', live_translate_premap: '翻譯時錄音中先整理紀要', mic: '錄音麥克風', glossary: '會議詞彙',
+};
+function selText(id, value) {
+  const sel = $(id);
+  const o = sel && [...sel.options].find(x => x.value === String(value));
+  return o ? o.text : String(value);
+}
+function sharedSettingValue(key, value) {
+  if (key === 'asr_language') return asrLangName(value);
+  if (key === 'live_asr' || key === 'refine_asr') return value === REFINE_OFF ? '關閉' : asrEngineName(liveAsrCfg, value);
+  if (key === 'refine_lang') return selText('refineLangSel', value);
+  if (key === 'live_translate') return selText('liveTrSel', value);
+  if (key === 'live_translate_premap') return value ? '開' : '關';
+  if (key === 'mic') return value === 'usb' ? 'USB 麥克風優先' : '藍牙耳麥優先';
+  return String(value);
+}
+async function reloadGlossary() {
+  if (!el.polishGlossary) return;
+  try {
+    const res = await api(API.glossary);
+    el.polishGlossary.value = (res && res.text) || '';
+    try { localStorage.setItem(POLISH_GLOSSARY_KEY, el.polishGlossary.value); } catch (_) {}
+  } catch (err) { console.warn('glossary reload failed', err); }
+}
+async function reloadSharedSetting(key) {
+  if (key === 'asr_language') await loadAsrLanguage();
+  else if (key === 'live_asr' || key === 'refine_asr' || key === 'refine_lang') await loadLiveAsr();
+  else if (key === 'live_translate' || key === 'live_translate_premap') await loadLiveTranslate();
+  else if (key === 'mic') await loadMicPref();
+  else if (key === 'glossary') await reloadGlossary();
+}
+async function handleActivity(a) {
+  if (!a || a.by_cid === LN_CLIENT.id) return;   // 自己做的，按的時候已經有提示
+  const who = a.by || '訪客';
+  if (a.kind === 'config') {
+    await reloadSharedSetting(a.key);
+    if (a.key === 'glossary') toast(`📖 ${who} 更新了會議詞彙`, 4000);
+    else toast(`⚙️ ${who} 把「${SHARED_SETTING_NAMES[a.key] || a.key}」改成 ${sharedSettingValue(a.key, a.value)}（整台盒子共用，下一場生效）`, 5000);
+  } else if (a.kind === 'record_start') {
+    toast(`🎙️ ${who} 開始錄音（${fmtDurText(a.seconds || 0)}）`, 4000);
+  } else if (a.kind === 'cancel') {
+    toast(`⛔ ${who} 取消了這場${a.was === 'recording' ? '錄音' : '紀要整理'}`, 6000);
+  } else if (a.kind === 'finish') {
+    toast(`⏹️ ${who} 提前結束錄音，開始整理紀要`, 4500);
+  } else if (a.kind === 'regenerate') {
+    toast(`🔄 ${who} 重新整理紀要中`, 4000);
+  }
+}
+
+const setCardEl = $('setCard');
+if (setCardEl) {
+  try { if (localStorage.getItem('ln_setcard_open') === '0') setCardEl.open = false; } catch (_) {}
+  setCardEl.addEventListener('toggle', () => { try { localStorage.setItem('ln_setcard_open', setCardEl.open ? '1' : '0'); } catch (_) {} });
+}
+const presencePill = $('presencePill'), presencePop = $('presencePop');
+if (presencePill && presencePop) {
+  presencePill.addEventListener('click', ev => {
+    ev.stopPropagation();
+    presencePop.hidden = !presencePop.hidden;
+    // 手機上改成貼齊螢幕左右 (CSS position:fixed)，高度接在按鈕下面
+    presencePop.style.top = innerWidth <= 600 ? Math.round(presencePill.getBoundingClientRect().bottom + 6) + 'px' : '';
+    const me = $('presenceMe');
+    if (me) me.textContent = LN_CLIENT.name;
+  });
+  document.addEventListener('click', ev => { if (!presencePop.hidden && !presencePop.contains(ev.target)) presencePop.hidden = true; });
+  const rename = $('presenceRename');
+  if (rename) rename.addEventListener('click', () => {
+    const v = prompt('你的名稱（其他人的畫面會看到，例如：Andrew、會議室 iPad）；留空＝用裝置名稱', LN_CLIENT.name);
+    if (v === null) return;
+    LN_CLIENT.setName(v);
+    presencePop.hidden = true;
+    toast('你的名稱：' + LN_CLIENT.name);
+    if (ws) { try { ws.close(); } catch (err) { console.warn('ws close', err); } }   // 重新連線，別人看到新名稱
+  });
+}
+renderPresence();
+renderSetScope(state);
+
 /* ---------- WebSocket 即時雙向推播 ---------- */
 function sendWsMessage(obj) {
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -3498,7 +3762,7 @@ function initWebSocket() {
   }
 
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const wsUrl = `${proto}//${window.location.host}/ws/status`;
+  const wsUrl = `${proto}//${window.location.host}/ws/status?cid=${encodeURIComponent(LN_CLIENT.id)}&name=${encodeURIComponent(LN_CLIENT.name)}`;
 
   try {
     ws = new WebSocket(wsUrl);
@@ -3543,6 +3807,10 @@ function initWebSocket() {
         updateBtHubUI(msg.data);
       } else if (msg.type === 'vu') {
         updateVuMeter(msg.data);
+      } else if (msg.type === 'presence') {
+        renderPresence(msg.data);
+      } else if (msg.type === 'activity') {
+        handleActivity(msg.data);
       }
     } catch (err) {
       console.warn('[WS] 解析訊息錯誤:', err);

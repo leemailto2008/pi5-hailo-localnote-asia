@@ -1,0 +1,186 @@
+"""12-16 Andrew：盒子可以多人同時開網頁，多人同時按會出問題。
+身分 (client_presence)、連線人數 (ws_manager.presence)、這場是誰開始的 (status.owner)、同時按開始只有一個成功 (409)、
+錄音中動藍牙／網路回 409、同一份翻譯只做一次、/bak01 舊版面。"""
+import asyncio
+import json
+import os
+
+import pytest
+
+os.environ.setdefault("XDG_RUNTIME_DIR", "/run/user/1000")
+
+from fastapi import HTTPException  # noqa: E402
+from starlette.datastructures import Headers  # noqa: E402
+from starlette.requests import Request  # noqa: E402
+
+import client_presence as cp  # noqa: E402
+import main as main_mod  # noqa: E402
+import meeting_minutes as mm  # noqa: E402
+import ws_manager as wm  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def make_request(cid: str = "", name: str = "") -> Request:
+    headers = []
+    if cid:
+        headers.append((b"x-ln-client", cid.encode()))
+    if name:
+        headers.append((b"x-ln-client-name", name.encode()))
+    return Request({"type": "http", "method": "POST", "path": "/", "headers": headers, "query_string": b""})
+
+
+# ---- 身分 ----
+def test_who_from_headers_decodes_and_sanitizes():
+    who = cp.who_from(Headers({"X-LN-Client": "abc_123", "X-LN-Client-Name": "%E6%9C%83%E8%AD%B0%E5%AE%A4%20iPad"}))
+    assert who == cp.Who(cid="abc_123", name="會議室 iPad")
+    assert cp.who_from(None) == cp.Who()
+    assert cp.clean_cid("../x") == "" and cp.clean_cid("a" * 41) == ""
+    assert cp.clean_name("") == cp.GUEST_NAME
+    assert cp.clean_name("%3Cb%3Ehi%3C%2Fb%3E\x07") == "b" + "hi" + "/b"   # 拿掉 <> 與控制字元
+    assert len(cp.clean_name("x" * 100)) == cp.NAME_MAX
+    assert cp.clean_name("%E6%9C") == cp.GUEST_NAME                        # 壞掉的 UTF-8 → 訪客
+
+
+# ---- 同一個工作只做一次 ----
+def test_single_flight_coalesces_concurrent_calls():
+    calls = []
+
+    async def work():
+        calls.append(1)
+        await asyncio.sleep(0.05)
+        return {"text": "ok"}
+
+    async def scenario():
+        a, b = await asyncio.gather(cp.single_flight("k", work), cp.single_flight("k", work))
+        c = await cp.single_flight("k", work)   # 做完之後再呼叫＝重新做
+        return a, b, c
+
+    a, b, c = run(scenario())
+    assert a == b == c == {"text": "ok"} and len(calls) == 2
+    assert cp.inflight_count() == 0
+
+
+def test_single_flight_shares_exception():
+    async def boom():
+        await asyncio.sleep(0.02)
+        raise RuntimeError("LLM down")
+
+    async def scenario():
+        return await asyncio.gather(cp.single_flight("e", boom), cp.single_flight("e", boom), return_exceptions=True)
+
+    r1, r2 = run(scenario())
+    assert isinstance(r1, RuntimeError) and isinstance(r2, RuntimeError)
+    assert cp.inflight_count() == 0
+
+
+# ---- 連線人數 ----
+class FakeWS:
+    def __init__(self):
+        self.sent = []
+
+    async def accept(self):
+        pass
+
+    async def send_text(self, payload: str):
+        self.sent.append(payload)
+
+    async def close(self, code: int = 1000):
+        pass
+
+
+def test_presence_counts_people_not_tabs():
+    async def scenario():
+        m = wm.ConnectionManager()
+        a1, a2, b, g1, g2 = FakeWS(), FakeWS(), FakeWS(), FakeWS(), FakeWS()
+        await m.connect(a1, {"cid": "aaa1", "name": "Andrew"})
+        await m.connect(a2, {"cid": "aaa1", "name": "Andrew"})     # 同一個瀏覽器第二個分頁
+        await m.connect(b, {"cid": "bbb2", "name": "iPhone·BB"})
+        await m.connect(g1)                                        # 舊頁面沒帶身分＝各算一位訪客
+        await m.connect(g2)
+        p = m.presence()
+        await m.broadcast_presence()
+        await m.disconnect(g2)
+        return p, m.presence(), json.loads(b.sent[-1])
+
+    p, after, msg = run(scenario())
+    assert p["count"] == 4
+    assert p["clients"][0] == {"cid": "aaa1", "name": "Andrew", "tabs": 2}
+    assert [c["name"] for c in p["clients"]].count("訪客") == 2
+    assert after["count"] == 3
+    assert msg["type"] == "presence" and msg["data"]["count"] == 4
+
+
+# ---- 這場是誰開始的、同時按開始 ----
+def test_start_record_busy_raises_with_owner():
+    job = mm.MeetingJobManager()
+    job.status = mm.JobStatus(state="recording", job="m_1")
+    job.job_owner = {"cid": "aaa1", "name": "Andrew", "since": 1797390000.0, "action": "record"}
+    with pytest.raises(mm.JobBusyError, match="Andrew 在 .* 開始"):
+        run(job.start_record(60, owner={"cid": "bbb2", "name": "iPhone·BB"}))
+    payload = job.status_payload()
+    assert payload["owner"]["name"] == "Andrew" and payload["state"] == "recording"
+    job.job_owner = {}
+    assert job.status_payload()["owner"] is None
+
+
+def test_record_endpoint_returns_409_when_busy(monkeypatch):
+    fake = mm.MeetingJobManager()
+    fake.status = mm.JobStatus(state="processing", job="m_1")
+    fake.job_owner = {"cid": "aaa1", "name": "Andrew", "since": 1797390000.0, "action": "record"}
+    monkeypatch.setattr(mm, "minutes_manager", fake)
+    with pytest.raises(HTTPException) as ei:
+        run(main_mod.post_demo_record(main_mod.DemoRecordRequest(seconds=60), make_request("bbb2", "iPhone")))
+    assert ei.value.status_code == 409 and "Andrew" in ei.value.detail and "整理" in ei.value.detail
+
+
+def test_cancel_and_finish_say_who(monkeypatch):
+    job = mm.MeetingJobManager()
+    monkeypatch.setattr(job, "notify_status_update", lambda: None)
+    job.status = mm.JobStatus(state="recording", job="m_1")
+    res = run(job.finish_recording_early(by="iPhone·BB"))
+    assert res["status"] == "finishing_early" and job.status.msg.startswith("⏹️ iPhone·BB 按了提前結束")
+    run(job.cancel_current_job(by="iPhone·BB"))
+    assert job.status.state == "idle" and "iPhone·BB" in job.status.msg
+    run(job.cancel_current_job())
+    assert job.status.msg == "任務已由使用者手動中斷取消。"   # 腳本／舊頁面沒帶身分：照舊
+
+
+# ---- 錄音中不能動藍牙／網路 ----
+def test_bt_and_network_refused_while_recording(monkeypatch):
+    import voice_streaming
+    monkeypatch.setattr(voice_streaming, "is_any_recording_active", lambda: True)
+    for call in (lambda: main_mod.scan_bt_devices(),
+                 lambda: main_mod.disconnect_bt_device(),
+                 lambda: main_mod.connect_bt_device(None),
+                 lambda: main_mod.pair_bt_device(main_mod.BTPairRequest(target="AA:BB:CC:DD:EE:FF")),
+                 lambda: main_mod.remove_bt_device(main_mod.BTRemoveRequest(mac="AA:BB:CC:DD:EE:FF")),
+                 lambda: main_mod.post_demo_net_switch(main_mod.DemoNetSwitchRequest(mode="ap"))):
+        with pytest.raises(HTTPException) as ei:
+            call()
+        assert ei.value.status_code == 409
+
+
+# ---- 頁面 ----
+def test_bak01_page_and_presence_endpoint():
+    resp = main_mod.get_bak01_ui()
+    body = resp.body.decode("utf-8")
+    assert resp.status_code == 200 and "bak01" in body and 'id="recBtn"' in body
+    assert "LN_CLIENT" not in body                         # 舊版面原樣，只改標題
+    assert main_mod.get_presence()["count"] >= 0
+
+
+def test_ui_has_multi_client_pieces():
+    html = open(os.path.join(ROOT, "code_dispatcher", "ui.html"), encoding="utf-8").read()
+    for needle in ("window.LN_CLIENT", "X-LN-Client", "X-LN-Client-Name", "/ws/status?cid=",
+                   "msg.type === 'presence'", "msg.type === 'activity'", 'id="presencePill"', 'id="ownerBanner"',
+                   'id="setCard"', "function handleActivity", "function renderOwnerBanner", "refreshStatusNow();"):
+        assert needle in html, needle
+    # 開始錄音：後端答應後才清畫面 (兩人同時按，輸的那個畫面不被清掉)
+    click = html[html.index("el.recBtn.addEventListener('click'"):]
+    click = click[:click.index("\n});")]
+    assert click.index("await api(API.record") < click.index("clearPreviousOutputs()")

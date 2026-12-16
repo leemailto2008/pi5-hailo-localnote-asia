@@ -1088,12 +1088,28 @@ def parse_markdown_minutes(raw_text: str) -> Dict[str, Any]:
     }
 
 
+class JobBusyError(ValueError):
+    """盒子正在錄音或整理，不能再開一個工作 (API 回 409)。"""
+
+
+def _owner_text(owner: Dict[str, Any]) -> str:
+    """「iPhone·K3 在 10:32 開始」；沒有記錄是誰開始的回空字串。"""
+    if not owner:
+        return ""
+    since = owner.get("since")
+    at = time.strftime("%H:%M", time.localtime(since)) if since else ""
+    return f"{owner.get('name') or '訪客'}{' 在 ' + at if at else ''} 開始"
+
+
 class MeetingJobManager:
     """Singleton manager controlling the state machine and pipeline execution."""
 
     def __init__(self):
         self.status = JobStatus()
         self.result: Optional[MeetingResult] = None
+        # 這一場是誰開始的 (12-16 多人同時連線)：{"cid", "name", "since", "action"}；狀態推播帶著 (status_payload)，
+        # 其他人的網頁顯示「這場由 X 開始」，提前結束／取消別人的錄音要先確認。腳本沒帶身分＝訪客。
+        self.job_owner: Dict[str, Any] = {}
         self._current_task: Optional[asyncio.Task] = None
         self._record_task: Optional[asyncio.Task] = None
         self._chunk_worker_task: Optional[asyncio.Task] = None
@@ -1187,11 +1203,22 @@ class MeetingJobManager:
         if self.result:
             save_last_meeting(self.result.model_dump(), {"msg": self.status.msg, "metrics": self.status.metrics})
 
+    def status_payload(self) -> Dict[str, Any]:
+        """推給網頁的狀態：JobStatus＋這一場是誰開始的 (owner；沒有記錄時 None)。"""
+        data = self.status.model_dump()
+        data["owner"] = dict(self.job_owner) if self.job_owner else None
+        return data
+
+    def busy_detail(self) -> str:
+        who = _owner_text(self.job_owner)
+        what = "錄音" if self.status.state == "recording" else "整理"
+        return f"盒子正在{what}{'（' + who + '）' if who else ''}，請等這場結束或先取消。"
+
     def notify_status_update(self):
         """Notify WebSocket subscribers of status update safely across async and worker threads."""
         try:
             from ws_manager import ws_manager
-            coro = ws_manager.broadcast("status", self.status.model_dump())
+            coro = ws_manager.broadcast("status", self.status_payload())
             try:
                 loop = asyncio.get_running_loop()
                 loop.create_task(coro)
@@ -1254,7 +1281,7 @@ class MeetingJobManager:
             _log.debug("meeting_minutes.py:702 略過：%s", _exc)
         return "sta"
 
-    async def cancel_current_job(self) -> Dict[str, Any]:
+    async def cancel_current_job(self, by: Optional[str] = None) -> Dict[str, Any]:
         """
         Instantly abort active recording or inference job and release hardware resources.
         Task 11: 異步工作佇列與取消權杖 (Job Queue & Cancellation Token)
@@ -1318,7 +1345,7 @@ class MeetingJobManager:
             elapsed=0.0,
             total=0.0,
             eta=0.0,
-            msg="任務已由使用者手動中斷取消。"
+            msg=f"任務已由 {by} 手動中斷取消。" if by else "任務已由使用者手動中斷取消。"
         )
         self.notify_status_update()
         return {"status": "cancelled", "message": "任務已成功取消並釋放資源"}
@@ -1334,7 +1361,7 @@ class MeetingJobManager:
             self.status.metrics.pop("live_asr_loading", None)
             self.notify_status_update()
 
-    async def finish_recording_early(self) -> Dict[str, Any]:
+    async def finish_recording_early(self, by: Optional[str] = None) -> Dict[str, Any]:
         """
         Gracefully finish recording early, preserve all captured audio and immediately proceed to STT and minutes generation.
         """
@@ -1343,14 +1370,17 @@ class MeetingJobManager:
 
         print("[MeetingMinutes] finish_recording_early requested.")
         self._finish_early_event.set()
-        self.status.msg = "⏹️ 收到提前結束指令，正在封存已錄音訊並整理紀要..."
+        self.status.msg = (f"⏹️ {by} 按了提前結束" if by else "⏹️ 收到提前結束指令") + "，正在封存已錄音訊並整理紀要..."
         self.notify_status_update()
         return {"status": "finishing_early", "message": "已成功提早結束錄音，正在結算音訊與生成會議紀要"}
 
-    async def start_record(self, duration_sec: int, bypass_summary: Optional[bool] = None) -> str:
-        """Validate and spawn recording background task."""
+    async def start_record(self, duration_sec: int, bypass_summary: Optional[bool] = None,
+                           owner: Optional[Dict[str, Any]] = None) -> str:
+        """Validate and spawn recording background task.
+        檢查與設定狀態之間沒有 await：兩個人同時按開始，只有一個會開始，另一個拿到 JobBusyError (409)。"""
         if self.status.state in ("recording", "processing"):
-            raise ValueError(f"盒子目前正處於 {self.status.state} 狀態，請等待完成或點擊取消。")
+            raise JobBusyError(self.busy_detail())
+        self.job_owner = {**(owner or {"cid": "", "name": "訪客"}), "since": time.time(), "action": "record"}
 
         # 單次請求的 bypass_summary 只作用於本次錄音，不覆寫全域設定 (全域設定僅由 /api/config/bypass_summary 修改)。
         # 2026-10-22：舊行為會把一次性的 bypass=true 寫回全域，導致之後從 UI 發起的錄音都被跳過 AI 總結。
@@ -2299,7 +2329,7 @@ class MeetingJobManager:
             if self._live_tr is not None:
                 self._live_tr.resume()   # 沒走到紀要的路徑 (不出紀要、例外)：別讓即時翻譯一直停著
 
-    async def regenerate(self) -> str:
+    async def regenerate(self, owner: Optional[Dict[str, Any]] = None) -> str:
         """Regenerate meeting summary from existing transcript without recording again."""
         if not self.result or not self.result.transcript:
             raise ValueError("目前沒有可重新整理的逐字稿紀錄，請先錄音。")
@@ -2307,7 +2337,8 @@ class MeetingJobManager:
             raise ValueError("這段錄音沒有辨識到人聲，無法整理紀要。")
 
         if self.status.state in ("recording", "processing"):
-            raise ValueError("盒子目前正忙碌中，請稍候再試。")
+            raise JobBusyError(self.busy_detail())
+        self.job_owner = {**(owner or {"cid": "", "name": "訪客"}), "since": time.time(), "action": "regenerate"}
 
         job_id = self.result.job or f"m_{int(time.time())}"
         self.status = JobStatus(
