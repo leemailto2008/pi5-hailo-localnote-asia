@@ -334,7 +334,7 @@
 - **多人同時連線 (12-16 Andrew，a7a1ebd)**：網頁每個瀏覽器一個 id＋名稱，`/api/` 請求自動帶 `X-LN-Client`／`X-LN-Client-Name` (URL 編碼)、WebSocket 帶 `?cid=&name=` (`client_presence.py`)；腳本與舊頁面不帶＝「訪客」照常可用。
   `status.owner`＝這場是誰開始的 (`MeetingJobManager.job_owner`；推狀態一律用 `status_payload()`，不要再直接 `status.model_dump()`)；忙碌時 `/api/record`、`/api/regenerate` 回 **409** (原本 400)。
   錄音中藍牙 scan／pair／connect／disconnect／remove、網路切換、局部轉錄 (`/api/transcribe/region`，另外同時只跑一個) 回 409；
-  舊的語音 API (`/api/voice/stream/start`／`record`／`record_and_transcribe`) 與會議錄音互相 409 (同一支麥克風)。開始／取消／提前結束／重新整理／改設定廣播 WebSocket `activity`、連線人數 `presence` (`GET /api/presence`)。
+  舊的語音 API (`/api/voice/stream/start`／`record`／`record_and_transcribe`) 與會議錄音互相 409 (同一支麥克風)。開始／取消／提前結束／重新整理／改設定廣播 WebSocket `activity`、連線人數 `presence` (`GET /api/presence`；連線推播逾時被移除時只標 `presence_dirty`，由 `ws_telemetry_loop` 1.5 s 內補廣播，不在 broadcast 裡再 broadcast)。
   `/api/translate` 同一份紀要同時翻只做一次 (`single_flight`)；潤稿／逐字稿翻譯／高精度逐字稿已在跑時 409 寫是誰按的 (`SingleJob.start(..., by=)`、`_job_busy_detail`)。
   改版前的首頁留在 `/bak01` (`ui_bak01.html`，deploy_on_pi.sh 有裝)。e2e 帶 `X-LN-Client: e2e` (網頁顯示「e2e 自動測試」)。
   12-16 晚實測多人旁觀：PC 模擬 6 人 (`tools/ws_viewers.py <人數> <分鐘> [host]`，WebSocket＋錄音中每 2.5 s 打 /api/status，每人約 13 則推播/秒) 時錄藍牙 SV 中文 10 分，
