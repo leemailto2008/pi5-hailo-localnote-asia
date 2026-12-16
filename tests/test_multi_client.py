@@ -230,3 +230,18 @@ def test_legacy_voice_capture_refused_while_recording(monkeypatch):
     with pytest.raises(HTTPException) as ei:
         run(main_mod.post_demo_record(main_mod.DemoRecordRequest(seconds=60), make_request("aaa1", "Andrew")))
     assert ei.value.status_code == 409 and ei.value.detail == main_mod.MIC_BUSY_DETAIL
+
+
+def test_toast_duration_follows_message_length():
+    """409 的說明較長：toast 顯示時間至少照字數 (node 跑 ui.html 裡的 toastMs)。"""
+    import re
+    import shutil
+    import subprocess
+    if shutil.which("node") is None:
+        pytest.skip("沒有 node")
+    html = open(os.path.join(ROOT, "code_dispatcher", "ui.html"), encoding="utf-8").read()
+    fn = re.search(r"function toastMs\(msg, ms\) \{.*?\}$", html, re.M).group(0)
+    out = subprocess.run(["node", "-e", fn + "console.log([toastMs('開始錄音', 1800), toastMs('x'.repeat(45), 1800),"
+                          " toastMs('x'.repeat(500), 1800), toastMs('短', 5000)].join(','))"],
+                         capture_output=True, text=True, check=True).stdout.strip()
+    assert out == "1800,4350,8000,5000"

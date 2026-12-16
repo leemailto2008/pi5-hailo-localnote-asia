@@ -1022,7 +1022,9 @@ async function api(path, body, timeoutMs = 15000) {
     throw err;
   }
 }
-function toast(msg, ms = 1800) { try { window.__lnKeep(window.__lnToasts, msg); } catch (_) {} el.toast.textContent = msg; el.toast.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.toast.classList.remove('show'), ms); }
+// 12-16：錯誤說明變長 (409 會寫是誰、為什麼不能做)，固定 1.8 秒讀不完 → 顯示時間至少照字數 (每字約 70 ms，最長 8 秒)
+function toastMs(msg, ms) { return Math.max(ms, Math.min(8000, 1200 + 70 * String(msg || '').length)); }
+function toast(msg, ms = 1800) { ms = toastMs(msg, ms); try { window.__lnKeep(window.__lnToasts, msg); } catch (_) {} el.toast.textContent = msg; el.toast.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.toast.classList.remove('show'), ms); }
 function fmt(s) {
   s = Math.max(0, Math.round(s));
   const p2 = n => String(n).padStart(2, '0');
