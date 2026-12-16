@@ -53,11 +53,14 @@ def test_set_name_cuts_by_code_point_and_stays_encodable():
         "out.a = LN_CLIENT.name; out.aenc = encodeURIComponent(LN_CLIENT.name).length > 0;"
         "LN_CLIENT.setName(" + json.dumps(emoji * 20) + "); out.b = LN_CLIENT.name;"
         "LN_CLIENT.setName(" + json.dumps(emoji * 30) + "); out.c = LN_CLIENT.name;"
+        "LN_CLIENT.setName('  ' + 'x'.repeat(24)); out.d = LN_CLIENT.name;"
         "console.log(JSON.stringify(out));")
     assert r["a"] == "你" * 23 + emoji and r["aenc"]          # 24 個 code point，emoji 完整
     assert r["b"] == emoji * 20                                # 20 個 emoji 全留 (原本只留 12)
     assert r["c"] == emoji * 24                                # 和後端 NAME_MAX 同樣以 code point 算
     assert len(r["c"]) == cp.NAME_MAX
+    # 前面的空白先去掉再切 (和後端 clean_name 一樣)：留 24 個字，不是 22 (P194 Mac 網頁突變「拿掉切前 .trim()」存活)
+    assert r["d"] == "x" * 24 and cp.clean_name("  " + "x" * 24) == "x" * 24
 
 
 def test_stored_name_is_cleaned_on_load():
