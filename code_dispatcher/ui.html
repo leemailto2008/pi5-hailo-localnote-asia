@@ -272,7 +272,8 @@ window.LN_CLIENT = (function () {
     id, autoName,
     get name() { return name || autoName; },
     setName(v) {
-      name = String(v || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24);
+      // 和後端 client_presence._CTRL_RE／NAME_MAX 同一套 (控制字元、<>、雙向／零寬等騙人字元；最多 24 字)
+      name = String(v || '').replace(/[\u0000-\u001f\u007f-\u009f<>\u061c\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, '').trim().slice(0, 24);
       if (name === autoName) name = '';
       try { if (name) localStorage.setItem('ln_client_name', name); else localStorage.removeItem('ln_client_name'); } catch (_) {}
     },

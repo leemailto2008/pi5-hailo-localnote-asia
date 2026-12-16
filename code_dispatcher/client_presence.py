@@ -20,7 +20,10 @@ _log = logging.getLogger(__name__)
 GUEST_NAME = "訪客"
 NAME_MAX = 24
 _CID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
-_CTRL_RE = re.compile(r"[\x00-\x1f\x7f<>]")
+# 名稱會顯示在別人的網頁上 (頁首名單、「這場由 ○○ 開始」、提示)：拿掉 C0／DEL／C1 控制字元、<>，
+# 以及會讓顯示順序或內容騙人的字元 (12-17 P194 Mac 抽查)：雙向控制 (U+061C、U+200E／200F、U+202A–202E、U+2066–2069)、
+# 行／段分隔 (U+2028／2029)、零寬空白 (U+200B) 與 BOM (U+FEFF)。ZWJ／ZWNJ (U+200C／200D) 保留：emoji 組合與部分文字要用。
+_CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f<>\u061c\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff]")
 
 
 @dataclass(frozen=True)
@@ -33,12 +36,13 @@ class Who:
 
 
 def clean_cid(raw: Optional[str]) -> str:
+    """前後空白先去掉 (12-17 決定：' abc ' 也算 abc；瀏覽器產生的 id 本來就沒有空白)，再只收 [A-Za-z0-9_-]{1,40}。"""
     raw = (raw or "").strip()
     return raw if _CID_RE.match(raw) else ""
 
 
 def clean_name(raw: Optional[str]) -> str:
-    """URL 解碼、拿掉控制字元與 <>、最多 NAME_MAX 字；空的回「訪客」。"""
+    """URL 解碼、拿掉控制字元、<> 與雙向／零寬等騙人字元 (_CTRL_RE)、最多 NAME_MAX 字；空的回「訪客」。"""
     try:
         name = unquote(raw or "", errors="strict")
     except UnicodeDecodeError:

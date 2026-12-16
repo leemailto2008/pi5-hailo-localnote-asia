@@ -319,3 +319,22 @@ def test_telemetry_loop_rebroadcasts_presence_when_dirty():
     import inspect
     src = inspect.getsource(main_mod.ws_telemetry_loop)
     assert "if ws_manager.presence_dirty:" in src and "await ws_manager.broadcast_presence()" in src
+
+
+def test_clean_name_strips_spoofing_characters():
+    """12-17 P194 Mac 抽查：雙向控制 (例 U+202E 讓名單顯示順序反轉)、C1 控制、行分隔、零寬空白、BOM 要拿掉；ZWJ 保留 (emoji 組合)。"""
+    assert cp.clean_name("%E2%80%AEevil") == "evil"                      # U+202E RLO
+    for ch in ("\u202a", "\u202b", "\u202c", "\u202d", "\u2066", "\u2067", "\u2068", "\u2069",
+               "\u200e", "\u200f", "\u061c", "\u2028", "\u2029", "\u200b", "\ufeff", "\x85", "\x9f"):
+        assert cp.clean_name("a" + ch + "b") == "ab", repr(ch)
+    family = "\U0001F468\u200d\U0001F469\u200d\U0001F467"
+    assert cp.clean_name(family) == family                               # ZWJ emoji 不動
+
+
+def test_name_max_matches_browser():
+    """後端 NAME_MAX 和網頁 LN_CLIENT.setName 的 slice(0, 24) 要一致 (P194 突變 NAME_MAX=25 存活)；網頁的字元清單和後端一樣。"""
+    assert cp.NAME_MAX == 24
+    html = open(os.path.join(ROOT, "code_dispatcher", "ui.html"), encoding="utf-8").read()
+    assert ".trim().slice(0, 24);" in html
+    for frag in (r"\u007f-\u009f", r"\u202e", r"\u2066-\u2069", r"\ufeff"):
+        assert frag in html, frag
