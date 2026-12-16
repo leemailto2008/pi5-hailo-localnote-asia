@@ -179,7 +179,8 @@ def test_ui_has_multi_client_pieces():
     for needle in ("window.LN_CLIENT", "X-LN-Client", "X-LN-Client-Name", "/ws/status?cid=",
                    "msg.type === 'presence'", "msg.type === 'activity'", 'id="presencePill"', 'id="ownerBanner"',
                    'id="setCard"', "function handleActivity", "function renderOwnerBanner", "refreshStatusNow();",
-                   "api('/api/presence').then(renderPresence)"):
+                   "api('/api/presence').then(renderPresence)",
+                   "if (!wsConnected) { loadLiveAsr(); loadLiveTranslate(); loadMicPref(); }"):
         assert needle in html, needle
     # 開始錄音：後端答應後才清畫面 (兩人同時按，輸的那個畫面不被清掉)
     click = html[html.index("el.recBtn.addEventListener('click'"):]

@@ -2251,7 +2251,12 @@ if (asrLangSel) {
 }
 if (!MOCK) {
   loadAsrLanguage();
-  const syncAsrLanguage = () => { if (!document.hidden) loadAsrLanguage(); };
+  // 沒有 WebSocket (備援輪詢) 時收不到別人改設定的 activity 推播：其他共用設定也跟著每 10 秒重讀 (12-16 多人同時連線)
+  const syncAsrLanguage = () => {
+    if (document.hidden) return;
+    loadAsrLanguage();
+    if (!wsConnected) { loadLiveAsr(); loadLiveTranslate(); loadMicPref(); }
+  };
   setInterval(syncAsrLanguage, 10000);
   document.addEventListener('visibilitychange', syncAsrLanguage);
 }
