@@ -3155,7 +3155,6 @@ let pendingRefine = null;
 const REFINE_PHASE = { load: '解碼錄音', asr: 'SenseVoice 辨識', diarize: '分說話人', fix: '修同音字（會議詞彙＋MacBERT）' };
 function syncRefineBox() {
   const has = !!transcriptPlainText();
-  el.refineBox.hidden = !has;
   const refineOff = refineAsr === REFINE_OFF;   // 設定把高精度逐字稿關了 (12-08)：不自動做，按鈕也不能按
   el.refineBtn.disabled = !has || refineBusy || !!refineUnavailable || !!meetingBusyHint() || refineOff;
   el.refineBtn.title = refineOff ? '高精度逐字稿已在設定關閉；要用請先在「📄 高精度逐字稿」選一個辨識引擎' : '';
@@ -3174,6 +3173,8 @@ function syncRefineBox() {
     pendingRefine = null;
     renderRefine(job);
   }
+  // 12-16 Andrew：設定關閉時整塊不顯示 (和即時逐字稿等其他區很容易混)；這場已經有高精度稿結果、或正在做，就照常顯示
+  el.refineBox.hidden = !has || (refineOff && !refineBusy && !el.refineText.textContent);
   if (has && !refineUnavailable) showBusyHint(el.refineStatus, refineBusy);
   // 高精度逐字稿有沒有內容會決定潤稿來源能不能選它（預設選它）。
   syncPolishSource();

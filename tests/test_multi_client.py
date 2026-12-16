@@ -283,3 +283,10 @@ def test_live_translate_not_called_realtime():
     visible = re.sub(r"//[^\n]*|/\*.*?\*/|<!--.*?-->", "", html, flags=re.S)   # 只看畫面上的字，不看註解
     assert "即時翻譯" not in visible
     assert '<div class="set-group-title">錄音中翻譯</div>' in html and "比講話晚十幾秒到幾分鐘" in html
+
+
+def test_refine_box_hidden_when_refine_off():
+    """12-16 Andrew：高精度逐字稿設定關閉時，輸出區那一塊也不顯示 (已有結果或正在做時照常顯示)。"""
+    html = open(os.path.join(ROOT, "code_dispatcher", "ui.html"), encoding="utf-8").read()
+    assert "el.refineBox.hidden = !has || (refineOff && !refineBusy && !el.refineText.textContent);" in html
+    assert html.count("el.refineBox.hidden =") == 1
