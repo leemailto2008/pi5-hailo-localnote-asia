@@ -101,6 +101,8 @@ import client_presence  # noqa: E402
 # 12-16 多人同時連線：錄音中動到藍牙或網路，正在錄的那個人整場就壞了 (HCI 指令會讓 SCO 掉包，見 CLAUDE.md 重點一)
 BT_RECORDING_DETAIL = "錄音中不能搜尋、配對、連線或中斷耳麥（會讓正在錄的聲音斷掉）；等這場錄完再做。"
 NET_RECORDING_DETAIL = "錄音中不能切換網路（所有人的網頁都會斷線）；等這場錄完再切。"
+# 舊的語音 API 與會議錄音用同一個麥克風：同時開兩個收音，兩邊的聲音都會斷斷續續 (錄音中也不能跑 CPU 辨識，重點一)
+MIC_BUSY_DETAIL = "麥克風正在錄另一段（會議錄音或語音串流）；等它結束再開始。"
 
 
 def _refuse_while_recording(detail: str) -> None:
@@ -1106,6 +1108,7 @@ async def start_voice_stream(req: VoiceRecordRequest) -> Dict[str, Any]:
     Records via ffmpeg while simultaneously cutting 6s chunks and transcribing in background.
     """
     from voice_streaming import create_streaming_session
+    _refuse_while_recording(MIC_BUSY_DETAIL)
     session = create_streaming_session(duration_sec=req.duration_sec, base_dir=AUDIO_CACHE_DIR)
     started = await session.start()
     if not started:
@@ -1160,6 +1163,7 @@ async def record_only_endpoint(req: VoiceRecordRequest) -> Dict[str, Any]:
     import asyncio
     from voice_pipeline import record_audio_from_mic
 
+    _refuse_while_recording(MIC_BUSY_DETAIL)
     record_id = uuid.uuid4().hex[:8]
     raw_ogg = os.path.join(AUDIO_CACHE_DIR, f"rec_{record_id}.ogg")
     mp3_file = f"rec_{record_id}.mp3"
@@ -1274,6 +1278,7 @@ async def record_and_transcribe(req: VoiceRecordRequest) -> Dict[str, Any]:
     import asyncio
     from voice_pipeline import record_audio_from_mic, speech_to_text
 
+    _refuse_while_recording(MIC_BUSY_DETAIL)
     record_id = uuid.uuid4().hex[:8]
     raw_ogg = os.path.join(AUDIO_CACHE_DIR, f"rec_{record_id}.ogg")
     mp3_file = f"rec_{record_id}.mp3"
@@ -2089,7 +2094,10 @@ def get_demo_bt() -> Dict[str, Any]:
 async def post_demo_record(req: DemoRecordRequest, request: Request) -> Dict[str, Any]:
     """Start fixed-duration recording and pipeline job. 已經在錄音／整理時回 409 (detail 寫是誰在什麼時候開始的)。"""
     from meeting_minutes import minutes_manager, JobBusyError
+    from voice_streaming import is_any_recording_active
     who = client_presence.who_from(request.headers)
+    if minutes_manager.status.state not in ("recording", "processing") and is_any_recording_active():
+        raise HTTPException(status_code=409, detail=MIC_BUSY_DETAIL)   # 舊的語音串流正在錄
     try:
         job_id = await minutes_manager.start_record(req.seconds, bypass_summary=req.bypass_summary, owner=who.as_dict())
     except JobBusyError as e:

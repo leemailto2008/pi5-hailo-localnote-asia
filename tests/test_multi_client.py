@@ -214,3 +214,19 @@ def test_region_transcribe_refused_while_recording_or_busy(monkeypatch):
 
     err = run(busy())
     assert err.status_code == 409 and err.detail == main_mod.REGION_BUSY_DETAIL
+
+
+def test_legacy_voice_capture_refused_while_recording(monkeypatch):
+    """舊的語音 API 與會議錄音搶同一個麥克風：錄音中 409；舊的語音串流在錄時，會議錄音也 409。"""
+    import voice_streaming
+    monkeypatch.setattr(voice_streaming, "is_any_recording_active", lambda: True)
+    req = main_mod.VoiceRecordRequest()
+    for fn in (main_mod.start_voice_stream, main_mod.record_only_endpoint, main_mod.record_and_transcribe):
+        with pytest.raises(HTTPException) as ei:
+            run(fn(req))
+        assert ei.value.status_code == 409 and ei.value.detail == main_mod.MIC_BUSY_DETAIL
+    fake = mm.MeetingJobManager()
+    monkeypatch.setattr(mm, "minutes_manager", fake)   # 會議沒在錄 (idle)，但語音串流在錄
+    with pytest.raises(HTTPException) as ei:
+        run(main_mod.post_demo_record(main_mod.DemoRecordRequest(seconds=60), make_request("aaa1", "Andrew")))
+    assert ei.value.status_code == 409 and ei.value.detail == main_mod.MIC_BUSY_DETAIL
