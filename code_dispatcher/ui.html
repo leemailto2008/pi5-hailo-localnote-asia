@@ -466,7 +466,7 @@ window.LN_CLIENT = (function () {
                 <div class="set-group-title">語音辨識</div>
                 <div class="set-row">
                   <label for="asrLangSel">🗣️ 語音語系<small>這場講的語言</small></label>
-                  <select id="asrLangSel" aria-label="語音語系" title="會議講的語言；選定後即時稿、高精度稿、即時翻譯都照它，不再自動偵測。每個語系都能選任何引擎（SenseVoice 不支援法、西、馬來、阿拉伯文，選了會改用 Hailo Whisper）；下一場錄音生效">
+                  <select id="asrLangSel" aria-label="語音語系" title="會議講的語言；選定後即時稿、高精度稿、錄音中翻譯都照它，不再自動偵測。每個語系都能選任何引擎（SenseVoice 不支援法、西、馬來、阿拉伯文，選了會改用 Hailo Whisper）；下一場錄音生效">
                   <option value="auto">自動偵測</option>
                   <option value="zh">中文 (zh)</option>
                   <option value="yue">粵語 (yue)</option>
@@ -510,18 +510,18 @@ window.LN_CLIENT = (function () {
                 </div>
               </div>
               <div class="set-group">
-                <div class="set-group-title">即時翻譯</div>
+                <div class="set-group-title">錄音中翻譯</div>
                 <div class="set-row">
-                  <label for="liveTrSel">🌐 翻譯方向</label>
-                  <select id="liveTrSel" title="錄音中逐段翻譯即時逐字稿（Hailo，和預先整理紀要輪流用 NPU）；下一場錄音生效">
+                  <label for="liveTrSel">🌐 翻譯方向<small>逐字稿出字後才逐段翻，比講話晚十幾秒到幾分鐘</small></label>
+                  <select id="liveTrSel" title="錄音中把即時逐字稿逐段翻譯 (Hailo，和預先整理紀要輪流用 NPU)；要等那段逐字稿出來才翻，比講話晚十幾秒，講得快或外語翻中文會晚到幾分鐘；下一場錄音生效">
                 <option value="auto">自動（外語→中文 (zh)、中文→英文 (en)）</option>
                 <option value="en">一律翻成英文 (en)</option>
                 <option value="zh">一律翻成中文 (zh)</option>
                 <option value="off">關閉</option>
               </select>
                 </div>
-                <div id="liveTrAltNote" class="set-note" style="display:none">輪流使用 NPU：錄音中不即時翻譯、不預先整理紀要（Whisper 獨占 NPU），錄完可翻譯紀要</div>
-                <label class="set-check" title="即時翻譯和錄音中預先整理紀要共用 Hailo。取消勾選：翻譯較快（中文會議中位數約 26 → 12 秒），但錄音後紀要較慢（約 1 → 2.5 分鐘）；講話很快時翻譯仍會落後">
+                <div id="liveTrAltNote" class="set-note" style="display:none">輪流使用 NPU：錄音中不翻譯、不預先整理紀要（Whisper 獨占 NPU），錄完可翻譯紀要</div>
+                <label class="set-check" title="錄音中翻譯和預先整理紀要共用 Hailo。取消勾選：翻譯較快（中文會議中位數約 26 → 12 秒），但錄音後紀要較慢（約 1 → 2.5 分鐘）；講話很快時翻譯仍會落後">
                   <input type="checkbox" id="liveTrPremap" checked> 翻譯時錄音中先整理紀要（錄音後紀要較快）</label>
               </div>
               <div class="set-group">
@@ -705,7 +705,7 @@ window.LN_CLIENT = (function () {
             <div class="transcript" id="transcript"></div>
           </details>
           <details id="liveTrBox" hidden>
-            <summary>即時翻譯（錄音中逐段翻，Hailo）</summary>
+            <summary>錄音中翻譯（逐字稿出字後才逐段翻，比講話晚）</summary>
             <div class="row save-row"><span class="spacer"></span><button type="button" class="btn ghost save-btn" data-save="liveTr">💾 另存新檔</button></div>
             <div class="transcript" id="liveTr"></div>
           </details>
@@ -1989,8 +1989,8 @@ function renderNpuInfo(npu, live) {
   npuLlmResident = npu.mode === 'alternate' && !npuTrWhisper && !!live && !!live.cpu && !live.probe && !live.unknown;
   if (npu.mode === 'alternate' && npuTrWhisper) {
     // 12-04 demo：錄音中的 Whisper 兼做即時翻譯 (Whisper 內建翻譯，只翻成英文)；即時稿用 SenseVoice
-    text = `${npu.whisper} ↔ ${npu.llm}（輪流使用 NPU；即時翻譯：${npu.whisper}，只翻成英文）`;
-    title = `錄音中 ${npu.whisper} 獨占 NPU 做即時翻譯（Whisper 內建翻譯，中文和其他外語一律翻成英文；語系選英文時照抄）；`
+    text = `${npu.whisper} ↔ ${npu.llm}（輪流使用 NPU；錄音中翻譯：${npu.whisper}，只翻成英文）`;
+    title = `錄音中 ${npu.whisper} 獨占 NPU 做錄音中翻譯（Whisper 內建翻譯，中文和其他外語一律翻成英文；語系選英文時照抄）；`
       + `錄完放開 Whisper、載入 ${npu.llm} 寫紀要（載入約 1 分鐘）。即時稿建議用 SenseVoice。`;
   } else if (npu.mode === 'alternate' && live && live.cpu && !live.probe && !live.unknown) {
     // 即時稿在 CPU 上 (SenseVoice＋固定語系，或 Qwen3-ASR)：錄音中用不到 Whisper，LLM 一直常駐 NPU，錄完直接寫紀要
@@ -2003,10 +2003,10 @@ function renderNpuInfo(npu, live) {
     text = `${npu.whisper} ↔ ${npu.llm}（輪流使用 NPU）`;
     const use = live && live.probe ? '比對是不是外語（即時稿用 SenseVoice）' : '出即時稿';
     title = `錄音中 ${npu.whisper} 獨占 NPU ${use}；錄完放開 Whisper、載入 ${npu.llm} 寫紀要（載入約 1 分鐘）。`
-      + '輪流模式下錄音中不能即時翻譯、不預先整理紀要。';
+      + '輪流模式下錄音中不能翻譯、不預先整理紀要。';
   } else if (npu.llm_live) {
     text = `${npu.whisper}＋${npu.llm_live}（錄音中）→ ${npu.llm}（紀要）`;
-    title = `共用 NPU：錄音中 ${npu.llm_live} 做即時翻譯，錄完換成 ${npu.llm} 寫紀要（換模型約 1 分鐘）`;
+    title = `共用 NPU：錄音中 ${npu.llm_live} 做錄音中翻譯，錄完換成 ${npu.llm} 寫紀要（換模型約 1 分鐘）`;
   } else {
     text = `${npu.whisper}＋${npu.llm}（共用 NPU）`;
     title = 'Whisper 與 LLM 同時常駐 NPU';
@@ -2034,8 +2034,8 @@ function applyNpuModeToLiveTr() {
   const trBlocked = alt && !npuTrWhisper && !npuLlmResident;
   if (sel.dataset.title === undefined) sel.dataset.title = sel.title || '';
   sel.disabled = trBlocked;
-  sel.title = trBlocked ? '輪流使用 NPU 時錄音中不能即時翻譯（Whisper 獨占 NPU）；即時稿改用 SenseVoice（固定語系）或 Qwen3-ASR 就能選'
-    : (alt && npuTrWhisper ? '即時翻譯用錄音中的 Whisper（一律翻成英文；語系選英文時照抄原文）'
+  sel.title = trBlocked ? '輪流使用 NPU 時錄音中不能翻譯（Whisper 獨占 NPU）；即時稿改用 SenseVoice（固定語系）或 Qwen3-ASR 就能選'
+    : (alt && npuTrWhisper ? '錄音中翻譯用 Whisper（一律翻成英文；語系選英文時照抄原文）'
       : (alt ? '輪流模式：即時稿在 CPU 上跑、LLM 留在 NPU，可以邊錄邊翻，但用的是寫紀要的大模型、翻得比講話慢，會越錄越落後、沒翻完的錄完才補上（12-08 實測：英文→中文 5.6 分鐘錄完時 28 段只翻完 16 段、落後從 17 秒增加到約 2.5 分鐘；中文→英文 3 分鐘內落後從 12 秒增加到 77 秒；紀要時間不受影響）。要跟得上請用共用 NPU 模式；這個模式預設關'
         : sel.dataset.title));
   const note = $('liveTrAltNote');
@@ -2136,9 +2136,9 @@ if (liveTrSel) {
       });
       const data = await r.json();
       if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
-      toast(target === 'off' ? '🌐 下一場錄音不做即時翻譯' : '🌐 下一場錄音的即時翻譯：' + liveTrSel.options[liveTrSel.selectedIndex].text);
+      toast(target === 'off' ? '🌐 下一場錄音不做錄音中翻譯' : '🌐 下一場的錄音中翻譯：' + liveTrSel.options[liveTrSel.selectedIndex].text);
     } catch (e) {
-      toast('切換即時翻譯失敗：' + e.message);
+      toast('切換錄音中翻譯失敗：' + e.message);
       loadLiveTranslate();
     }
   });
@@ -3401,7 +3401,7 @@ el.copyBtn.addEventListener('click', async () => {
  * showSaveFilePicker (真正的另存對話框) 只有 https／localhost 能用；盒子是 http，走瀏覽器下載
  * (瀏覽器開「下載前詢問儲存位置」就會跳出選資料夾)。檔頭加 BOM，Windows 記事本中文才不會亂碼。 */
 const SAVE_ZONES = {
-  minutes: {name: '會議紀要', ext: 'md'}, transcript: {name: '完整逐字稿'}, liveTr: {name: '即時翻譯'},
+  minutes: {name: '會議紀要', ext: 'md'}, transcript: {name: '完整逐字稿'}, liveTr: {name: '錄音中翻譯'},
   polishFixText: {name: '潤稿_修同音字'}, polishRewriteText: {name: '潤稿_重新潤稿'}, refineText: {name: '高精度逐字稿'},
   enBox: {name: '紀要翻譯'}, trFullBox: {name: '逐字稿翻譯'}, regionTranscriptText: {name: '局部轉錄'}
 };
@@ -3680,7 +3680,7 @@ document.addEventListener('ln-state', e => renderSetScope(e.detail));
 
 const SHARED_SETTING_NAMES = {
   asr_language: '語音語系', live_asr: '即時逐字稿', refine_asr: '高精度逐字稿', refine_lang: '高精度逐字稿的語系',
-  live_translate: '即時翻譯', live_translate_premap: '翻譯時錄音中先整理紀要', mic: '錄音麥克風', glossary: '會議詞彙',
+  live_translate: '錄音中翻譯', live_translate_premap: '翻譯時錄音中先整理紀要', mic: '錄音麥克風', glossary: '會議詞彙',
 };
 function selText(id, value) {
   const sel = $(id);
@@ -3996,7 +3996,7 @@ function mock(path, body) {
   <form method="dialog" id="fbForm" style="display:flex;flex-direction:column;gap:10px">
     <b style="font-size:16px">🐞 Issue 回報</b>
     <div style="font-size:12.5px;color:var(--muted)">會自動記下：時間、版本、目前設定、會議／錄音狀態、服務 log（前 15 分鐘）、瀏覽器錯誤。請描述你看到的問題、當時在做什麼。</div>
-    <textarea id="fbDesc" rows="5" maxlength="5000" required placeholder="例：錄到第 3 分鐘即時翻譯停住不動；按停止後紀要一直轉圈…" style="font:inherit;font-size:14px;resize:vertical"></textarea>
+    <textarea id="fbDesc" rows="5" maxlength="5000" required placeholder="例：錄到第 3 分鐘錄音中翻譯停住不動；按停止後紀要一直轉圈…" style="font:inherit;font-size:14px;resize:vertical"></textarea>
     <input id="fbName" maxlength="100" placeholder="你的名字（選填）" style="font:inherit;font-size:14px">
     <label style="font-size:13px"><input type="checkbox" id="fbTranscript"> 附上本場逐字稿（即時稿、翻譯、高精度稿、紀要）</label>
     <label style="font-size:13px"><input type="checkbox" id="fbAudio"> 附上本場錄音最後

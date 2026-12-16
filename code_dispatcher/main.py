@@ -1825,7 +1825,7 @@ async def set_live_translate_config(req: LiveTranslateRequest, request: Request)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except OSError as e:
-        raise HTTPException(status_code=500, detail=f"無法儲存即時翻譯設定：{e}")
+        raise HTTPException(status_code=500, detail=f"無法儲存錄音中翻譯設定：{e}")
     client_presence.announce("config", client_presence.who_from(request.headers),
                              key="live_translate" if req.target is not None else "live_translate_premap",
                              value=req.target if req.target is not None else req.premap)

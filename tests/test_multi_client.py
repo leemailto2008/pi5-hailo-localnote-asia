@@ -274,3 +274,12 @@ def test_background_job_busy_says_who(monkeypatch):
         run(main_mod.post_translate_transcript(main_mod.TranscriptTranslateRequest(text="今天開會", to="en"),
                                                make_request("aaa1", "Andrew")))
     assert ei.value.status_code == 409 and ei.value.detail == "已有逐字稿翻譯在進行中，請稍候"
+
+
+def test_live_translate_not_called_realtime():
+    """12-16 Andrew：「即時翻譯」容易和即時逐字稿搞混，而且逐字稿出字後才翻、晚很久 → 網頁上叫「錄音中翻譯」並寫明會晚。"""
+    import re
+    html = open(os.path.join(ROOT, "code_dispatcher", "ui.html"), encoding="utf-8").read()
+    visible = re.sub(r"//[^\n]*|/\*.*?\*/|<!--.*?-->", "", html, flags=re.S)   # 只看畫面上的字，不看註解
+    assert "即時翻譯" not in visible
+    assert '<div class="set-group-title">錄音中翻譯</div>' in html and "比講話晚十幾秒到幾分鐘" in html
