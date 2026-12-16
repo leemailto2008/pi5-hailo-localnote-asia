@@ -337,6 +337,8 @@
   舊的語音 API (`/api/voice/stream/start`／`record`／`record_and_transcribe`) 與會議錄音互相 409 (同一支麥克風)。開始／取消／提前結束／重新整理／改設定廣播 WebSocket `activity`、連線人數 `presence` (`GET /api/presence`)。
   `/api/translate` 同一份紀要同時翻只做一次 (`single_flight`)；潤稿／逐字稿翻譯／高精度逐字稿已在跑時 409 寫是誰按的 (`SingleJob.start(..., by=)`、`_job_busy_detail`)。
   改版前的首頁留在 `/bak01` (`ui_bak01.html`，deploy_on_pi.sh 有裝)。e2e 帶 `X-LN-Client: e2e` (網頁顯示「e2e 自動測試」)。
+  12-16 晚實測多人旁觀：PC 模擬 6 人 (`.cc_scratch/verify/ws_viewers.py`，WebSocket＋錄音中每 2.5 s 打 /api/status，每人約 13 則推播/秒) 時錄藍牙 SV 中文 10 分，
+  到達 99.9%、補靜音 0.1%、CER 在單場起伏內 (1.76% vs 同晚無旁觀 1.16%、前一晚 2.06%)，Pi 負載 0.2–0.5，推播／HTTP 錯誤 0。
 - **Qwen3-ASR 模型要完整才算可用**（`qwen_worker.safetensors_problem`）：antirez 的 `download_model.sh` 不續傳、斷線不報錯；
   .228 Wi-Fi 弱時 4.4 GB 下到一半就停，改用 `curl -C - --retry`（`.cc_scratch/qwenasr/resume_large_228.sh`）。
 - **Qwen3-ASR 英文把數字寫成字（thirty seats、Twenty-two、six percent）**（12-08）：評分的事實比對要兩邊做 `en_num_norm`（`scoring.fact_hits`）；
