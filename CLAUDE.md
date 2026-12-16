@@ -333,7 +333,8 @@
   `status.owner`＝這場是誰開始的 (`MeetingJobManager.job_owner`；推狀態一律用 `status_payload()`，不要再直接 `status.model_dump()`)；忙碌時 `/api/record`、`/api/regenerate` 回 **409** (原本 400)。
   錄音中藍牙 scan／pair／connect／disconnect／remove、網路切換、局部轉錄 (`/api/transcribe/region`，另外同時只跑一個) 回 409；
   舊的語音 API (`/api/voice/stream/start`／`record`／`record_and_transcribe`) 與會議錄音互相 409 (同一支麥克風)。開始／取消／提前結束／重新整理／改設定廣播 WebSocket `activity`、連線人數 `presence` (`GET /api/presence`)。
-  `/api/translate` 同一份紀要同時翻只做一次 (`single_flight`)。改版前的首頁留在 `/bak01` (`ui_bak01.html`，deploy_on_pi.sh 有裝)。
+  `/api/translate` 同一份紀要同時翻只做一次 (`single_flight`)；潤稿／逐字稿翻譯／高精度逐字稿已在跑時 409 寫是誰按的 (`SingleJob.start(..., by=)`、`_job_busy_detail`)。
+  改版前的首頁留在 `/bak01` (`ui_bak01.html`，deploy_on_pi.sh 有裝)。e2e 帶 `X-LN-Client: e2e` (網頁顯示「e2e 自動測試」)。
 - **Qwen3-ASR 模型要完整才算可用**（`qwen_worker.safetensors_problem`）：antirez 的 `download_model.sh` 不續傳、斷線不報錯；
   .228 Wi-Fi 弱時 4.4 GB 下到一半就停，改用 `curl -C - --retry`（`.cc_scratch/qwenasr/resume_large_228.sh`）。
 - **Qwen3-ASR 英文把數字寫成字（thirty seats、Twenty-two、six percent）**（12-08）：評分的事實比對要兩邊做 `en_num_norm`（`scoring.fact_hits`）；
