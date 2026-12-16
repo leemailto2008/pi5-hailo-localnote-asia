@@ -2131,18 +2131,30 @@ class RegionTranscribeRequest(BaseModel):
     end_sec: float = Field(..., gt=0.0, description="結束秒數")
 
 
+# 12-16 多人同時連線：局部轉錄可能退到 CPU faster-whisper (NPU 被 LLM 占著時)，錄音中跑會搶錄音的 CPU (重點一)；
+# 兩個人同時按 (或同一人連按) 也不要同時跑兩個辨識。
+REGION_RECORDING_DETAIL = "錄音中不能局部轉錄（會跟錄音搶 CPU）；錄完再試。"
+REGION_BUSY_DETAIL = "另一個局部轉錄正在進行（可能是別人按的），請稍候再試。"
+_region_lock = asyncio.Lock()
+
+
 @app.post("/api/transcribe/region", tags=["Demo UI"])
 async def post_transcribe_region(req: RegionTranscribeRequest) -> Dict[str, Any]:
-    """Transcribe selected audio region via faster-whisper without full-length re-processing."""
+    """Transcribe selected audio region via faster-whisper without full-length re-processing.
+    錄音中、或已有局部轉錄在跑時回 409。"""
     from meeting_minutes import minutes_manager
-    try:
-        return await minutes_manager.transcribe_region(
-            job_id=req.job_id,
-            start_sec=req.start_sec,
-            end_sec=req.end_sec
-        )
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    _refuse_while_recording(REGION_RECORDING_DETAIL)
+    if _region_lock.locked():
+        raise HTTPException(status_code=409, detail=REGION_BUSY_DETAIL)
+    async with _region_lock:
+        try:
+            return await minutes_manager.transcribe_region(
+                job_id=req.job_id,
+                start_sec=req.start_sec,
+                end_sec=req.end_sec
+            )
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
 
 
 _AUDIO_FILE_RE = re.compile(r"^[A-Za-z0-9_.-]+\.ogg$")

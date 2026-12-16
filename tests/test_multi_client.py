@@ -178,7 +178,8 @@ def test_ui_has_multi_client_pieces():
     html = open(os.path.join(ROOT, "code_dispatcher", "ui.html"), encoding="utf-8").read()
     for needle in ("window.LN_CLIENT", "X-LN-Client", "X-LN-Client-Name", "/ws/status?cid=",
                    "msg.type === 'presence'", "msg.type === 'activity'", 'id="presencePill"', 'id="ownerBanner"',
-                   'id="setCard"', "function handleActivity", "function renderOwnerBanner", "refreshStatusNow();"):
+                   'id="setCard"', "function handleActivity", "function renderOwnerBanner", "refreshStatusNow();",
+                   "api('/api/presence').then(renderPresence)"):
         assert needle in html, needle
     # 開始錄音：後端答應後才清畫面 (兩人同時按，輸的那個畫面不被清掉)
     click = html[html.index("el.recBtn.addEventListener('click'"):]
@@ -193,3 +194,23 @@ def test_e2e_script_identifies_itself():
     import e2e
     who = cp.who_from(Headers(e2e.CLIENT_HEADERS))
     assert who == cp.Who(cid="e2e", name="e2e 自動測試")
+
+
+def test_region_transcribe_refused_while_recording_or_busy(monkeypatch):
+    """局部轉錄：錄音中 409 (可能退到 CPU，會搶錄音)；已有一個在跑時 409 (不同時跑兩個辨識)。"""
+    import voice_streaming
+    req = main_mod.RegionTranscribeRequest(start_sec=0.0, end_sec=2.0)
+    monkeypatch.setattr(voice_streaming, "is_any_recording_active", lambda: True)
+    with pytest.raises(HTTPException) as ei:
+        run(main_mod.post_transcribe_region(req))
+    assert ei.value.status_code == 409 and "錄音中" in ei.value.detail
+    monkeypatch.setattr(voice_streaming, "is_any_recording_active", lambda: False)
+
+    async def busy():
+        async with main_mod._region_lock:
+            with pytest.raises(HTTPException) as ei2:
+                await main_mod.post_transcribe_region(req)
+            return ei2.value
+
+    err = run(busy())
+    assert err.status_code == 409 and err.detail == main_mod.REGION_BUSY_DETAIL
