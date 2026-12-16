@@ -231,6 +231,13 @@ del.pl-del{color:#dc2626;text-decoration:line-through;text-decoration-color:#dc2
 .presence-me{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding-top:8px}
 .presence-tip{color:var(--muted);font-size:11.5px;margin-top:6px;line-height:1.45}
 @media (max-width:600px){.presence-pop{position:fixed;left:12px;right:12px;width:auto;max-width:none}}
+/* 12-16 Andrew：效能看板、AI 加速晶片卡片預設收起來 (每次開頁都收起)，標題列顯示摘要 */
+.dark-fold{border-top:0;padding-top:0}
+.dark-fold>summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:#94a3b8;font-size:12px}
+.dark-fold>summary::after{color:#94a3b8;font-size:12px}
+.dark-fold .fold-title{font-weight:700;font-size:13.5px;color:#38bdf8;display:inline-flex;align-items:center;gap:6px}
+.dark-fold .fold-sum{font-size:11.5px;color:#cbd5e1;font-family:monospace}
+.dark-fold[open]>summary{margin-bottom:10px;border-bottom:1px solid #334155;padding-bottom:8px}
 </style>
 </head>
 <body>
@@ -399,12 +406,12 @@ window.LN_CLIENT = (function () {
 
           <!-- 核心效能與耗時指標清單區 (清晰直觀看板) -->
           <div id="metricsPanel" class="metrics-panel" hidden style="margin-top:12px;background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:12px 14px;color:#e2e8f0;font-size:12px;box-shadow:0 4px 12px rgba(0,0,0,0.15);">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;border-bottom:1px solid #334155;padding-bottom:6px;">
-              <span style="font-weight:700;color:#38bdf8;display:inline-flex;align-items:center;gap:6px">
-                📊 聽記盒真實效能看板 <span style="font-size:10px;padding:1px 6px;border-radius:4px;background:#1e293b;color:#94a3b8">即時監測</span>
-              </span>
+            <!-- 12-16 Andrew：預設收起來 (每次開頁都收起)；標題列照舊顯示門檻狀態 -->
+            <details id="metricsDetails" class="dark-fold">
+            <summary>
+              <span class="fold-title">📊 聽記盒真實效能看板 <span style="font-size:10px;padding:1px 6px;border-radius:4px;background:#1e293b;color:#94a3b8;font-weight:400">即時監測</span></span>
               <span id="metricTargetStatus" style="font-size:11.5px;font-weight:700;color:#34d399">門檻: 總耗時 &le; 210s</span>
-            </div>
+            </summary>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
               <!-- 1. 錄音時間 -->
               <div style="background:#1e293b;border-radius:8px;padding:8px 10px;">
@@ -437,12 +444,13 @@ window.LN_CLIENT = (function () {
               <div style="background:#1e293b;border-radius:8px;padding:8px 10px;">
                 <div style="color:#94a3b8;font-size:11px;display:flex;justify-content:space-between;">
                   <span>📝 成果與模型</span>
-                  <span style="color:#a78bfa" id="metricModelBadge">Whisper small</span>
+                  <span style="color:#a78bfa" id="metricModelBadge">—</span>
                 </div>
                 <div style="font-size:13px;font-weight:700;margin-top:2px;color:#f8fafc;" id="metricOutputWords">文字: --</div>
                 <div style="color:#64748b;font-size:10px;margin-top:2px;" id="metricOutputSpeed">繁中頂級無同音錯字</div>
               </div>
             </div>
+            </details>
           </div>
         </div>
         <!-- 12-16 Andrew：設定原本一條條塞在錄音卡片裡、欄位寬度不一 → 獨立卡片、分組、標籤與選單對齊，可收合 (記在這個瀏覽器)。
@@ -553,52 +561,54 @@ window.LN_CLIENT = (function () {
         <span class="tag set">設定與硬體狀態</span>
         <!-- ⚡ AI 加速晶片 (NPU) 硬體即時監控看板 (Live Telemetry Card) -->
         <div class="card set npu-card" id="hailoMonitorCard" style="background:#0f172a;border:1px solid #1e293b;border-radius:14px;padding:14px 16px;color:#f8fafc;box-shadow:0 4px 14px rgba(0,0,0,0.2);">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;border-bottom:1px solid #334155;padding-bottom:8px;">
-            <span style="font-weight:700;font-size:13.5px;color:#38bdf8;display:inline-flex;align-items:center;gap:6px">
-              ⚡ AI加速晶片(NPU)
-            </span>
+          <!-- 12-16 Andrew：預設收起來 (每次開頁都收起)，標題列顯示溫度與負載摘要 -->
+          <details id="hailoDetails" class="dark-fold">
+          <summary>
+            <span class="fold-title">⚡ AI 加速晶片 Hailo-10H（NPU）</span>
             <span id="hailoLiveBadge" style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(16,185,129,0.2);color:#34d399;border:1px solid #059669">
               ● 待命就緒
             </span>
-          </div>
+            <span id="hailoSummary" class="fold-sum"></span>
+          </summary>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
             <!-- 1. 晶圓溫度 -->
             <div style="background:#1e293b;border-radius:8px;padding:8px 10px;">
               <div style="color:#94a3b8;font-size:11px;display:flex;justify-content:space-between;">
-                <span>🌡️ 晶片溫度 (Die Temp)</span>
+                <span>🌡️ 晶片溫度</span>
                 <span id="hailoTempStatus" style="color:#34d399;font-weight:700">低溫良好</span>
               </div>
               <div style="font-size:15px;font-weight:700;margin-top:2px;font-family:monospace;color:#38bdf8;" id="hailoTempDisplay">-- °C</div>
-              <div style="color:#64748b;font-size:10px;margin-top:2px;">溫控閾值 &le; 75°C</div>
+              <div style="color:#64748b;font-size:10px;margin-top:2px;">65°C 以下良好・75°C 以上偏高</div>
             </div>
             <!-- 2. NNC 核心運算負載 -->
             <div style="background:#1e293b;border-radius:8px;padding:8px 10px;">
               <div style="color:#94a3b8;font-size:11px;display:flex;justify-content:space-between;">
-                <span>⚙️ NNC 運算負載 (Load)</span>
+                <span>⚙️ 運算負載</span>
                 <span id="hailoNncStatus" style="color:#94a3b8">待命</span>
               </div>
               <div style="font-size:15px;font-weight:700;margin-top:2px;font-family:monospace;color:#f8fafc;" id="hailoNncDisplay">0 %</div>
-              <div style="color:#64748b;font-size:10px;margin-top:2px;">推論中自動拉升</div>
+              <div style="color:#64748b;font-size:10px;margin-top:2px;">錄音、辨識、寫紀要時暫停量測 (不干擾 NPU)</div>
             </div>
             <!-- 3. NPU 專屬記憶體 (LPDDR4X) -->
             <div style="background:#1e293b;border-radius:8px;padding:8px 10px;">
               <div style="color:#94a3b8;font-size:11px;display:flex;justify-content:space-between;">
-                <span>🧠 專屬記憶體 (RAM)</span>
+                <span>🧠 NPU 記憶體</span>
                 <span id="hailoRamPct" style="color:#a78bfa">-- %</span>
               </div>
-              <div style="font-size:13px;font-weight:700;margin-top:2px;font-family:monospace;color:#f8fafc;" id="hailoRamDisplay">-- / 7,221 MB</div>
-              <div style="color:#64748b;font-size:10px;margin-top:2px;">NPU 板載 8GB LPDDR4X</div>
+              <div style="font-size:13px;font-weight:700;margin-top:2px;font-family:monospace;color:#f8fafc;" id="hailoRamDisplay">-- MB</div>
+              <div style="color:#64748b;font-size:10px;margin-top:2px;">已用／可用；載入的模型常駐在這裡</div>
             </div>
             <!-- 4. 工作電壓與邊緣模型 -->
             <div style="background:#1e293b;border-radius:8px;padding:8px 10px;">
               <div style="color:#94a3b8;font-size:11px;display:flex;justify-content:space-between;">
-                <span>⚡ 供電電壓與模型</span>
-                <span id="hailoVoltDisplay" style="color:#fbbf24">799 mV</span>
+                <span>🧩 NPU 上的模型</span>
+                <span id="hailoVoltDisplay" style="color:#fbbf24" title="NPU 供電電壓">-- mV</span>
               </div>
-              <div style="font-size:12px;font-weight:700;margin-top:2px;color:#f8fafc;" id="hailoModelBadge">Whisper-Small + Qwen3</div>
-              <div style="color:#64748b;font-size:10px;margin-top:2px;">PCIe Gen2 x1 · 零磁碟 I/O</div>
+              <div style="font-size:12px;font-weight:700;margin-top:2px;color:#f8fafc;" id="hailoModelBadge">讀取中…</div>
+              <div style="color:#64748b;font-size:10px;margin-top:2px;">PCIe Gen3 x1 (8 GT/s) · 40 TOPS</div>
             </div>
           </div>
+          </details>
         </div>
 
         <div class="card set">
@@ -1163,6 +1173,8 @@ function updateSystemUI(s) {
       [tDisp, nncDisp, ramDisp, ramPct, voltDisp, $('btHubHailoTempDisplay'), $('btHubHailoNncDisplay'), $('btHubHailoRamDisplay')]
         .forEach(d => { if (d) d.textContent = '—'; });
       [tempStatus, nncStatus].forEach(d => { if (d) { d.textContent = npuNote; d.style.color = '#94a3b8'; } });
+      const sumStale = $('hailoSummary');
+      if (sumStale) sumStale.textContent = npuNote;
       if (liveBadge) {
         liveBadge.textContent = npu.paused ? `● ${npuPauseTxt}` : '● 無最新資料';
         liveBadge.style.color = npu.paused ? '#38bdf8' : '#94a3b8';
@@ -1189,6 +1201,8 @@ function updateSystemUI(s) {
       liveBadge.style.borderColor = (npu.nnc_util_pct > 5) ? '#0284c7' : '#059669';
     }
     if (ramDisp && npu.ram_usage_mb) ramDisp.textContent = `${npu.ram_usage_mb} MB`;
+    const sumEl = $('hailoSummary');   // 收起來時標題列看得到的摘要
+    if (sumEl) sumEl.textContent = [npu.temp_c != null ? `${Math.round(npu.temp_c)}°C` : '', npu.nnc_util_pct != null ? `負載 ${Math.round(npu.nnc_util_pct)}%` : ''].filter(Boolean).join(' · ');
     if (ramPct && npu.ram_util_pct != null) ramPct.textContent = `${npu.ram_util_pct.toFixed(1)} %`;
     if (voltDisp && npu.voltage_mv) voltDisp.textContent = `${npu.voltage_mv} mV`;
 
@@ -2000,6 +2014,14 @@ function renderNpuInfo(npu, live) {
   info.textContent = text;
   row.title = title;
   row.hidden = false;
+  // AI 加速晶片卡片「NPU 上的模型」(12-16：原本寫死 Whisper-Small + Qwen3)
+  const badge = $('hailoModelBadge');
+  if (badge) {
+    badge.textContent = npu.mode === 'alternate'
+      ? (live && live.cpu && !live.probe && !live.unknown && !npuTrWhisper ? `${npu.llm}（常駐；即時稿 ${live.name} 用 CPU）` : `${npu.whisper} ↔ ${npu.llm}（輪流）`)
+      : (npu.llm_live ? `${npu.whisper}＋${npu.llm_live} → ${npu.llm}` : `${npu.whisper}＋${npu.llm}（共用）`);
+    badge.title = title;
+  }
   applyNpuModeToLiveTr();
 }
 // 輪流模式選單停用：手機看不到 title，另顯示一行說明 (12-03)；切回共用時還原原本的 title。
@@ -2285,6 +2307,8 @@ updateNpuToggleUI();
 
 function updateMetricsUI(m) {
   if (!m) return;
+  const modelBadge = $('metricModelBadge');   // 這一場的即時稿引擎 (12-16：原本寫死 Whisper small)
+  if (modelBadge && m.live_asr) modelBadge.textContent = asrEngineName(liveAsrCfg, m.live_asr);
   const elRecStatus = $('metricRecStatus');
   const elRecTime = $('metricRecTime');
   const elSttStatus = $('metricSttStatus');

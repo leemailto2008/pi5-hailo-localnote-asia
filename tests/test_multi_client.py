@@ -245,3 +245,14 @@ def test_toast_duration_follows_message_length():
                           " toastMs('x'.repeat(500), 1800), toastMs('短', 5000)].join(','))"],
                          capture_output=True, text=True, check=True).stdout.strip()
     assert out == "1800,4350,8000,5000"
+
+
+def test_perf_and_npu_panels_folded_by_default():
+    """12-16 Andrew：效能看板、AI 加速晶片卡片預設收起來 (沒有 open)；NPU 卡片不再寫死舊的模型與 PCIe 規格。"""
+    html = open(os.path.join(ROOT, "code_dispatcher", "ui.html"), encoding="utf-8").read()
+    assert '<details id="hailoDetails" class="dark-fold">' in html
+    assert '<details id="metricsDetails" class="dark-fold">' in html
+    for stale in ('id="hailoModelBadge">Whisper-Small + Qwen3', "PCIe Gen2", "NPU 板載 8GB LPDDR4X", ">799 mV<",
+                  'id="metricModelBadge">Whisper small'):
+        assert stale not in html, stale
+    assert "badge.textContent = npu.mode === 'alternate'" in html   # 模型名稱跟著 /api/config/live_asr 的 npu
