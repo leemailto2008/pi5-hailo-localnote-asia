@@ -23,7 +23,8 @@ _CID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 # 名稱會顯示在別人的網頁上 (頁首名單、「這場由 ○○ 開始」、提示)：拿掉 C0／DEL／C1 控制字元、<>，
 # 以及會讓顯示順序或內容騙人的字元 (12-17 P194 Mac 抽查)：雙向控制 (U+061C、U+200E／200F、U+202A–202E、U+2066–2069)、
 # 行／段分隔 (U+2028／2029)、零寬空白 (U+200B) 與 BOM (U+FEFF)。ZWJ／ZWNJ (U+200C／200D) 保留：emoji 組合與部分文字要用。
-_CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f<>\u061c\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff]")
+# 落單的 surrogate (U+D800–DFFF) 也拿掉：和網頁一致，且進到 JSON 以 UTF-8 送出時會丟 UnicodeEncodeError (12-17)。
+_CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f<>\u061c\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff\ud800-\udfff]")
 
 
 @dataclass(frozen=True)

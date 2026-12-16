@@ -329,6 +329,8 @@ def test_clean_name_strips_spoofing_characters():
         assert cp.clean_name("a" + ch + "b") == "ab", repr(ch)
     family = "\U0001F468\u200d\U0001F469\u200d\U0001F467"
     assert cp.clean_name(family) == family                               # ZWJ emoji 不動
+    for cp_ in (0xD800, 0xDBFF, 0xDC00, 0xDFFF):                          # 落單的 surrogate (和網頁 clean() 一致)
+        assert cp.clean_name("a" + chr(cp_) + "b") == "ab"
 
 
 def test_name_max_matches_browser():
