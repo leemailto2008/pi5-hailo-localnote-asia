@@ -153,3 +153,80 @@ def test_duplicating_an_id_in_ui_makes_strict_fail(tmp_path):
     text = UI.read_text(encoding="utf-8")
     p = write(tmp_path, text.replace('id="setScope"', 'id="btnFeedback"', 1), "ui_copy.html")
     assert run("--strict", p).returncode == 1
+
+
+# ---------- P197b：JS 字串字面值剛好等於 HTML id，也算引用 ----------
+
+def test_p197b_string_arg_counts_as_reference():
+    r = aud.audit_text(page('<i id="fooId"></i><i id="lonely"></i>', "setAsrNote('fooId', 'x');"))
+    assert list(r["c_unused"]) == ["lonely"]
+    assert list(r["c_str_only"]) == ["fooId"]
+
+
+@pytest.mark.parametrize("js", ["f('fooId')", 'f("fooId")', "f(`fooId`)"], ids=["sq", "dq", "bt"])
+def test_p197b_quote_styles(js):
+    assert aud.audit_text(page('<i id="fooId"></i>', js))["c_unused"] == {}
+
+
+def test_p197b_onclick_attribute_string_counts():
+    r = aud.audit_text(page('<i id="fooId"></i><button onclick="show(\'fooId\')">', ""))
+    assert r["c_unused"] == {}
+
+
+def test_p197b_real_reference_not_listed_as_str_only():
+    r = aud.audit_text(page('<i id="a"></i>', "$('a'); f('a');"))
+    assert r["c_unused"] == {} and r["c_str_only"] == {}
+
+
+def test_p197b_unknown_string_does_not_change_b_or_strict(tmp_path):
+    p = write(tmp_path, page('<i id="a"></i>', "$('a'); setX('noSuchId', 1);"))
+    r = aud.audit_file(p)
+    assert r["b_missing"] == {} and r["a_dup"] == {}
+    assert run("--strict", p).returncode == 0
+    p2 = write(tmp_path, page('<i id="a"></i>', "$('a'); $('gone'); setX('noSuchId', 1);"), "m.html")
+    r2 = aud.audit_text(p2.read_text(encoding="utf-8"))
+    assert list(r2["b_missing"]) == ["gone"]
+    assert run("--strict", p2).returncode == 1
+
+
+def test_p197b_strict_unchanged_by_string_rule(tmp_path):
+    dup = write(tmp_path, page('<i id="a"></i><i id="a"></i>', "f('a')"), "dup.html")
+    assert run("--strict", dup).returncode == 1
+    assert run("--strict", "--only-dup", dup).returncode == 1
+
+
+def test_p197b_comment_strings_not_counted():
+    js = "// f('c1')\n/* f('c2') */\nvar u='http://x';"
+    r = aud.audit_text(page('<i id="c1"></i><i id="c2"></i>', js))
+    assert sorted(r["c_unused"]) == ["c1", "c2"] and r["c_str_only"] == {}
+
+
+def test_p197b_template_with_interpolation_not_counted():
+    r = aud.audit_text(page('<i id="t1"></i><i id="t2"></i>', "f(`t1${n}`); f(`${t2}`);"))
+    assert sorted(r["c_unused"]) == ["t1", "t2"]
+
+
+def test_p197b_partial_match_not_counted():
+    r = aud.audit_text(page('<i id="abc"></i>', "f('abcd'); f('xabc'); f('abc def');"))
+    assert list(r["c_unused"]) == ["abc"]
+
+
+def test_p197b_output_lists_str_only(tmp_path):
+    p = write(tmp_path, page('<i id="fooId"></i><i id="lonely"></i>', "setX('fooId');"))
+    out = run(p).stdout
+    assert "只靠 JS 字串字面值引用" in out and "fooId" in out
+    assert "(c) HTML 有、JS 沒用到（不算錯）：1" in out
+
+
+@pytest.mark.parametrize("path", [UI, UI_BAK], ids=["ui", "bak01"])
+def test_p197b_real_files_asr_notes_not_unused(path):
+    r = aud.audit_file(path, aud.load_allow(TOOL.with_name("ui_id_audit_allow.txt")))
+    assert "liveAsrNote" not in r["c_unused"] and "refineAsrNote" not in r["c_unused"]
+    assert {"liveAsrNote", "refineAsrNote"} <= set(r["c_str_only"])
+    assert r["a_dup"] == {}
+
+
+def test_p197b_ui_html_strict_still_clean():
+    r = aud.audit_file(UI, aud.load_allow(TOOL.with_name("ui_id_audit_allow.txt")))
+    assert r["a_dup"] == {} and r["b_missing"] == {}
+    assert run("--strict", UI).returncode == 0

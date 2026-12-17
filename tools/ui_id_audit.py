@@ -8,6 +8,9 @@
     (a) HTML 重複的 id                         → 錯
     (b) JS 用到、HTML 沒有的 id                → 錯（JS 執行時自己產生的、或在允許清單的除外）
     (c) HTML 有、JS 沒用到的 id                → 只列出，不算錯
+        （P197b：JS 裡任何整串剛好等於某個 HTML id 的字串字面值也算引用，例如
+        setAsrNote('liveAsrNote', …)；只靠字串才從 (c) 拿掉的 id 另外列出。
+        這條只讓 (c) 變少，不影響 (a)(b) 和 --strict。）
 --strict：(a) 或 (b) 非空，結束碼 1；否則 0。
 --allow-only-a：只把 (a) 當錯（給舊版面檔 ui_bak01.html 用）。
 
@@ -34,6 +37,8 @@ RE_SET_ID = re.compile(r"""\.id\s*=\s*(['"`])([^'"`\\\n$]+)\1""")
 RE_SET_ATTR = re.compile(r"""setAttribute\(\s*(['"`])id\1\s*,\s*(['"`])([^'"`\\\n$]+)\2""")
 # template／innerHTML 字串裡的 id="x"（含跳脫的 id=\"x\"）
 RE_TPL_ID = re.compile(r"""(?<![\w-])id=\\?(['"])([^'"\\\s$<>]+)\\?\1""")
+# P197b：任何字串字面值（不含 $、跳脫、換行，所以有 ${} 的樣板字串不算）
+RE_ANY_STR = re.compile(_Q)
 RE_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
 RE_LINE_COMMENT = re.compile(r"(?m)(^|[ \t;{}()])//[^\n]*")
 
@@ -58,6 +63,7 @@ class _Scan(HTMLParser):
         self.html_ids: dict[str, list[int]] = {}
         self.js_refs: dict[str, list[int]] = {}
         self.js_made: dict[str, list[int]] = {}
+        self.js_strs: dict[str, list[int]] = {}
         self._in_script = False
         self._in_style = False
 
@@ -76,6 +82,8 @@ class _Scan(HTMLParser):
         ):
             for m in rx.finditer(text):
                 self._add(target, m.group(gi), line0 + text.count("\n", 0, m.start()))
+        for m in RE_ANY_STR.finditer(text):
+            self._add(self.js_strs, m.group(2), line0 + text.count("\n", 0, m.start()))
 
     def handle_starttag(self, tag, attrs):
         line = self.getpos()[0]
@@ -137,13 +145,15 @@ def audit_text(text: str, allow: dict[str, str] | None = None) -> dict:
             allowed[k] = v
         else:
             missing[k] = v
-    unused = {k: v for k, v in sc.html_ids.items() if k not in sc.js_refs}
+    unused = {k: v for k, v in sc.html_ids.items() if k not in sc.js_refs and k not in sc.js_strs}
+    str_only = {k: v for k, v in sc.html_ids.items() if k not in sc.js_refs and k in sc.js_strs}
     return {
         "a_dup": dup,
         "b_missing": missing,
         "b_generated": generated,
         "b_allowed": allowed,
         "c_unused": unused,
+        "c_str_only": str_only,
         "n_html_ids": len(sc.html_ids),
         "n_js_refs": len(sc.js_refs),
     }
@@ -190,6 +200,9 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(items if lim <= 0 else items[:lim]))
         if lim > 0 and len(items) > lim:
             print(f"    …其餘 {len(items) - lim} 個略（--max-unused 0 全列）")
+        if r["c_str_only"]:
+            print(f"      （只靠 JS 字串字面值引用，已從 (c) 拿掉：{len(r['c_str_only'])}）")
+            print("\n".join(_fmt(r["c_str_only"])))
         if r["a_dup"] or (r["b_missing"] and not args.only_dup):
             bad = True
     return 1 if (args.strict and bad) else 0
