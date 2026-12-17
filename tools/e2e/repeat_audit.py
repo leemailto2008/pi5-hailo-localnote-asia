@@ -342,7 +342,7 @@ def main(argv=None):
     md = render(res)
     print(md)
     if a.md_out:
-        with open(a.md_out, "w", encoding="utf-8") as f:
+        with open(a.md_out, "w", encoding="utf-8", newline="\n") as f:     # Windows 也寫 LF (和 stdout 一致)
             f.write(md + "\n")
     if a.json_out:
         with open(a.json_out, "w", encoding="utf-8") as f:
