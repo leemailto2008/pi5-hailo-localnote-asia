@@ -6,9 +6,11 @@ Unicode 版本：node (ICU) 和 Python (unicodedata) 版本可能不同，不寫
 只有「Python 是 Cn、node 有指派」的碼位算版本差，單獨列在 test_unicode_version_gap_is_listed (有就 xfail)；其他不一致照實失敗。
 沒有 node 就 skip。未在 Windows／Pi 驗證 (node 和 Python 的 Unicode 版本在那兩邊可能不同，測試是讀版本判定的)。"""
 import json
+import os
 import random
 import shutil
 import subprocess
+import tempfile
 import unicodedata
 from pathlib import Path
 
@@ -43,7 +45,14 @@ def _run_node(body):
         "globalThis.navigator = {userAgent: 'Mozilla/5.0 (Windows NT 10.0)'};"
         "if (!globalThis.crypto) globalThis.crypto = require('crypto').webcrypto;"
     )
-    out = subprocess.run(["node", "-e", stub + _ln_client_src() + "\n" + body], capture_output=True, timeout=60)
+    # 寫成暫存檔再跑：碼位清單很長時 `node -e` 的命令列會超過 Windows 的 32K 上限 (WinError 206，12-17 PC)
+    with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as f:
+        f.write(stub + _ln_client_src() + "\n" + body)
+        path = f.name
+    try:
+        out = subprocess.run(["node", path], capture_output=True, timeout=60)
+    finally:
+        os.unlink(path)
     assert out.returncode == 0, out.stderr.decode("utf-8", "replace")
     return json.loads(out.stdout.decode("utf-8"))
 
