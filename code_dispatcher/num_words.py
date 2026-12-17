@@ -87,7 +87,8 @@ def fr_num_norm(text: str, required: bool = False) -> str:
     t = re.sub(r"(?<=\d)[\s.\u202f\u00a0](?=\d{3}\b)", "", t)          # 1 000 000、1.000 → 1000000、1000
     t = re.sub(r"\bpour\s*cent\b|(?<=\d)\s*%", " pourcent", t)       # 「six pour cent」「6%」「6 %」→ 6 pourcent
     t = re.sub(r"\b(\d+)(?:ers?|res?|ères?|e|es|ème|èmes|eme|nde?)\b", r"\1", t)    # 1er、2e、3ème → 數字
-    t = re.sub(r"\b(\d+)(?:,(\d+))?\s+(mille|millions?|milliards?)\b",        # 「2 millions」「3,5 milliards」→ 2000000、3500000000
+    # 「2 millions」「3,5 milliards」→ 2000000、3500000000；「15 cents」→ 1500 (和「quinze cents」一樣；原本變「15 100」，P200)
+    t = re.sub(r"\b(\d+)(?:,(\d+))?\s+(mille|millions?|milliards?|cents?)\b",
                lambda m: str(int(Decimal(m.group(1) + "." + (m.group(2) or "0")) * _FR_MULT[m.group(3)])), t)
     t = _FR_NUM_RUN_RE.sub(lambda m: str(_fr_words_to_int(m.group(0))), t)
     t = re.sub(r" {2,}", " ", t).strip()

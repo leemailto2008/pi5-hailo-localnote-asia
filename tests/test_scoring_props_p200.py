@@ -626,8 +626,7 @@ def test_bug_en_percent_after_number_word(hyp):
     assert S.en_num_norm(a) == a
 
 
-@pytest.mark.xfail(strict=True, reason="P200：fr_num_norm (code_dispatcher/num_words.py) 數字後面接 cent(s) 換成「15 100」"
-                                       "(值錯，quinze cents＝1500)，做第二次又被千分位規則接成 15100；和參考稿 quinze cents 對不上")
+# P200 bug ②：12-17 localnote 修好 (num_words.fr_num_norm「數字＋cent(s)」乘 100)，xfail 拿掉
 def test_bug_fr_digit_then_cent():
     assert S.fr_wer_norm("15 cents euros") == S.fr_wer_norm("quinze cents euros")
 
