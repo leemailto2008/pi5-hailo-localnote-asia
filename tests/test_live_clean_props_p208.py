@@ -135,7 +135,7 @@ def _ln(s):
     return [c for c in s if unicodedata.category(c)[0] in "LN"]
 
 
-RUN_RE = re.compile(r"(?:[,\s]|-(?![\d.])){2,}")     # D1「連續的逗號／破折號／空白」；測試自己寫，不 import 產品的 regex
+RUN_RE = re.compile(r"(?:[,\s]|-(?!\d|\.\d)){2,}")     # D1「連續的逗號／破折號／空白」；測試自己寫，不 import 產品的 regex
 
 
 def _lat_alnum(c):
@@ -377,7 +377,7 @@ def test_p7_leading_separator_run_dropped(lang):
     for x in _cases(lang, salt=9, edges=False):
         base = su.clean_live_segment(x, lang)
         for lead in ("- ", ", ", " - ", ", - ", "--"):
-            if lead.endswith("-") and (x[:1].isdecimal() or x[:1] == "."):     # 12-18：「-」緊接數字／小數點是負號，不是開頭分隔
+            if lead.endswith("-") and (x[:1].isdecimal() or (x[:1] == "." and x[1:2].isdecimal())):     # 12-18：「-」緊接數字／小數點是負號，不是開頭分隔
                 continue
             if su.clean_live_segment(lead + x, lang) != base:
                 bad.append((lead, x))

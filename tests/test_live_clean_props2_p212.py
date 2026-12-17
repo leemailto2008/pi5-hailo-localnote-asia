@@ -473,7 +473,7 @@ def test_latin_join_cjk_digit_chunk_not_latin():
 
 
 # ================================================================ B1 (strict xfail)
-@pytest.mark.xfail(strict=True, reason="B1：開頭「-」後面是不是小數的「.」(刪節號、句點) 時整段開頭標點都不去；C3 只保留負數／小數")
+# B1：12-18 localnote 修好 (負號例外改成「後面是數字、或 . 再接數字」)，xfail 拿掉
 @pytest.mark.parametrize("x,want", [("-...我們開始", "我們開始"), ("-. Hello", "Hello"), ("-.. yes", "yes")],
                          ids=["dash_ellipsis_zh", "dash_dot_en", "dash_2dots"])
 def test_bug1_leading_dash_before_non_decimal_dot(x, want):

@@ -84,9 +84,9 @@ def _old_clean_live_segment(text, language=""):
             return "、"
         return "，"
 
-    t = re.sub(r"(?:[,\s]|-(?![\d.])){2,}", _sep, t)     # 12-18：負號接數字不算分隔 (對照組同步)
+    t = re.sub(r"(?:[,\s]|-(?!\d|\.\d)){2,}", _sep, t)     # 12-18：負號接數字不算分隔 (對照組同步)
     # 12-18 P208 B1：產品開頭去標點的集合加了「、」(開頭的「、」在任何語系都沒有意義)；對照組跟著加，其他照 9aed413
-    t = re.sub(r"^(?:[\s,，。、]|\.{2,}|-(?![\d.])|\.(?!\d))+", "", t)     # 12-18：開頭「-」「.」接數字時不去 (負數、小數)；對照組同步
+    t = re.sub(r"^(?:[\s,，。、]|\.{2,}|-(?!\d|\.\d)|\.(?!\d))+", "", t)     # 12-18：開頭「-」「.」接數字時不去 (負數、小數)；對照組同步
     return re.sub(r"[\s\-]+$", "", t)
 
 
@@ -214,7 +214,7 @@ def _a_case(rng):
                 lead = ""
                 words[i] = ("", core, tail)
             src += sep
-            neg = sep.endswith("-") and ((lead + core + tail)[:1].isdecimal() or (lead + core + tail)[:1] == ".")   # 12-18：「-」緊接數字／小數點是負號，不算分隔
+            neg = sep.endswith("-") and ((lead + core + tail)[:1].isdecimal() or ((lead + core + tail)[:1] == "." and (lead + core + tail)[1:2].isdecimal()))   # 12-18：「-」緊接數字／小數點是負號，不算分隔
             eff = sep[:-1] if neg else sep
             if len(eff) < 2:
                 want += eff

@@ -1715,7 +1715,7 @@ def _merge_punct_run(m: "re.Match") -> str:
 
 
 # 12-18 subclaude 複查：負號後面接數字／小數點時不算分隔 (「溫度是 -5度」原本變「溫度是，5度」、「好的, -3%」變「好的，3%」)
-_LIVE_SEP_RUN_RE = re.compile(r"(?:[,\s]|-(?![\d.])){2,}")
+_LIVE_SEP_RUN_RE = re.compile(r"(?:[,\s]|-(?!\d|\.\d)){2,}")
 # 12-15：法／西／馬來文的逗號旁邊是重音字母或非字母 (「là, c'est」「mondial, ça」「sí, ¿vamos」「10$, on」「ancaman, ...」) 時，
 # 原本只認 ASCII 字母數字，被換成全形「，」：錄音中的即時稿 (網頁、即時翻譯的原文) 出現「là，c'est」。
 # PC 已存 fr／es／ms e2e 逐字稿模擬：半形逗號 803／593／448 個有 55／38／6 個會被換。紀要前的整理 (_ascii_punct_if_english) 會換回來，
@@ -1758,7 +1758,7 @@ def clean_live_segment(text: str, language: str = "") -> str:
     t = _LIVE_SEP_RUN_RE.sub(_sep, t)
     # 開頭的標點去掉：日文的連續分隔已換成「、」，也要算 (12-18 P208：「- 今日は」原本留下「、今日は」，接起來變「。、」)
     # 「-」「.」後面接數字時不去 (12-18 subclaude 審：「-5度很冷」原本變「5度很冷」、「.5 percent」變「5 percent」)
-    t = re.sub(r"^(?:[\s,，。、]|\.{2,}|-(?![\d.])|\.(?!\d))+", "", t)      # 連續兩個以上的點 (刪節號) 整段去，「...5 people」不會留下「.5」
+    t = re.sub(r"^(?:[\s,，。、]|\.{2,}|-(?!\d|\.\d)|\.(?!\d))+", "", t)      # 連續兩個以上的點 (刪節號) 整段去，「...5 people」不會留下「.5」
     return re.sub(r"[\s\-]+$", "", t)
 
 
