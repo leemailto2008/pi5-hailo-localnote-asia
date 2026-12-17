@@ -290,6 +290,9 @@
   重出：`.cc_scratch/stage_cer/mx1217.sh <deploy>` (36 場約 2.7 小時) → 在 .228 用 `git archive HEAD tools/e2e code_dispatcher` 解開的樹跑 `.cc_scratch/verify/engine_lang_matrix.py <結果根目錄> --pivot`。
   **中文評分要有 OpenCC**：PC 沒裝 opencc，`scoring.to_tw` 什麼都不做，參考稿的「台」對不上產品輸出的「臺」(OpenCC 轉的)，中文／粵語 CER 會多算 0.3–1 個點 (12-17 先在 PC 算錯：中 3min 2.26／1.94／1.78／4.04)；
   .228 的 `deploy_*` 目錄是一路只換產品檔複製下來的，`tools/e2e/scoring.py` 可能是舊版 (12-17 少 P182c 阿拉伯文日期統一，ar WER 多算約 2 點)。評分用 HEAD 的 tools＋有 OpenCC 的環境。
+  藍牙版 (12-17 晚，GS3 喇叭→耳麥，46bc605，到達 99.6–100.0%、補靜音 ≤0.64 s)：中 3min 2.58／1.94／0.97／8.72、英 0.37／0.37／0／1.50、日 2.92／5.54／2.15／14.62、韓 4.72／6.99／2.10／3.85、
+  粵 short 9.87／12.28／6.58／19.96、talk 7.18／5.60／4.45／43.25、法 —／4.88／4.88／22.30、西 —／4.83／2.07／6.21、馬來 —／7.66／6.05／6.85、阿 —／16.59／7.42／30.13%
+  → Whisper 走藍牙約差 2–3 倍 (整段聽錯／漏句，日文有一段影片式幻覺；.228 全部已存輸出只出現這 1 次，不加規則)，SV／Qwen 走藍牙只差一點。腳本 `.cc_scratch/stage_cer/mx_bt1217.sh`。
 - **Qwen3-ASR：** antirez/qwen-asr（純 C）＋常駐程式 `tools/qwen_asr/qwen_asr_serve.c`，服務端 `qwen_worker.py`。
   2 執行緒綁 CPU 2、3（4 執行緒沒有更快，溫度多 12 °C、會到 75 °C）。0.6B 耗時約音檔長 0.83–0.95（可當即時稿，落後約 6 s）；
   1.7B 約 1.9 倍（只適合高精度稿，當即時稿會越錄越落後）。不用 NPU：輪流模式下 LLM 整場留在 NPU。
