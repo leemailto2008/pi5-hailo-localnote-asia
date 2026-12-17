@@ -234,7 +234,7 @@ def test_polish_rewrite_accepts_when_numbers_are_kept(monkeypatch):
     monkeypatch.setattr(tp, "aiter_chat_stream", _stream(lambda p: "修正版預計10月11日上線，先在100臺裝置上試跑三天"))
     text = "修正版 預記 10月11日上線，先在100臺裝置上市跑三天"
     res = _run(tp.polish_transcript(text, "rewrite"))
-    assert res["polished"] == "修正版預計10月11日上線，先在100臺裝置上試跑三天"
+    assert res["polished"] == "修正版預計10月11日上線，先在100台裝置上試跑三天"
     assert res["fact_rejected_chunks"] == 0
 
 
