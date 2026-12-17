@@ -4,10 +4,11 @@ usage: python tools/mutants/multi_client_mutants.py [--repo DIR] [--tests T ...]
   --repo：repo 根目錄 (預設＝這支檔案往上兩層)。
   --tests：要跑的測試檔 (相對 repo，預設 tests/test_multi_client_mutants_p195.py〔存在才跑〕＋tests/test_multi_client.py)。
   --only：只跑這些突變 (例 M03 C0)。--timeout：每個突變的 pytest 上限秒數 (逾時＝測試卡住＝算抓到，表上寫明)。
-  --keep：不清暫存複本 (預設也不刪，只印路徑；本工具從不刪任何東西)。
+  --keep：保留暫存複本 (除錯用，路徑印在表下)。預設跑完 (含逾時、例外) 就在 finally 刪掉。
 
 做法：
-  1. 把整個 repo 複製到 tempfile.mkdtemp() (略過 .git、__pycache__、models)。tests/conftest.py 會把複本的 code_dispatcher
+  1. 只把 code_dispatcher/、tests/、tools/、telegram_agent/ (config.py 在這) 和根目錄的 conftest.py (pytest 設定檔有的話也帶) 複製到
+     tempfile.mkdtemp(prefix="p195_mut_") (略過 __pycache__、.pytest_cache、models)；P195b 前是整個 repo。tests/conftest.py 會把複本的 code_dispatcher
      插到 sys.path 最前面，所以要在複本根目錄跑，不能只用 PYTHONPATH 指到別處 (會載到 repo 的 main.py)。
   2. 每個突變：從原始 main.py 文字套一個替換 (套之前確認 old 只出現一次)，寫進複本，跑 pytest。
      PYTHONDONTWRITEBYTECODE=1：避免同一秒、同大小的突變吃到舊的 .pyc。
@@ -15,7 +16,8 @@ usage: python tools/mutants/multi_client_mutants.py [--repo DIR] [--tests T ...]
   對照：C0＝不改 (要全過，否則結束碼 2)；M02＝刪掉 scan_bt_devices 的 _refuse_while_recording (PC 12-17 06:4x 指定，一定要被抓到，
   證明跑的是複本)。
 結束碼：0＝全部抓到 (等價突變要在 EQUIVALENT 寫理由)；1＝有存活或錯誤；2＝對照不成立。
-不呼叫 git、不改 repo、不刪檔。行號＝d46b51f 的 main.py (由原始文字算出，main.py 變了就跟著變)。
+不呼叫 git、不改 repo。唯一會刪的是這次 mkdtemp 建的目錄，刪前確認它直接在 tempfile.gettempdir() 底下、
+名稱以 p195_mut_ 開頭，不符就不刪並印警告。行號＝d46b51f 的 main.py (由原始文字算出，main.py 變了就跟著變)。
 Mac 上跑過；未在 Windows／Pi 驗證。
 """
 import argparse
@@ -32,6 +34,45 @@ DEFAULT_REPO = os.path.dirname(os.path.dirname(HERE))
 MAIN_REL = ("code_dispatcher", "main.py")
 DEFAULT_TESTS = ("tests/test_multi_client_mutants_p195.py", "tests/test_multi_client.py")   # 新檔先跑：原測試遇 M20 會卡住
 IGNORE = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "models", ".pytest_cache")
+# P195b (PC 12-17 17:2x)：只複製跑測試要的部分，不再整個 repo (PC 上 .cc_scratch 約 7 GB 的 HEF 塞滿過 temp 碟)。
+# telegram_agent/：main.py、meeting_minutes.py 把 ../telegram_agent 加進 sys.path，meeting_glossary 的 `from config import DATA_DIR`
+# 從那裡來；少了它 import main 就 ModuleNotFoundError (P195b 實測)。
+COPY_DIRS = ("code_dispatcher", "tests", "tools", "telegram_agent")
+COPY_FILES = ("conftest.py", "pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini")   # 根目錄有的才複製
+TMP_PREFIX = "p195_mut_"
+
+
+def make_copy(repo, copy_root):
+    """只複製 COPY_DIRS (略過 IGNORE) 和根目錄的 COPY_FILES；回傳實際複製的項目。"""
+    os.makedirs(copy_root)
+    done = []
+    for d in COPY_DIRS:
+        src = os.path.join(repo, d)
+        if os.path.isdir(src):
+            shutil.copytree(src, os.path.join(copy_root, d), ignore=IGNORE)
+            done.append(d + "/")
+    for f in COPY_FILES:
+        src = os.path.join(repo, f)
+        if os.path.isfile(src):
+            shutil.copy2(src, os.path.join(copy_root, f))
+            done.append(f)
+    return done
+
+
+def safe_to_delete(path):
+    """只刪本工具自己建的暫存：在 tempfile.gettempdir() 底下 (直接一層)，名稱以 TMP_PREFIX 開頭。"""
+    real = os.path.realpath(path)
+    base = os.path.realpath(tempfile.gettempdir())
+    return (os.path.dirname(real) == base and os.path.basename(real).startswith(TMP_PREFIX)
+            and os.path.isdir(real) and not os.path.islink(path))
+
+
+def cleanup(path, log=print):
+    if not safe_to_delete(path):
+        log(f"警告：{path} 不在 {tempfile.gettempdir()} 底下或名稱不是 {TMP_PREFIX}*，不刪")
+        return False
+    shutil.rmtree(path)
+    return True
 
 
 def _del(prefix, stmt):
@@ -117,6 +158,19 @@ MUTANTS = [
     ("M24", "post_translate_transcript：_translate_job 忙碌的 409 改 400",
      "        raise HTTPException(status_code=409, detail=_job_busy_detail(_translate_job,",
      "        raise HTTPException(status_code=400, detail=_job_busy_detail(_translate_job,", "_job_busy_detail(_translate_job,"),
+    # P195b：mac dr 抽查時存活的 4 個 (12-17)
+    ("M25", "post_demo_record 語音串流檢查只排除 recording (整理中＋舊語音串流 → MIC_BUSY，不寫是誰開始的)",
+     'not in ("recording", "processing") and is_any_recording_active()',
+     'not in ("recording",) and is_any_recording_active()', "not in ("),
+    ("M26", "post_transcribe_region 不拿 _region_lock (兩個局部轉錄可以同時跑)",
+     "    async with _region_lock:\n        try:\n            return await minutes_manager.transcribe_region(",
+     "    if True:\n        try:\n            return await minutes_manager.transcribe_region(", "async with _region_lock:"),
+    ("M27", "post_demo_record 的 start_record 不傳 owner (變成訪客)",
+     "start_record(req.seconds, bypass_summary=req.bypass_summary, owner=who.as_dict())",
+     "start_record(req.seconds, bypass_summary=req.bypass_summary, owner=None)", "owner=who.as_dict()"),
+    ("M28", "post_demo_regenerate 的 regenerate 不傳 owner (變成訪客)",
+     "        job_id = await minutes_manager.regenerate(owner=who.as_dict())",
+     "        job_id = await minutes_manager.regenerate(owner=None)", "owner=who.as_dict()"),
 ]
 CONTROL_PASS = "C0"
 CONTROL_FAIL = "M02"
@@ -171,15 +225,23 @@ def run_pytest(copy_root, tests, timeout):
     return "error", failed, summary, out
 
 
-def run_all(repo, tests, only=None, timeout=120, log=print):
+def run_all(repo, tests, only=None, timeout=120, log=print, keep=False):
     with open(os.path.join(repo, *MAIN_REL), encoding="utf-8") as f:
         src = f.read()
     tests = [t for t in tests if os.path.isfile(os.path.join(repo, *t.split("/")))]
-    tmp = tempfile.mkdtemp(prefix="p195_mut_")
-    copy_root = os.path.join(tmp, "repo")
-    shutil.copytree(repo, copy_root, ignore=IGNORE)
-    target = os.path.join(copy_root, *MAIN_REL)
+    tmp = tempfile.mkdtemp(prefix=TMP_PREFIX)
     rows = []
+    try:
+        copied = _run_in(tmp, repo, src, tests, only, timeout, log, rows)
+    finally:
+        removed = False if keep else cleanup(tmp, log)
+    return {"tmp": tmp, "kept": not removed, "copied": copied, "tests": tests, "rows": rows}
+
+
+def _run_in(tmp, repo, src, tests, only, timeout, log, rows):
+    copy_root = os.path.join(tmp, "repo")
+    copied = make_copy(repo, copy_root)
+    target = os.path.join(copy_root, *MAIN_REL)
     for mid, desc, old, new, focus in MUTANTS:
         if only and mid not in only:
             continue
@@ -211,9 +273,9 @@ def run_all(repo, tests, only=None, timeout=120, log=print):
             row["result"] = "錯誤"
         rows.append(row)
         log(f"{mid} {row['result']} ({summary})")
-    with open(target, "w", encoding="utf-8", newline="") as f:
+    with open(target, "w", encoding="utf-8", newline="") as f:   # --keep 時留下的是原始 main.py
         f.write(src)
-    return {"tmp": tmp, "tests": tests, "rows": rows}
+    return copied
 
 
 def exit_code(result):
@@ -234,7 +296,7 @@ def render(result):
         L.append(f"| {r['id']} | {r['desc']} | {r['line'] or '—'} | {r['result']} | {t} |")
     caught = sum(1 for r in result["rows"] if r["result"].startswith("抓到"))
     total = sum(1 for r in result["rows"] if r["id"] != CONTROL_PASS)
-    L += ["", f"抓到 {caught}／{total}；測試檔：{', '.join(result['tests'])}；暫存複本：{result['tmp']} (未刪)"]
+    L += ["", f"抓到 {caught}／{total}；測試檔：{', '.join(result['tests'])}；暫存複本：{result['tmp']} ({'留著 (--keep)' if result['kept'] else '已刪'})"]
     return "\n".join(L)
 
 
@@ -245,9 +307,9 @@ def main(argv=None):
     ap.add_argument("--only", nargs="+")
     ap.add_argument("--timeout", type=int, default=120)
     ap.add_argument("--json", dest="json_out")
-    ap.add_argument("--keep", action="store_true", help="相容用；本工具從不刪暫存")
+    ap.add_argument("--keep", action="store_true", help="保留暫存複本 (除錯用)；預設跑完就刪")
     a = ap.parse_args(argv)
-    result = run_all(a.repo, a.tests, a.only, a.timeout, log=lambda s: print(s, file=sys.stderr, flush=True))
+    result = run_all(a.repo, a.tests, a.only, a.timeout, log=lambda s: print(s, file=sys.stderr, flush=True), keep=a.keep)
     print(render(result))
     if a.json_out:
         with open(a.json_out, "w", encoding="utf-8") as f:
