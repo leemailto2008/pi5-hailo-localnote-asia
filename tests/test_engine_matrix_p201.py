@@ -382,6 +382,17 @@ def test_md_table_columns_unsupported_dash_and_n(tmp_path):
     assert "## 沒收進表的檔：0 份" in md
 
 
+def test_md_n_marker_boundary_two_runs(tmp_path):
+    """場數 2 就要標 (n=2，中位)；1 場不標 (P201 mac dr 突變：門檻 >1 改 >2 原本沒測到)。"""
+    for i, v in enumerate(("0.10", "0.30")):
+        write_e2e(tmp_path, f"e2e_es{i}.json", "meeting_es_short", v, engine="qwen06", mtime=1_765_000_000 + i)
+    write_e2e(tmp_path, "e2e_ms.json", "meeting_ms_short", "0.05", engine="qwen06")
+    runs, skipped = em.collect([tmp_path], FIXDIR, score=_zero)
+    body = {r[0]: r[1:] for r in _md_rows(em.render_md(em.cells(runs), skipped), em.SOURCE_LABELS["other"])[2:]}
+    assert body["es (meeting_es_short)"][2] == "30.00% (n=2，中位 20.00%)"
+    assert body["ms (meeting_ms_short)"][2] == "5.00%"
+
+
 @pytest.mark.parametrize("lang", ["fr", "es", "ms", "ar"])
 def test_md_unsupported_follows_sv_list(tmp_path, lang):
     write_e2e(tmp_path, "e2e_a.json", short(lang), "0.1", engine="qwen06")
