@@ -3,12 +3,15 @@
 看每個突變被哪些測試抓到。不改 repo 裡的檔。
 
 用法 (repo 根目錄)：
-    python tools/scoring_mutants_p200.py [--src .] [--only 名稱,名稱] [--json out.json]
+    python tools/scoring_mutants_p200.py [--src .] [--only 名稱,名稱] [--json out.json] [--keep]
 
-做法：複製 code_dispatcher/、tools/、tests/conftest.py、tests/test_scoring_props_p200.py 到 tempfile.mkdtemp() 的新目錄 (不刪，結束時印路徑)；
+做法：複製 code_dispatcher/、tools/、tests/conftest.py、tests/test_scoring_props_p200.py 到 tempfile.mkdtemp(prefix="p200_mut_") 的新目錄；
+跑完 (含例外、Ctrl-C) 在 finally 刪掉這次建的目錄 (P200b，照 P195b 的 multi_client_mutants)，--keep 才保留 (路徑印出來)。
+只刪自己建的那個：刪前確認它直接在 tempfile.gettempdir() 底下、名稱以 p200_mut_ 開頭、是目錄、不是 symlink，不符就不刪、印警告。
 先跑一次不改的對照 (要全過)，再每個突變：還原檔案 → 確認要改的字串剛好出現一次 → 改 → 只跑新測試檔 → 記下失敗的測試名。
 子行程：env 加 PYTHONIOENCODING=utf-8、subprocess 指定 encoding="utf-8" (PC 的 Windows 管線預設 cp950)。
 結束碼：0＝每個突變都被抓到；1＝有沒抓到的；2＝對照沒全過或突變字串找不到。只用標準函式庫，不呼叫 git。
+除了這次 mkdtemp 的目錄，不刪任何東西 (舊的 p200_mut_* 不動)。
 """
 from __future__ import annotations
 
@@ -25,6 +28,8 @@ from pathlib import Path
 TEST = "tests/test_scoring_props_p200.py"
 SC = "tools/e2e/scoring.py"
 ST = "tools/e2e/stage_cer.py"
+NW = "code_dispatcher/num_words.py"
+TMP_PREFIX = "p200_mut_"
 
 # (名稱, 檔, 原字串, 改成, 說明, Mac 怎麼驗)
 MUTANTS = [
@@ -70,6 +75,13 @@ MUTANTS = [
      "num_norm 不做 cn2an (中文數字不轉)", "Mac 真的"),
     ("en_ordinal_suffix_removed", SC, '    t = re.sub(r"\\b(\\d+)(?:st|nd|rd|th)\\b", r"\\1", t)              # 15th → 15\n', "",
      "en_num_norm 拿掉 15th → 15", "Mac 真的＋假 Levenshtein"),
+    # P200b：mac dr 抽查 P200 時存活的兩個 (S2、S4)
+    ("ar_hamza_above_alef_removed", SC, '_AR_NORM = str.maketrans({"أ": "ا", "إ": "ا",', '_AR_NORM = str.maketrans({"إ": "ا",',
+     "_AR_NORM 不把 أ 算成 ا (mac dr S2)", "Mac 真的 (cer_num)"),
+    # mac dr 的 S4 改的是 _es_lex 的 ("mil", 1000) → ("mil", 100)：那個值 _es_parse 的 can()／take() 都不讀 (take 寫死 ×1000)，
+    # 是等價突變 (P200b 在突變複本實測 dos mil 仍是 2000)，任何測試都抓不到。改成真正算倍數的那一處。
+    ("es_mil_is_100", NW, 'st["th"], st["thset"] = (g or 1) * 1000, True', 'st["th"], st["thset"] = (g or 1) * 100, True',
+     "num_words 的 _es_parse 把 mil 當 ×100 (dos mil → 200；取代 mac dr 的 S4，原 S4 是等價突變)", "Mac 真的 (words)＋假 Levenshtein"),
 ]
 
 
@@ -86,15 +98,44 @@ def _run(root: Path, python: str) -> tuple[int, list[str], str]:
     return p.returncode, failed, tail
 
 
+def safe_to_delete(path) -> bool:
+    """只刪本工具自己建的暫存：直接在 tempfile.gettempdir() 底下一層、名稱以 TMP_PREFIX 開頭、是目錄、不是 symlink。"""
+    path = os.fspath(path)
+    real = os.path.realpath(path)
+    base = os.path.realpath(tempfile.gettempdir())
+    return (os.path.dirname(real) == base and os.path.basename(real).startswith(TMP_PREFIX)
+            and os.path.isdir(real) and not os.path.islink(path))
+
+
+def cleanup(path) -> bool:
+    if not safe_to_delete(path):
+        print(f"警告：{Path(path).as_posix()} 不在 {Path(tempfile.gettempdir()).as_posix()} 底下、名稱不是 {TMP_PREFIX}*、"
+              "不是目錄或是 symlink，不刪", file=sys.stderr)
+        return False
+    shutil.rmtree(path)
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="P200 評分程式突變測試")
     ap.add_argument("--src", default=str(Path(__file__).resolve().parent.parent))
     ap.add_argument("--python", default=sys.executable)
     ap.add_argument("--only", default="")
     ap.add_argument("--json", default="")
+    ap.add_argument("--keep", action="store_true", help="保留暫存複本 (除錯用)；預設跑完就刪")
     args = ap.parse_args(argv)
     src = Path(args.src)
-    root = Path(tempfile.mkdtemp(prefix="p200_mut_"))
+    root = Path(tempfile.mkdtemp(prefix=TMP_PREFIX))
+    try:
+        return _run_all(args, src, root)
+    finally:
+        if args.keep or not cleanup(root):
+            print(f"暫存複本留著：{root.as_posix()}")
+        else:
+            print(f"暫存複本已刪：{root.as_posix()}")
+
+
+def _run_all(args, src: Path, root: Path) -> int:
     ign = shutil.ignore_patterns("__pycache__", "*.pyc")
     for d in ("code_dispatcher", "tools"):
         shutil.copytree(src / d, root / d, ignore=ign)

@@ -543,6 +543,20 @@ EQUIV = [
     ("zh", "十月十一日", "10月11日"), ("zh", "百分之十", "10%"), ("zh", "一千五百台", "1500台"), ("zh", "12萬", "120000"),
 ]
 
+# P200b (mac dr 抽查時存活的突變)：加在 EQUIV 最後面，舊 case 的 id 不變。
+# ar 的 alef 變體 (أ إ آ ٱ → ا) 和 ى → ي：純書寫差異，cer_num (_AR_NORM) 和 wer_num (ar_text_norm) 都要是 0。
+AR_ORTHO = [
+    ("ar", "أحمد إلى آخر المدرسة", "احمد الى اخر المدرسة"), ("ar", "أنا أكتب التقرير", "انا اكتب التقرير"),
+    ("ar", "إن الأمر مهم", "ان الامر مهم"), ("ar", "آمال كبيرة", "امال كبيرة"), ("ar", "ٱلكتاب", "الكتاب"),
+    ("ar", "على مستوى عال", "علي مستوي عال"), ("ar", "مصطفى", "مصطفي"),
+]
+# es 帶 mil 的數字：wer_num 要是 0 (es_wer_norm → num_words 的 mil＝1000)。cer_num 不做 es 數字統一 (docstring：只有 ko／ja／yue)，不測。
+ES_MIL = [
+    ("es", "dos mil personas", "2000 personas"), ("es", "mil quinientos", "1500"), ("es", "en dos mil veintiséis", "en 2026"),
+    ("es", "doce mil quinientos euros", "12500 euros"), ("es", "mil euros", "1000 euros"),
+]
+EQUIV += AR_ORTHO + ES_MIL
+
 
 @pytest.mark.parametrize("lang,a,b", EQUIV, ids=[f"{x[0]}{i}" for i, x in enumerate(EQUIV)])
 def test_equivalent_writings_normalize_same(lang, a, b):
@@ -562,6 +576,22 @@ def test_equivalent_writings_normalize_same(lang, a, b):
 def test_equivalent_writings_wer_zero(lang, a, b, fake_lev):
     assert stage_cer.wer_num(a, b, spaced=True, lang=lang) == 0.0
     assert stage_cer.wer_num(a, b, spaced=True, numnorm=False) > 0 or a.lower() == b.lower()
+
+
+@pytest.mark.parametrize("lang,a,b", AR_ORTHO, ids=[f"aro{i}" for i in range(len(AR_ORTHO))])
+def test_ar_alef_variants_cer_num_zero(lang, a, b):
+    """P200b：阿拉伯文 alef 變體／ى 在 CER (norm 的 _AR_NORM) 也算同一個字；wer 那邊走 ar_text_norm，另一條路。"""
+    pytest.importorskip("cn2an")
+    assert S.cer_num(a, b, lang) == 0.0 and S.cer_num(b, a, lang) == 0.0
+    assert S.norm(a) == S.norm(b)
+    assert a != b
+
+
+def test_es_mil_values():
+    """P200b：mil 的倍數寫死檢查 (dos mil＝2000、不是 200)；和 EQUIV 的 ES_MIL 互相佐證。"""
+    for text, want in [("dos mil", "2000"), ("mil", "1000"), ("mil quinientos", "1500"), ("dos mil veintiséis", "2026"),
+                       ("doce mil quinientos", "12500"), ("cien mil", "100000")]:
+        assert stage_cer.words(text, spaced=True, lang="es") == [want], text
 
 
 def test_cer_num_lang_matters():
