@@ -1,9 +1,17 @@
 #!/usr/bin/env python3
 """紀要裡出現、逐字稿沒有的數字 (12-14；原本 .cc_scratch/verify/minutes_num_audit.py)。
 
-usage: python3 tools/e2e/minutes_num_audit.py <根目錄…> [--json out.json]
-找根目錄下的 e2e_*.json (tools/e2e/e2e.py 寫的：頂層 summary／summary_raw 與 transcript)；語系照 punct_audit.detect_lang
-(metrics.asr_language → fixture 名稱 → 檔名 → 目錄；fixture 名稱沒語系碼當中文)。
+usage: python3 tools/e2e/minutes_num_audit.py <根目錄…> [--fixtures tools/e2e/fixtures] [--json out.json] [--strict]
+找根目錄下的 e2e_*.json (tools/e2e/e2e.py 寫的：頂層 summary／summary_raw 與 transcript)；找檔用 punct_audit.find_files
+(略過 audit_common.SKIP_DIRS 的目錄)。語系直接呼叫 punct_audit.detect_lang，規則全照它 (metrics.asr_language → fixture 檔的 lang 欄
+(P214：傳 --fixtures 的 audit_common.Fixtures) ／fixture 名稱 (meeting_<N>min → zh) → 檔名 (含 e2e_<N>min.json → zh) → 目錄已知樣式)；
+猜不到 (unknown) 照中文統一數字，但表上記 unknown；metrics.asr_language 明寫了不認得的語系 (de、id…，來源 metrics?<值>>none)
+又猜不到時跳過 (auto-detect 這類正規化後是 auto 的不算；P214：P211 後這種檔原本會被當中文算)。
+P214 (照 subclaude 兩份交叉審的清單自審)：
+  讀檔 utf-8-sig (容許 BOM)；根目錄參數含 * ? [ 而且不存在時自己 glob 展開，不存在／不是目錄寫 stderr (punct_audit.usable_roots)；
+  沒有可用的根目錄或 0 份 e2e_*.json 時 stderr 寫原因，加 --strict 結束碼 2 (沒加照舊 0；--strict 不看「逐字稿沒有的數字」，
+  真實資料本來就有少數，見最後一行)。根目錄重疊或 symlink 指到同一個檔照 realpath 只算一次 (不再算成「重複」跳過)。
+  --json 多 files (每份計入的檔：path、file、lang、lang_source、numbers、missing) 和 skipped_reasons；skipped 仍是總數。
 兩邊做同一套數字統一：逐字稿先用 scoring.lang_num_norm(語系) 把外語數字詞換成阿拉伯數字 (de／id 等沒有的語系跳過)，
 再逐段 (標點切開，num_norm 會拿掉標點、把相鄰數字黏在一起) 做 num_norm (國字、萬／億)；紀要先 en_num_norm (million／billion) 再同樣逐段 num_norm。
 紀要的數字不在逐字稿數字集合裡就算一個 (四位數年份 20xx 不算，紀要常補年份)。
@@ -22,6 +30,7 @@ for _p in (HERE, os.path.join(REPO, "code_dispatcher")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import audit_common  # noqa: E402
 import punct_audit  # noqa: E402
 import scoring  # noqa: E402
 
@@ -49,40 +58,66 @@ def missing_numbers(summary: str, transcript: str, lang: str):
     return sn, sorted(n for n in sn if n not in tn and not re.fullmatch(r"20\d\d", n))
 
 
-def audit(roots):
+def audit(roots, fixtures=None):
+    """fixtures：fixture 資料夾 (或有 .get 的物件)；給了，語系判斷先讀 fixture 檔的 lang 欄 (P214，同 punct_audit)。"""
+    fxs = audit_common.Fixtures(fixtures) if isinstance(fixtures, (str, os.PathLike)) else fixtures
     stat = collections.defaultdict(lambda: {"files": 0, "numbers": 0, "missing": 0})
     examples = collections.defaultdict(list)
-    seen, skipped = set(), 0
+    rows, reasons = [], collections.Counter()
+    seen, seen_real = set(), set()
     for root, rel in punct_audit.find_files(roots):
+        path = os.path.join(root, *rel.split("/"))
+        real = os.path.realpath(path)
+        if real in seen_real:                      # P214：根目錄重疊／symlink：同一個檔只算一次，不算跳過
+            continue
+        seen_real.add(real)
         try:
-            with open(os.path.join(root, rel), encoding="utf-8") as f:
+            with open(path, encoding="utf-8-sig") as f:     # P214：容許 BOM
                 data = json.load(f)
-        except (OSError, ValueError):
-            skipped += 1
+        except OSError:
+            reasons["unreadable"] += 1
+            continue
+        except ValueError:
+            reasons["bad_json"] += 1
             continue
         if not isinstance(data, dict):
-            skipped += 1
+            reasons["not_object"] += 1
             continue
         s = data.get("summary") or data.get("summary_raw") or ""
         t = data.get("transcript") or ""
-        if not isinstance(s, str) or not isinstance(t, str) or not s or not t or (s[:200], t[:200]) in seen:
-            skipped += 1
+        if not isinstance(s, str) or not isinstance(t, str) or not s or not t:
+            reasons["no_summary_or_transcript"] += 1
+            continue
+        if (s[:200], t[:200]) in seen:
+            reasons["duplicate"] += 1
             continue
         seen.add((s[:200], t[:200]))
-        lang, _src = punct_audit.detect_lang(data, rel, os.path.basename(os.path.abspath(root)))
-        res = missing_numbers(s, t, "zh" if lang == "unknown" else lang)
+        root_name = os.path.basename(os.path.abspath(root))
+        lang, src = punct_audit.detect_lang(data, rel, root_name, fxs)
+        # P214：P211 起 detect_lang 對不認得的 asr_language (de、id…) 回 unknown，來源記 "metrics?de>none"；
+        # unknown 照中文統一會把德文稿當中文算，所以 metrics 明寫了別的語系、又猜不到時，照 12-14 原意當「沒有數字統一的語系」跳過。
+        m = data.get("metrics")
+        raw = punct_audit.norm_lang(m.get("asr_language")) if isinstance(m, dict) else None
+        if lang == "unknown" and src.startswith("metrics?") and raw != "auto":     # auto-detect 等同 auto，照舊當中文
+            res = None
+        else:
+            res = missing_numbers(s, t, "zh" if lang == "unknown" else lang)
         if res is None:
-            skipped += 1
+            reasons["no_num_norm_lang"] += 1
             continue
         sn, miss = res
         st = stat[lang]
         st["files"] += 1
         st["numbers"] += len(sn)
         st["missing"] += len(miss)
+        rows.append({"file": f"{root_name}/{rel}", "path": str(root).replace(os.sep, "/").rstrip("/") + "/" + rel,
+                     "lang": lang, "lang_source": src, "numbers": len(sn), "missing": miss})
         if miss and len(examples[lang]) < 5:
             i = s.find(miss[0])
-            examples[lang].append({"file": rel, "missing": miss[:5], "context": s[max(0, i - 30):i + 20].replace("\n", " ") if i >= 0 else ""})
-    return {"by_lang": dict(stat), "examples": dict(examples), "skipped": skipped}
+            ctx = re.sub(r"\s", " ", s[max(0, i - 30):i + 20]) if i >= 0 else ""     # P214：\r、tab 也換 (原本只換 \n)
+            examples[lang].append({"file": f"{root_name}/{rel}", "missing": miss[:5], "context": ctx})
+    return {"by_lang": dict(stat), "examples": dict(examples), "files": rows,
+            "skipped": sum(reasons.values()), "skipped_reasons": dict(sorted(reasons.items()))}
 
 
 def render(res) -> str:
@@ -92,23 +127,29 @@ def render(res) -> str:
     for lang, xs in res["examples"].items():
         out.append(f"== {lang}")
         out += [f"  {x['file']} {x['missing']} …{x['context']}…" for x in xs]
-    out.append(f"跳過 {res['skipped']} 份 (壞檔、沒有紀要或逐字稿、重複、沒有數字統一的語系)")
+    out.append(f"跳過 {res['skipped']} 份 (壞檔、沒有紀要或逐字稿、重複、沒有數字統一的語系)"
+               + (f"：{res['skipped_reasons']}" if res.get("skipped_reasons") else ""))
     return "\n".join(out)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="紀要裡出現、逐字稿沒有的數字")
-    ap.add_argument("roots", nargs="+")
+    ap.add_argument("roots", nargs="+", help="要遞迴找 e2e_*.json 的資料夾 (含 * ? [ 且路徑不存在時自己 glob 展開)")
+    ap.add_argument("--fixtures", default=os.path.join(HERE, "fixtures"), help="fixture 資料夾 (讀 lang 欄判語系；預設 tools/e2e/fixtures)")
     ap.add_argument("--json", dest="json_out")
+    ap.add_argument("--strict", action="store_true", help="沒有可用的根目錄或 0 份 e2e_*.json 結束碼 2 (其他情形 0)")
     a = ap.parse_args(argv)
-    for r in a.roots:
-        if not os.path.isdir(r):
-            print(f"警告：根目錄不存在：{r}", file=sys.stderr)
-    res = audit(a.roots)
+    dirs = punct_audit.usable_roots(a.roots)
+    res = audit(dirs, a.fixtures if os.path.isdir(a.fixtures) else None)
     print(render(res))
     if a.json_out:
-        with open(a.json_out, "w", encoding="utf-8") as f:
+        with open(a.json_out, "w", encoding="utf-8", newline="\n") as f:
             json.dump(res, f, ensure_ascii=False, indent=1)
+    empty = punct_audit.no_files_reason(dirs, len(res["files"]) + res["skipped"], "e2e_*.json")
+    if empty:
+        print(("錯誤：" if a.strict else "警告：") + empty + ("（--strict：結束碼 2）" if a.strict else ""), file=sys.stderr)
+        if a.strict:
+            return 2
     return 0
 
 
