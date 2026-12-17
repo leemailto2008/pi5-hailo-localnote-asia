@@ -97,21 +97,26 @@ def _c_cases(salt):
 @pytest.mark.parametrize("lang", ["zh", "en"])
 @pytest.mark.parametrize("text", _c_cases(1), ids=[f"c{i}" for i in range(N)])
 def test_c_no_accent_zh_en_same_as_old(lang, text):
-    assert su.clean_live_segment(text, lang) == _old_clean_live_segment(text, lang)
+    # 12-18 P208 B2：en 明確時改照拉丁語系規則 (「10%, , then」原本變「10%，then」)→ en 和 fr 相同；zh 照舊和 9aed413 相同
+    if lang == "en":
+        assert su.clean_live_segment(text, "en") == su.clean_live_segment(text, "fr")
+    else:
+        assert su.clean_live_segment(text, lang) == _old_clean_live_segment(text, lang)
 
 
 def test_c_no_accent_fixed_cases_same_as_old():
     cases = ["Okay, let's go", "Okay,let's", "a, b", "a ,b", "3, 500", "hello - world", "好的, 我們", "好的,, 我們", "x,  y",
              "A, 中", "中, A", "foo,\tbar", "¿Qué, ¡hola", "a × , b", "price $, 5", "a ÷, b", ",,Hello, there,,", " - Hello"]
-    for lang in ("zh", "en"):
-        for t in cases:
-            assert su.clean_live_segment(t, lang) == _old_clean_live_segment(t, lang), (lang, t)
+    for t in cases:
+        assert su.clean_live_segment(t, "zh") == _old_clean_live_segment(t, "zh"), t
+        assert su.clean_live_segment(t, "en") == su.clean_live_segment(t, "fr"), t      # 12-18 P208 B2：en 照拉丁語系規則
 
 
 def test_c_latin_ascii_comma_fixed_behavior():
     assert su.clean_live_segment("Okay, let's", "en") == "Okay, let's"
     assert su.clean_live_segment("Okay, let's", "zh") == "Okay, let's"
-    assert su.clean_live_segment("a ×, b", "en") == _old_clean_live_segment("a ×, b", "en")      # × 不是字母，照舊
+    assert su.clean_live_segment("a ×, b", "zh") == _old_clean_live_segment("a ×, b", "zh")      # × 不是字母，zh 照舊
+    assert su.clean_live_segment("a ×, b", "en") == "a ×, b"          # 12-18 P208 B2：en 照拉丁語系規則 (一邊是字母、另一邊不是中日韓字 → 半形)
     assert su.clean_live_segment("好的, 我們", "zh") == "好的，我們"
 
 
@@ -176,7 +181,7 @@ def test_b_single_comma_untouched():
 
 
 # ---------------------------------------------------------------- (a) 拉丁文字語系 fr es ms de it pt id 的隨機句
-LATIN_LANGS = ["fr", "es", "ms", "de", "it", "pt", "id"]
+LATIN_LANGS = ["fr", "es", "ms", "de", "it", "pt", "id", "en"]      # 12-18 P208 B2／B3：en 也照拉丁語系規則
 LEAD_SYM = "¿¡$€£(\"'"
 TAIL_SYM = "$%€£)\"'?!…°"
 
@@ -247,7 +252,7 @@ def test_a_symbol_side_depends_on_language():
         assert su.clean_live_segment("Él dijo: sí, ¿vamos? También, ñandú", lang) == "Él dijo: sí, ¿vamos? También, ñandú"
         assert su.clean_live_segment("sí, ¿vamos", lang) == "sí, ¿vamos"
         assert su.clean_live_segment("$, %", lang) == "$，%"                   # 兩邊都不是字母：不論語系都「，」
-    for lang in ("en", "zh", "auto", ""):                                       # 不在表裡：符號旁邊照舊「，」
+    for lang in ("zh", "auto", ""):                                             # 不在表裡：符號旁邊照舊「，」(12-18 P208 B2 起 en 照拉丁語系規則，見 LATIN_LANGS 迴圈)
         assert su.clean_live_segment("on absorbe les 10$, on ne peut pas", lang) == "on absorbe les 10$，on ne peut pas"
         assert su.clean_live_segment("sí, ¿vamos", lang) == "sí，¿vamos"
 

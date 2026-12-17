@@ -222,7 +222,7 @@ def test_p3_single_fullwidth_comma_untouched():
     assert su.clean_live_segment("oui，non", "fr") == "oui，non"
 
 
-@pytest.mark.xfail(strict=True, reason="P208 B2: en 明確時符號旁的連續逗號換成全形「，」(fr 同句是半形)")
+# P208 B2：12-18 localnote 修好 (en 照拉丁語系規則)，xfail 拿掉
 def test_p3_b2_en_symbol_side_halfwidth():
     for x in ("10%, , then", "Hello?, , yes", "(yes),, then"):
         assert "，" not in su.clean_live_segment(x, "en"), x
@@ -318,7 +318,7 @@ def test_p5_join_sep_punct_endings_fixed():
             assert su.live_join_sep(p, cur[lang], lang) == want, (lang, end)
 
 
-@pytest.mark.xfail(strict=True, reason="P208 B3: en 明確時後段只有數字 → 補全形「，」")
+# P208 B3：12-18 localnote 修好 (en／拉丁語系兩段都沒有中日韓字時一律英文規則)，xfail 拿掉
 def test_p5_b3_en_digit_chunk_no_fullwidth():
     assert su.live_join_sep("the year is", "2024", "en") != "，"
 
@@ -339,7 +339,8 @@ def _auto_lang_of(text):
     return None
 
 
-@pytest.mark.parametrize("lang", ["ko", "ar", "ja", "zh", "yue", "en"])
+# 12-18 P208 B2／B3：en 明確時照拉丁語系規則 (同 fr／es／ms，D2)，auto 不要求和 en 一致 → en 拿掉
+@pytest.mark.parametrize("lang", ["ko", "ar", "ja", "zh", "yue"])
 def test_p6_auto_equals_explicit(lang):
     rng = random.Random(f"{SEED}-auto-{lang}")
     want = "zh" if lang == "yue" else lang

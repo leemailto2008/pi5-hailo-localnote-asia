@@ -29,7 +29,7 @@ def test_accented_letters_both_sides_any_language():
 @pytest.mark.parametrize("text, lang", [
     ("我們, 今天", "fr"),       # 中文字旁邊照舊全形
     ("台北, à", "fr"),
-    ("Okay, \"yes\"", "en"),     # en 不在拉丁文字語系表裡：只有兩邊都是字母數字才半形 (同原本)
+    ("Okay, \"yes\"", "zh"),     # zh：只有兩邊都是字母數字才半形 (同原本；12-18 P208 B2 起 en 照拉丁語系規則，這句 en 是半形)
     ("Hola, ¿qué", "auto"),
     ("我們, 今天", "zh"),
 ])

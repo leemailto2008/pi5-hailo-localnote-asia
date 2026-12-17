@@ -1720,6 +1720,8 @@ _LIVE_SEP_RUN_RE = re.compile(r"[,\-\s]{2,}")
 # PC 已存 fr／es／ms e2e 逐字稿模擬：半形逗號 803／593／448 個有 55／38／6 個會被換。紀要前的整理 (_ascii_punct_if_english) 會換回來，
 # 定稿本來就是半形。重音字母 (Latin-1／Latin Extended-A/B) 當成拉丁字母；語系明確是這些拉丁文字語系時，一邊是拉丁字母、另一邊不是中日韓字就用半形。
 _LATIN_SCRIPT_LANGS = ("fr", "es", "ms", "de", "it", "pt", "id")
+# 12-18 P208 B2／B3：英文明確時也照拉丁語系規則 (原本「10%, , then」→「10%，then」、「the year is」＋「2024」補「，」，錄音中預覽看得到)
+_LATIN_JOIN_LANGS = _LATIN_SCRIPT_LANGS + ("en",)
 _CJK_CHAR_RE = re.compile(r"[　-鿿가-힣＀-￯]")
 
 
@@ -1739,7 +1741,7 @@ def clean_live_segment(text: str, language: str = "") -> str:
         after = t[m.end()] if m.end() < len(t) else ""
         if _latin_alnum(before) and _latin_alnum(after):
             return ", " if "," in run else (" - " if "-" in run else " ")
-        if language in _LATIN_SCRIPT_LANGS and (_latin_alnum(before) or _latin_alnum(after)) \
+        if language in _LATIN_JOIN_LANGS and (_latin_alnum(before) or _latin_alnum(after)) \
                 and not _CJK_CHAR_RE.match(before or "a") and not _CJK_CHAR_RE.match(after or "a"):
             return ", " if "," in run else (" - " if "-" in run else " ")
         lang = script_join_lang(t, language)
@@ -1788,6 +1790,10 @@ def live_join_sep(prev_chunk: str, cur_chunk: str, language: str = "") -> str:
         return "。" if prev_chunk.endswith(_JA_SENT_END_TAIL) else "、"
     if prev_chunk.endswith(("。", "！", "？")):
         return ""
+    if language in _LATIN_JOIN_LANGS and prev_chunk and cur_chunk \
+            and not _CJK_CHAR_RE.search(prev_chunk) and not _CJK_CHAR_RE.search(cur_chunk):
+        # 語系明確是英文／拉丁文字語系、兩段都沒有中日韓字：一律英文規則 (後段只有數字、或開頭是重音字母也用半形)
+        return " " if prev_chunk.endswith((".", "!", "?", "…", ";", ":", ",")) else ", "
     is_eng_prev = any(c.isascii() and c.isalpha() for c in prev_chunk)
     is_eng_curr = any(c.isascii() and c.isalpha() for c in cur_chunk)
     if is_eng_prev and is_eng_curr:

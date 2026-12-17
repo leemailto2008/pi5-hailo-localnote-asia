@@ -294,8 +294,13 @@ def test_live_join_sep_zh_en_same_as_before(lang):
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
 def test_clean_live_segment_zh_en_same_as_before(lang):
-    diff = [t for t in cases(gen_mixed, N * 2, salt=8) + cases(gen_zh, N, salt=9)
-            if su.clean_live_segment(t, lang) != _old_clean_live_segment(t)]
+    # 12-18 P208 B2：en 明確時改照拉丁語系規則 → en 和 fr 相同；zh 照舊和修正前相同
+    if lang == "en":
+        diff = [t for t in cases(gen_mixed, N * 2, salt=8) + cases(gen_zh, N, salt=9)
+                if su.clean_live_segment(t, "en") != su.clean_live_segment(t, "fr")]
+    else:
+        diff = [t for t in cases(gen_mixed, N * 2, salt=8) + cases(gen_zh, N, salt=9)
+                if su.clean_live_segment(t, lang) != _old_clean_live_segment(t)]
     assert not diff, diff[:3]
 
 
@@ -591,9 +596,12 @@ if _HYP:
     @_CFG
     @given(st.text(st.sampled_from(list(HAN + "，。,.;: -0aZ")), max_size=40), st.text(st.sampled_from(list(HAN + "，。,.;: -0aZ")), max_size=40))
     def test_hyp_zh_en_same_as_before(p, c):
+        assert su.live_join_sep(p, c, "zh") == _old_live_join_sep(p, c)
+        assert su.clean_live_segment(p, "zh") == _old_clean_live_segment(p)
+        # 12-18 P208 B2／B3：en 明確時照拉丁語系規則 → 和 fr 相同
+        assert su.live_join_sep(p, c, "en") == su.live_join_sep(p, c, "fr")
+        assert su.clean_live_segment(p, "en") == su.clean_live_segment(p, "fr")
         for lang in ("zh", "en"):
-            assert su.live_join_sep(p, c, lang) == _old_live_join_sep(p, c)
-            assert su.clean_live_segment(p, lang) == _old_clean_live_segment(p)
             assert yc.fix_for_language(p, lang) == p
 else:
     @pytest.mark.skip(reason="沒裝 hypothesis：只跑固定種子的 random 版本")
