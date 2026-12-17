@@ -381,15 +381,17 @@ def test_p7_leading_separator_run_dropped(lang):
     assert not bad, bad[:5]
 
 
-@pytest.mark.xfail(strict=True, reason="P208 B1: 日文開頭「- 」「, 」變成「、」留在開頭 (開頭去標點集合沒有「、」)")
+# P208 B1：12-18 localnote 修好 (clean_live_segment 開頭去標點的集合加「、」)，xfail 拿掉
 @pytest.mark.parametrize("language", ["ja", "auto"])
 def test_p7_b1_japanese_leading_dash(language):
     assert su.clean_live_segment("- 今日は議題です", language) == "今日は議題です"
+    assert su.clean_live_segment(", 今日は議題です", language) == "今日は議題です"
 
 
 def test_p7_b1_effect_on_join_documented():
-    """B1 的現況 (給報告用)：接上前段成「。、」「、、」；tidy_live_transcript 會合併回來。"""
+    """B1 修好後：開頭不再留「、」，接上前段不會出現「。、」「、、」。"""
     s = su.clean_live_segment("- 今日は議題です", "ja")
-    assert s == "、今日は議題です"
-    assert "始めます。" + su.live_join_sep("始めます。", s, "ja") + s == "始めます。、今日は議題です"
+    assert s == "今日は議題です"
+    joined = "始めます。" + su.live_join_sep("始めます。", s, "ja") + s
+    assert "。、" not in joined and "、、" not in joined
     assert su.tidy_live_transcript("始めます。、今日は議題です") == "始めます。今日は議題です"

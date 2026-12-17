@@ -273,7 +273,8 @@ def _old_clean_live_segment(text):
         return "，"
 
     t = re.sub(r"[,\-\s]{2,}", _sep, t)
-    t = re.sub(r"^[\s\-,\.，。]+", "", t)
+    # 12-18 P208 B1：產品開頭去標點的集合加了「、」；對照組跟著加 (開頭的「、」在任何語系都沒有意義)
+    t = re.sub(r"^[\s\-,\.，。、]+", "", t)
     return re.sub(r"[\s\-]+$", "", t)
 
 

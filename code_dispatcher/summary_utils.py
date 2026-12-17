@@ -1750,7 +1750,8 @@ def clean_live_segment(text: str, language: str = "") -> str:
         return "，"
 
     t = _LIVE_SEP_RUN_RE.sub(_sep, t)
-    t = re.sub(r"^[\s\-,\.，。]+", "", t)
+    # 開頭的標點去掉：日文的連續分隔已換成「、」，也要算 (12-18 P208：「- 今日は」原本留下「、今日は」，接起來變「。、」)
+    t = re.sub(r"^[\s\-,\.，。、]+", "", t)
     return re.sub(r"[\s\-]+$", "", t)
 
 
