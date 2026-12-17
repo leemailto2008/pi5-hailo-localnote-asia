@@ -7,7 +7,7 @@
                                       [--fixtures 目錄] [--compare A B] [--metric {score,tail_wait,first_latency}]
 
 做法：
-  - 遞迴找 e2e*.json (略過 .cc_scratch/)，只收 state 是 done 的。
+  - 遞迴找 e2e*.json (略過 audit_common.SKIP_DIRS：.git、.cc_scratch、__pycache__、pt_tmp*、node_modules)，只收 state 是 done 的。
   - fixture：e2e json 的 fixture 欄；舊報告沒有就照 fixture_lookup.lookup (suite.json、檔案直送的 wav 名、label)。
   - 語系：fixture 的 lang 欄 (也接受 language)；沒有才照名稱 (meeting_<語系>_…；meeting_<N>min 等其他是中文)。
   - 評分 (現行)：中日韓粵 scoring.cer_num(ref, hyp, lang)，參考稿 lines 直接接起來；
@@ -54,7 +54,6 @@ from __future__ import annotations
 import argparse
 import ast
 import datetime
-import glob
 import json
 import math
 import os
@@ -68,6 +67,8 @@ REPO = HERE.parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import fixture_lookup  # noqa: E402
+import audit_common  # noqa: E402
+from audit_common import Fixtures, expand_roots  # noqa: E402,F401  (P211：搬到 audit_common，這裡照舊可用)
 import punct_audit  # noqa: E402
 import scoring  # noqa: E402
 
@@ -82,7 +83,7 @@ SOURCE_ALIASES = {"數位": "other", "檔案直送": "other", "null sink": "othe
 METRICS = ("score", "tail_wait", "first_latency")
 LATENCY_FIELDS = {"tail_wait": "stt_tail_wait", "first_latency": "first_stt_latency"}
 LATENCY_TITLES = {"tail_wait": "錄完等待 (metrics.stt_tail_wait)", "first_latency": "第一片推論耗時 (metrics.first_stt_latency)"}
-SKIP_DIRS = {".cc_scratch", ".git", "__pycache__"}
+SKIP_DIRS = audit_common.SKIP_DIRS      # P211：略過目錄的規則統一在 audit_common (多了 pt_tmp*、node_modules)
 OPENCC_WARNING = "⚠ 無 OpenCC，中文／粵語 CER 偏高"
 OPENCC_COMPARE_NOTE = "中文／粵語的差值也不準"
 SKIP_LABELS = {"unreadable": "讀不了", "not_done": "state 不是 done", "no_transcript": "沒有 transcript",
@@ -104,28 +105,9 @@ def sv_supported(path: Path = ASR_LANGUAGE_PY) -> frozenset:
     raise ValueError(f"{path} 裡找不到 SV_SUPPORTED")
 
 
-def expand_roots(roots):
-    """P210：根目錄參數 → (存在的路徑清單, 不存在的參數清單)。參數含 * ? [ 而且路徑本身不存在時，用 glob.glob 展開
-    (Windows 的 cmd／PowerShell 不展開萬用字元)；展開不到就算不存在。順序照參數，同一個路徑只留一次。"""
-    out, missing = [], []
-    for r in roots:
-        r = str(r)
-        if os.path.exists(r):
-            hits = [r]
-        elif any(c in r for c in "*?["):
-            hits = sorted(glob.glob(r))
-        else:
-            hits = []
-        if not hits:
-            missing.append(r)
-        for h in hits:
-            if h not in out:
-                out.append(h)
-    return out, missing
-
-
 def find_reports(roots) -> list:
-    """遞迴找 e2e*.json，略過 .cc_scratch 等；回傳排序過的 Path 清單。"""
+    """遞迴找 e2e*.json (e2e.py／run_suite 的結果檔，含 e2e_bt_*、沒有底線的舊名)，略過 audit_common.SKIP_DIRS 的目錄；回傳排序過的 Path 清單。
+    只收 e2e 開頭：同資料夾的 suite.json、*.live_whisper.json 這類原始輸出不是評分用的結果。"""
     out = set()
     for root in roots:
         root = Path(root)
@@ -134,41 +116,19 @@ def find_reports(roots) -> list:
                 out.add(root)
             continue
         for dirpath, dirnames, filenames in os.walk(root):
-            dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+            dirnames[:] = sorted(d for d in dirnames if not audit_common.skip_dir(d))
             for fn in filenames:
                 if fn.startswith("e2e") and fn.endswith(".json"):
                     out.add(Path(dirpath) / fn)
     return sorted(out, key=lambda p: p.as_posix())
 
 
-class Fixtures:
-    """fixture 名稱 → dict (讀過就記住)；不認得回 None。"""
-
-    def __init__(self, folder: Path):
-        self.folder = Path(folder)
-        self._cache = {}
-
-    def get(self, name):
-        if not isinstance(name, str) or not re.fullmatch(r"[\w.-]+", name):
-            return None
-        if name not in self._cache:
-            p = self.folder / f"{name}.json"
-            try:
-                d = json.loads(p.read_text(encoding="utf-8-sig"))      # P210：容許 BOM
-            except (OSError, ValueError):
-                d = None
-            self._cache[name] = d if isinstance(d, dict) and isinstance(d.get("lines"), list) else None
-        return self._cache[name]
-
-
 def fixture_lang(name: str, fx: dict) -> str:
     """fixture 的 lang (或 language) 欄；沒有才照名稱：meeting_<語系>_…，其他 (meeting_<N>min 等) 是中文。
     lang 欄照 punct_audit.detect_lang 正規化 (P210)：依 - 或 _ 切開取第一段、套 punct_audit.ALIAS (zh-TW、zh_Hant → zh；cmn → zh)。"""
-    for k in ("lang", "language"):
-        v = fx.get(k)
-        if isinstance(v, str) and v.strip():
-            base = re.split(r"[-_]", v.strip().lower())[0]
-            return punct_audit.ALIAS.get(base, base)
+    v = punct_audit.fixture_lang_field(fx)          # P211：和 punct_audit.detect_lang 的 fixture 層同一條路
+    if v:
+        return v
     m = re.match(r"meeting_([a-z]{2,3})_", name or "")
     return m.group(1) if m else "zh"
 

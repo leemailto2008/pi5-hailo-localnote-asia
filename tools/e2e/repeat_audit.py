@@ -11,14 +11,18 @@ usage: python3 tools/e2e/repeat_audit.py <根目錄…> [--fixtures tools/e2e/fi
   (「私の動画を見」隔 10 字又出現一次)，或 "thank you for watching thank you for watching"。
   本工具只稽核、不改文字，不 import hailo_whisper。
 
-輸入 (照 outro_audit 的讀法，直接 import 它的 iter_json／texts_of／fixture_refs，不另寫一份)：
-  根目錄 (一個以上)：遞迴找 *.json，取頂層 "raws"、"raw"、"slices"[*] 的 "wraw"／"raw"／"text"；同一個檔裡完全相同的字串只算一次。
+輸入 (照 outro_audit 的讀法，直接 import 它的 iter_json／fixture_refs，不另寫一份)：
+  根目錄 (一個以上)：遞迴找所有 *.json (同 outro_audit：*.live_whisper.json 這類原始輸出才有 wraw)，略過 audit_common.SKIP_DIRS 的目錄。
+  P211：以「片」為單位 (pieces_of；outro_audit.texts_of 各欄位都收，語意不變)：slices 每片只取一欄 (wraw 優先，沒有 (或不是非空字串)
+  才 raw、text)，同一片的 wraw／raw／text 不再算成 2～3 片；頂層 "raws" 每個元素、"raw" 照舊各算一段，但和某片任一欄完全相同、
+  或和前面的頂層文字相同時不重算 (raws 常是 slices 的同一段文字)。不同片的文字相同時各算一片。
   壞掉的 JSON、型別不對的欄位：跳過並計數，不中斷。結果 JSON 和 fixture 都用 utf-8-sig 讀 (P210：容許 BOM)。
   根目錄重疊 (runs runs/sub) 或經 symlink 指到同一個檔：照 os.path.realpath 去重，同一個檔只算一次 (P210)。
   根目錄參數含 * ? [ 而且路徑不存在時自己用 glob 展開 (P210，Windows 的 cmd／PowerShell 不展開)。不存在的、不是目錄的根目錄
   在 stderr 警告；沒有一個根目錄能用、或一個 JSON 都沒掃到時結束碼 2 (不管有沒有 --strict)。
-  「片序」＝texts_of 去重後的順序 (從 1 起)；那段文字剛好等於 slices[i] 的某個欄位時，另記 slice＝i (從 0 起)。
-  語系：照 punct_audit.detect_lang (metrics.asr_language → fixture 欄 → 檔名 → 目錄名)；它回 unknown 時 (P206a，中文會議多半是
+  「片序」＝pieces_of 的順序 (從 1 起；頂層 raws、raw 在前，slices 依序在後)；來自 slices[i] 的片記 slice＝i (從 0 起)，
+  頂層文字剛好等於 slices[i] 的某個欄位時也記 i (P211 起頂層和片相同時不重算，所以這種情況只剩「沒有對應的片」＝None)。
+  語系：照 punct_audit.detect_lang (metrics.asr_language → fixture 欄 (P211：先讀 fixture 檔的 lang 欄) → 檔名 → 目錄名 (只認已知樣式))；它回 unknown 時 (P206a，中文會議多半是
   asr_language=auto、沒有 fixture 欄、路徑也沒有語系碼) 再加兩層後備 (punct_audit 本身不改，它自己的結果不變)：
     1. 照 engine_matrix.collect：fixture_lookup.lookup (同資料夾 suite.json 的 job、檔案直送的 wav 名、label＋minutes) 在
        --fixtures 找到 fixture，用 engine_matrix.fixture_lang 取語系 (查得到 fixture 就照 fixture)；
@@ -61,7 +65,8 @@ if HERE not in sys.path:
 import outro_audit  # noqa: E402
 import punct_audit  # noqa: E402
 import fixture_lookup  # noqa: E402
-from engine_matrix import Fixtures, expand_roots, fixture_lang  # noqa: E402
+from audit_common import Fixtures, expand_roots  # noqa: E402
+from engine_matrix import fixture_lang  # noqa: E402
 
 CHAR_LANGS = ("zh", "yue", "ja", "ko")
 DEFAULTS = {"min_len_char": 5, "max_gap_char": 12, "min_len_word": 3, "max_gap_word": 8, "max_span": 400}
@@ -69,7 +74,7 @@ EXAMPLES = 3
 RE_WORD = re.compile(r"\w+(?:['’]\w+)*")
 RE_CJK = re.compile("[぀-ヿ㐀-䶿一-鿿가-힯豈-﫿]")
 RE_ALPHA = re.compile(r"[^\W\d_]")
-RE_MEETING_N = re.compile(r"(?<![a-z0-9])meeting_\d+min(?![a-z0-9])")
+RE_MEETING_N = punct_audit.RE_MEETING_N
 LANG_SOURCES = ("metrics", "fixture", "filename", "dir", "meeting_name", "lookup", "none")
 
 
@@ -154,6 +159,55 @@ def detect(text, lang, opts):
     return r
 
 
+PIECE_KEYS = ("wraw", "raw", "text")     # 每片取第一個是非空字串的欄位 (P211)
+
+
+def pieces_of(data):
+    """P211：JSON 物件 → ([(文字, slice 索引或 None)], 跳過的欄位數)，以片為單位 (見 docstring)。
+    跳過的欄位數和 outro_audit.texts_of 算法相同 (有這個鍵但型別不對的才算)。"""
+    if not isinstance(data, dict):
+        return [], 1
+    skipped = 0
+    top = []
+    if "raws" in data:
+        if isinstance(data["raws"], list):
+            top.extend(data["raws"])
+        else:
+            skipped += 1
+    if "raw" in data:
+        top.append(data["raw"])
+    sl_pieces, sl_texts = [], set()
+    sl = data.get("slices")
+    if "slices" in data:
+        if isinstance(sl, list):
+            for i, s in enumerate(sl):
+                if not isinstance(s, dict):
+                    skipped += 1
+                    continue
+                pick = None
+                for k in PIECE_KEYS:
+                    if k in s:
+                        v = s[k]
+                        if not isinstance(v, str):
+                            skipped += 1
+                        elif v:
+                            sl_texts.add(v)
+                            if pick is None:
+                                pick = v
+                if pick is not None:
+                    sl_pieces.append((pick, i))
+        elif not (isinstance(sl, int) and not isinstance(sl, bool)):     # 整數＝片數，不算壞欄位 (同 texts_of)
+            skipped += 1
+    out, seen_top = [], set()
+    for v in top:
+        if not isinstance(v, str):
+            skipped += 1
+        elif v and v not in sl_texts and v not in seen_top:
+            seen_top.add(v)
+            out.append((v, slice_index(data, v)))
+    return out + sl_pieces, skipped
+
+
 def slice_index(data, text):
     sl = data.get("slices") if isinstance(data, dict) else None
     if isinstance(sl, list):
@@ -163,9 +217,9 @@ def slice_index(data, text):
     return None
 
 
-def ref_segments(folder, window):
-    """→ ([(來源, 起行, 迄行, 語系, 文字)], 壞檔數)。"""
-    refs, bad = outro_audit.fixture_refs(folder) if folder else ([], 0)
+def ref_segments(folder, window, stats=None):
+    """→ ([(來源, 起行, 迄行, 語系, 文字)], 壞檔數)；壞行數累加到 stats["bad_lines"] (outro_audit.fixture_refs)。"""
+    refs, bad = outro_audit.fixture_refs(folder, stats) if folder else ([], 0)
     by_file = collections.OrderedDict()
     for src, ln, t in refs:
         by_file.setdefault(src, []).append((ln, t))
@@ -187,17 +241,18 @@ def ref_segments(folder, window):
 def infer_lang(data, rel_path, root_name, path, fxs=None):
     """(語系, 來源)：先照 punct_audit.detect_lang；unknown 時後備 fixture_lookup → fixture_lang，
     最後才看檔名那一段的 meeting_<N>min → zh (P210：不看目錄名、根目錄名)。"""
-    lang, src = punct_audit.detect_lang(data, rel_path, root_name)
+    lang, src = punct_audit.detect_lang(data, rel_path, root_name, fxs)
     if lang != "unknown":
         return lang, src
+    note = src[:-len("none")]                   # P211：metrics?<原值>> 前綴 (asr_language 不認得) 照樣帶著
     if fxs is not None:
         name, _ = fixture_lookup.lookup(os.path.dirname(path), data.get("job"), [data], fxs.get, wav=True)
         fx = fxs.get(name) if name else None
         if fx is not None:
-            return fixture_lang(name, fx), "lookup"
+            return fixture_lang(name, fx), note + "lookup"
     if RE_MEETING_N.search(rel_path.split("/")[-1].lower()):
-        return "zh", "meeting_name"
-    return "unknown", "none"
+        return "zh", note + "meeting_name"
+    return "unknown", note + "none"
 
 
 def audit(roots, fixtures, opts, ref_window=1):
@@ -208,8 +263,11 @@ def audit(roots, fixtures, opts, ref_window=1):
     fxs = Fixtures(fixtures) if fixtures and os.path.isdir(fixtures) else None
     lang_sources = collections.Counter()
     res = {"files": 0, "texts": 0, "skipped": 0, "refs": 0, "hits": [], "ref_hits": [], "opts": dict(opts), "ref_window": ref_window}
-    segs, bad = ref_segments(fixtures, ref_window)
-    res["skipped"] += bad
+    stats = {"bad_lines": 0}
+    segs, bad = ref_segments(fixtures, ref_window, stats)
+    res["skipped"] += bad + stats["bad_lines"]
+    if stats["bad_lines"]:                      # P211：只在有壞行時多這個鍵
+        res["ref_bad_lines"] = stats["bad_lines"]
     ref_phr = collections.defaultdict(set)
     for src, a, b, lang, t in segs:
         res["refs"] += 1
@@ -233,18 +291,19 @@ def audit(roots, fixtures, opts, ref_window=1):
         except (OSError, ValueError):
             res["skipped"] += 1
             continue
-        texts, sk = outro_audit.texts_of(data)
+        pieces, sk = pieces_of(data)
         res["skipped"] += sk
         if not isinstance(data, dict):
             continue
         root = next((r for r in roots if path.startswith(str(r).replace(os.sep, "/").rstrip("/") + "/")), "")
         rel = path[len(str(root).replace(os.sep, "/").rstrip("/")) + 1:] if root else path
         lang, lsrc = infer_lang(data, rel, os.path.basename(str(root).rstrip("/\\")), path, fxs)
-        if texts:   # 只算有輸出文字的檔 (suite.json 這類沒有文字的 json 不算，也不在總表多開一列)
-            lang_sources[lsrc] += 1
+        if pieces:   # 只算有輸出文字的檔 (suite.json 這類沒有文字的 json 不算，也不在總表多開一列)
+            key = lsrc.rsplit(">", 1)[-1]       # P211：metrics?jp>dir 記在 dir (原值在每個 hit 的 lang_src)
+            lang_sources[key] += 1
             sc = g(lang)["sources"]
-            sc[lsrc] = sc.get(lsrc, 0) + 1
-        for idx, t in enumerate(texts, 1):
+            sc[key] = sc.get(key, 0) + 1
+        for idx, (t, sl_i) in enumerate(pieces, 1):
             res["texts"] += 1
             g(lang)["texts"] += 1
             r = detect(t, lang, opts)
@@ -252,7 +311,7 @@ def audit(roots, fixtures, opts, ref_window=1):
                 continue
             gg = g(lang)
             gg["hit_texts"] += 1
-            h = {"file": path, "piece": idx, "slice": slice_index(data, t), "lang": lang, "lang_src": lsrc, "phrase": r["text_phrase"],
+            h = {"file": path, "piece": idx, "slice": sl_i, "lang": lang, "lang_src": lsrc, "phrase": r["text_phrase"],
                  "count": r["count"], "gap": r["gap"], "len": r["len"], "unit": r["unit"],
                  "in_ref": r["text_phrase"] in ref_phr.get(lang, ()), "text": t}
             res["hits"].append(h)

@@ -168,7 +168,7 @@ def test_fixture_field_filename_dir_unchanged(tmp_path):
     suite(tmp_path / "out" / "ja_run", "j1", "meeting_ko_x")
     assert one(tmp_path, "ja_run/e2e.json", {"job": "j1", "fixture": "meeting_10min", "raws": [ZH]}, fxd)[:2] == ("zh", "fixture")
     assert one(tmp_path / "2", "ja_run/e2e_meeting_10min_en.json", {"raws": [EN]}, fxd)[:2] == ("en", "filename")
-    assert one(tmp_path / "3", "meeting_10min/ja_run/e2e.json", {"raws": [JA]}, fxd)[:2] == ("ja", "dir")
+    assert one(tmp_path / "3", "meeting_10min/ja_run/e2e.json", {"raws": [JA]}, fxd)[:2] == ("unknown", "none")   # P211 第 7 項：ja_run 不是已知樣式 (原本 ("ja", "dir"))
 
 
 def test_infer_lang_direct():

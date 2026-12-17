@@ -153,7 +153,7 @@ def test_lang_order_and_sources(tmp_path):
     assert got["e2e_b.json"] == ("ja", "fixture")
     assert got["e2e_c.json"] == ("ko", "fixture")
     assert got["e2e_fr_run.json"] == ("fr", "filename")
-    assert got["sub/ms_run/e2e_z.json"] == ("ms", "dir")
+    assert got["sub/ms_run/e2e_z.json"] == ("unknown", "none")     # P211 第 7 項：ms_run 不是已知樣式 (原本 ("ms", "dir"))
     assert got["ar/deep/er/e2e_q.json"] == ("ar", "dir")
     assert got["e2e_e.json"] == ("ja", "metrics")
     assert got["e2e_f.json"] == ("zh", "metrics")
