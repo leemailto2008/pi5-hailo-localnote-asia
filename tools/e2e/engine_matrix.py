@@ -3,7 +3,8 @@
 只讀檔，不重跑辨識；不呼叫 git、不連網路；輸入目錄只讀，--json／--md 寫到指定的路徑。
 
 用法：
-  python3 tools/e2e/engine_matrix.py <根目錄…> [--since YYYY-MM-DD] [--json out.json] [--md out.md] [--fixtures 目錄]
+  python3 tools/e2e/engine_matrix.py <根目錄…> [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--json out.json] [--md out.md]
+                                      [--fixtures 目錄] [--compare A B]
 
 做法：
   - 遞迴找 e2e*.json (略過 .cc_scratch/)，只收 state 是 done 的。
@@ -17,6 +18,16 @@
   - 每格 (收音、語系、fixture、引擎)：最新一場 (檔案 mtime)、場數、中位數、最小／最大、最新那場的路徑。
   - SenseVoice 不支援的語系照 code_dispatcher/asr_language.py 的 SV_SUPPORTED (從原始碼讀，不 import：它要 Pi 上的 config)。
   - 沒有 OpenCC (scoring._CC is None) 又有中文／粵語格：stderr 警告、--md 表頭加一行 (參考稿「台」對不上產品輸出的「臺」，CER 偏高)。
+  - --since／--until (P204)：都看檔案 mtime 的本地日期，兩端都含；--compare 時 A、B 兩邊都套 (在 collect 裡一起濾)。
+
+--compare A B (P204)：兩種收音並排，例 `--compare 檔案直送 藍牙`。A、B 可以是 SOURCE_LABELS 的 key、顯示名稱或
+SOURCE_ALIASES 的別名；不認得就 argparse error (結束碼 2)，訊息列出可用的標籤。
+  - 每格 (語系、fixture、引擎) 兩邊都用中位數 (只有一場就是那一場)；場數 >1 時標 n。
+  - 格子「A 值 → B 值 (差 ±x.xx 點)」：差＝B − A，單位是百分點 (2.62% → 4.77% 是 +2.15 點)；
+    用顯示到 0.01% 的值相減，和表上看到的兩個數字一致。只有一邊有資料時那邊標「—」、不算差；兩邊都沒有就是「—」；
+    SenseVoice 不支援的語系照舊標「不支援」(不算進摘要)。
+  - 表尾一行摘要：每個引擎 B 比 A 平均差幾點 (只算兩邊都有的格)、差值最大 (B 最差) 的 3 格。
+  - 沒有 OpenCC 時照上面警告，並註明中文／粵語的差值也不準。
 
 和 rescore_lang.py 的差別：rescore_lang 是同一份 fixture 的幾份 e2e 做新舊算法對照 (改對／改錯)；這支是很多份、
 各語系各引擎彙總成一張表，只用現行算法。
@@ -47,11 +58,13 @@ ENGINE_LABELS = {"sensevoice": "SenseVoice", "qwen06": "Qwen3-ASR-0.6B", "qwen17
                  "qwen": "Qwen3-ASR (型號不明)"}
 SOURCES = ("other", "bluetooth", "usb")
 SOURCE_LABELS = {"other": "數位 (null sink／檔案直送)", "bluetooth": "藍牙", "usb": "USB"}
+SOURCE_ALIASES = {"數位": "other", "檔案直送": "other", "null sink": "other", "bt": "bluetooth"}
 SKIP_DIRS = {".cc_scratch", ".git", "__pycache__"}
 OPENCC_WARNING = "⚠ 無 OpenCC，中文／粵語 CER 偏高"
+OPENCC_COMPARE_NOTE = "中文／粵語的差值也不準"
 SKIP_LABELS = {"unreadable": "讀不了", "not_done": "state 不是 done", "no_transcript": "沒有 transcript",
                "unknown_fixture": "fixture 不認得", "no_engine": "推不出引擎", "no_score": "算不出分數 (缺 cn2an／rapidfuzz？)",
-               "before_since": "早於 --since"}
+               "before_since": "早於 --since", "after_until": "晚於 --until"}
 ASR_LANGUAGE_PY = REPO / "code_dispatcher" / "asr_language.py"
 
 
@@ -164,11 +177,11 @@ def _date(s):
     try:
         return datetime.date.fromisoformat(s)
     except ValueError:
-        raise argparse.ArgumentTypeError(f"--since 要 YYYY-MM-DD：{s!r}")
+        raise argparse.ArgumentTypeError(f"--since／--until 要 YYYY-MM-DD：{s!r}")
 
 
-def collect(roots, fixtures_dir: Path = HERE / "fixtures", since=None, score=default_score):
-    """回傳 (runs, skipped)。runs：每場一個 dict；skipped：{原因: [路徑…]}。"""
+def collect(roots, fixtures_dir: Path = HERE / "fixtures", since=None, score=default_score, until=None):
+    """回傳 (runs, skipped)。runs：每場一個 dict；skipped：{原因: [路徑…]}。since／until 看 mtime 的本地日期，兩端都含。"""
     fxs = Fixtures(fixtures_dir)
     runs, skipped = [], {k: [] for k in SKIP_LABELS}
     for p in find_reports(roots):
@@ -184,6 +197,9 @@ def collect(roots, fixtures_dir: Path = HERE / "fixtures", since=None, score=def
             continue
         if since and datetime.date.fromtimestamp(mtime) < since:
             skipped["before_since"].append(pp)
+            continue
+        if until and datetime.date.fromtimestamp(mtime) > until:
+            skipped["after_until"].append(pp)
             continue
         if res.get("state") != "done":
             skipped["not_done"].append(pp)
@@ -277,28 +293,176 @@ def render_md(cell_list, skipped, sv=None) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+# ---------- --compare A B (P204) ----------
+
+def resolve_source(label: str, extra=()):
+    """收音標籤 → key：key (不分大小寫)、SOURCE_LABELS 的顯示名稱、SOURCE_ALIASES；extra 是資料裡另外出現的 key。認不得回 None。"""
+    s = (label or "").strip()
+    keys = list(SOURCES) + [k for k in extra if k not in SOURCES]
+    for k in keys:
+        if s.lower() == k.lower():
+            return k
+    for k, v in SOURCE_LABELS.items():
+        if s == v:
+            return k
+    return SOURCE_ALIASES.get(s) or SOURCE_ALIASES.get(s.lower())
+
+
+def source_choices() -> str:
+    """錯誤訊息用：可用的標籤清單。"""
+    alias = {}
+    for a, k in SOURCE_ALIASES.items():
+        alias.setdefault(k, []).append(a)
+    return "；".join(f"{k} ({'、'.join([SOURCE_LABELS[k]] + alias.get(k, []))})" for k in SOURCES)
+
+
+def _bp(v):
+    """分數 → 0.01% 為單位的整數 (基點)。"""
+    return int(round(v * 10000))
+
+
+def compare(cell_list, a: str, b: str, sv=None) -> dict:
+    """A、B 兩種收音並排。回傳 {"a", "b", "rows": [...], "summary": {...}}。
+    rows 每格：lang、fixture、engine、metric、a／b (中位數或 None)、na／nb (場數)、diff (百分點，兩邊都有才有)、unsupported。"""
+    sv = sv_supported() if sv is None else sv
+    side = {a: {}, b: {}}
+    for c in cell_list:
+        if c["source"] in side:
+            side[c["source"]][(c["lang"], c["fixture"], c["engine"])] = c
+    keys = sorted(set(side[a]) | set(side[b]))
+    rows = []
+    for k in keys:
+        lang, fx, eng = k
+        ca, cb = side[a].get(k), side[b].get(k)
+        unsup = eng == "sensevoice" and lang not in sv
+        va = ca["median"] if ca else None
+        vb = cb["median"] if cb else None
+        diff = None
+        if va is not None and vb is not None and not unsup:
+            diff = (_bp(vb) - _bp(va)) / 100
+        rows.append({"lang": lang, "fixture": fx, "engine": eng, "metric": (ca or cb)["metric"], "a": va, "b": vb,
+                     "na": ca["n"] if ca else 0, "nb": cb["n"] if cb else 0, "diff": diff, "unsupported": unsup})
+    paired = [r for r in rows if r["diff"] is not None]
+    per_engine = {}
+    for r in paired:
+        per_engine.setdefault(r["engine"], []).append(r["diff"])
+    means = {e: {"mean": round(sum(v) / len(v), 2), "cells": len(v)} for e, v in per_engine.items()}
+    worst = sorted(paired, key=lambda r: (-r["diff"], r["lang"], r["fixture"], r["engine"]))[:3]
+    return {"a": a, "b": b, "rows": rows,
+            "summary": {"engines": means,
+                        "worst": [{"lang": r["lang"], "fixture": r["fixture"], "engine": r["engine"], "diff": r["diff"]}
+                                  for r in worst]}}
+
+
+def _side(v, n):
+    if v is None:
+        return "—"
+    return _pct(v) + (f" (n={n})" if n > 1 else "")
+
+
+def _pts(d):
+    return f"{d:+.2f} 點"
+
+
+def render_compare_md(cmp: dict, skipped, cell_list=(), sv=None) -> str:
+    """--compare 的 Markdown：表頭說明、並排表、表尾摘要、沒收進表的檔。"""
+    sv = sv_supported() if sv is None else sv
+    a, b = cmp["a"], cmp["b"]
+    la, lb = SOURCE_LABELS.get(a, a), SOURCE_LABELS.get(b, b)
+    lines = [f"# 收音比較：{la} → {lb}", ""]
+    if opencc_missing([c for c in cell_list if c["source"] in (a, b)]):
+        lines += [f"{OPENCC_WARNING} ({OPENCC_COMPARE_NOTE})", ""]
+    lines += [f"格子是「A 值 → B 值 (差 ±x.xx 點)」，A＝{la}、B＝{lb}；兩邊都用中位數，場數 >1 時加 (n=場數)。"
+              "差＝B − A，單位是百分點 (例：2.62% → 4.77% 是 +2.15 點)；正值是 B 比 A 高 (CER／WER 越高越差)。"
+              "只有一邊有資料時那邊標「—」、不算差；「不支援」＝SenseVoice 不支援這個語系。", ""]
+    rows = cmp["rows"]
+    extra = sorted({r["engine"] for r in rows} - set(ENGINES))
+    engines = list(ENGINES) + extra
+    if not rows:
+        lines += ["(兩種收音都沒有可以用的結果)", ""]
+    else:
+        lines += ["| 語系 (fixture) | 指標 | " + " | ".join(ENGINE_LABELS.get(e, e) for e in engines) + " |",
+                  "|---|---|" + "---|" * len(engines)]
+        for lang, fx in sorted({(r["lang"], r["fixture"]) for r in rows}):
+            row = {r["engine"]: r for r in rows if r["lang"] == lang and r["fixture"] == fx}
+            metric = next(iter(row.values()))["metric"]
+            vals = []
+            for e in engines:
+                if e == "sensevoice" and lang not in sv:
+                    vals.append("不支援")
+                elif e not in row:
+                    vals.append("—")
+                else:
+                    r = row[e]
+                    s = f"{_side(r['a'], r['na'])} → {_side(r['b'], r['nb'])}"
+                    if r["diff"] is not None:
+                        s += f" (差 {_pts(r['diff'])})"
+                    vals.append(s)
+            lines.append(f"| {lang} ({fx}) | {metric} | " + " | ".join(vals) + " |")
+        lines.append("")
+    summ = cmp["summary"]
+    if summ["engines"]:
+        parts = [f"{ENGINE_LABELS.get(e, e)} 平均 {_pts(summ['engines'][e]['mean'])} ({summ['engines'][e]['cells']} 格)"
+                 for e in engines if e in summ["engines"]]
+        worst = "、".join(f"{w['lang']} ({w['fixture']}) {ENGINE_LABELS.get(w['engine'], w['engine'])} {_pts(w['diff'])}"
+                         for w in summ["worst"])
+        lines += [f"摘要 ({lb} 比 {la}，只算兩邊都有的格)：" + "；".join(parts) + f"。最差 {len(summ['worst'])} 格：{worst}", ""]
+    else:
+        lines += [f"摘要 ({lb} 比 {la})：沒有兩邊都有的格", ""]
+    total = sum(len(v) for v in skipped.values())
+    lines += [f"## 沒收進表的檔：{total} 份", ""]
+    for k, label in SKIP_LABELS.items():
+        if skipped.get(k):
+            lines.append(f"- {label}：{len(skipped[k])} 份")
+            lines += [f"  - {p}" for p in skipped[k]]
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="語系 × 即時稿引擎 CER／WER 矩陣 (彙總多份 e2e json)")
     ap.add_argument("roots", nargs="+", help="要遞迴找 e2e*.json 的目錄 (或檔案)")
     ap.add_argument("--since", type=_date, default=None, help="只收這天 (檔案 mtime，本地時間) 以後的")
+    ap.add_argument("--until", type=_date, default=None, help="只收這天 (檔案 mtime，本地時間，含當天) 以前的")
+    ap.add_argument("--compare", nargs=2, metavar=("A", "B"), default=None,
+                    help="兩種收音並排比較 (key、顯示名稱或別名，例：檔案直送 藍牙)；差＝B − A，單位百分點")
     ap.add_argument("--json", default=None, help="另存每格與每場的結果")
     ap.add_argument("--md", default=None, help="另存 Markdown 表")
     ap.add_argument("--fixtures", default=str(HERE / "fixtures"), help="fixture 目錄 (預設 tools/e2e/fixtures)")
     a = ap.parse_args(argv)
+    pair = None
+    if a.compare:
+        pair = [resolve_source(x) for x in a.compare]
+        bad = [x for x, k in zip(a.compare, pair) if k is None]
+        if bad:
+            ap.error(f"--compare 不認得的收音標籤：{'、'.join(bad)}；可用的：{source_choices()}")
+        if pair[0] == pair[1]:
+            ap.error(f"--compare 的 A、B 是同一種收音：{pair[0]}")
+    if a.since and a.until and a.until < a.since:
+        ap.error(f"--until ({a.until}) 早於 --since ({a.since})")
     for st in (sys.stdout, sys.stderr):          # Windows 的 cp950 印不出韓文
         if hasattr(st, "reconfigure"):
             st.reconfigure(encoding="utf-8")
-    runs, skipped = collect(a.roots, Path(a.fixtures), a.since)
+    runs, skipped = collect(a.roots, Path(a.fixtures), a.since, until=a.until)
     cl = cells(runs)
-    if opencc_missing(cl):
-        print(f"警告：{OPENCC_WARNING} (scoring._CC is None：to_tw 不轉換，參考稿「台」對不上產品輸出的「臺」)", file=sys.stderr)
-    md = render_md(cl, skipped)
+    cmp = None
+    if pair:
+        cmp = compare(cl, pair[0], pair[1])
+        if opencc_missing([c for c in cl if c["source"] in pair]):
+            print(f"警告：{OPENCC_WARNING}，{OPENCC_COMPARE_NOTE} (scoring._CC is None：to_tw 不轉換，參考稿「台」對不上產品輸出的「臺」)",
+                  file=sys.stderr)
+        md = render_compare_md(cmp, skipped, cl)
+    else:
+        if opencc_missing(cl):
+            print(f"警告：{OPENCC_WARNING} (scoring._CC is None：to_tw 不轉換，參考稿「台」對不上產品輸出的「臺」)", file=sys.stderr)
+        md = render_md(cl, skipped)
     print(md, end="")
     if a.md:
         Path(a.md).write_text(md, encoding="utf-8")
     if a.json:
-        Path(a.json).write_text(json.dumps({"cells": cl, "runs": runs, "skipped": skipped, "opencc": scoring._CC is not None},
-                                           ensure_ascii=False, indent=1), encoding="utf-8")
+        out = {"cells": cl, "runs": runs, "skipped": skipped, "opencc": scoring._CC is not None}
+        if cmp is not None:
+            out["compare"] = cmp
+        Path(a.json).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     return 0
 
 
