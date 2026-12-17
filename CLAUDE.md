@@ -295,7 +295,7 @@
   → Whisper 走藍牙約差 2–3 倍 (整段聽錯／漏句，日文有一段影片式幻覺；.228 全部已存輸出只出現這 1 次，不加規則)，SV／Qwen 走藍牙只差一點。腳本 `.cc_scratch/stage_cer/mx_bt1217.sh`。
   Whisper 藍牙第二輪 (cd275dd)：中 6.14、日 9.85、法 14.63、阿 21.83、粵 talk 39.22% → 兩輪中位數 中 7.43、日 12.24、法 18.47、阿 25.98 (檔案直送 3.39／7.23／8.01／14.41)：穩定差約 1.5–2.5 倍、單場起伏大。
   SV／Qwen0.6B 也補第二輪 (12-18 00:5x) 後，藍牙比檔案直送平均差 SV +0.64、Qwen0.6B +1.30、Qwen1.7B +0.85 (1 場)、Whisper +5.26 點 (`engine_matrix.py --compare file bluetooth`)。
-  USB 版 (12-18 凌晨，GS3 喇叭→GS3 USB 麥克風，每格 1 場，`.cc_scratch/stage_cer/mx_usb1218.sh`)：比檔案直送平均差 SV +1.59、Qwen0.6B +1.61、Qwen1.7B +1.45、Whisper +4.62 點 (粵語、阿拉伯最多 +8～9)，和藍牙同一個樣子；表在 `.cc_scratch/verify/matrix_1217.md`。
+  USB 版 (12-18 凌晨，GS3 喇叭→GS3 USB 麥克風，SV／Qwen0.6B／Whisper 各 2 場、Qwen1.7B 1 場，`.cc_scratch/stage_cer/mx_usb1218.sh`／`mx_usb1218b.sh`)：兩輪中位數比檔案直送平均差 SV +1.30、Qwen0.6B +1.42、Qwen1.7B +1.45、Whisper +4.67 點 (粵語、阿拉伯最多 +9～10)，和藍牙同一個樣子 (USB 比藍牙 −0.6～+0.7 點)；Whisper USB 兩輪很接近，藍牙兩輪起伏大；表在 `.cc_scratch/verify/matrix_1217.md`。
 - **Qwen3-ASR：** antirez/qwen-asr（純 C）＋常駐程式 `tools/qwen_asr/qwen_asr_serve.c`，服務端 `qwen_worker.py`。
   2 執行緒綁 CPU 2、3（4 執行緒沒有更快，溫度多 12 °C、會到 75 °C）。0.6B 耗時約音檔長 0.83–0.95（可當即時稿，落後約 6 s）；
   1.7B 約 1.9 倍（只適合高精度稿，當即時稿會越錄越落後）。不用 NPU：輪流模式下 LLM 整場留在 NPU。
