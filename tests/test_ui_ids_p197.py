@@ -2,6 +2,7 @@
 
 純文字解析，不連網、不呼叫 git；路徑用 pathlib，讀寫指定 utf-8。未在 Windows／Pi 驗證。
 """
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -25,8 +26,9 @@ def _clear_pi5(monkeypatch):
 
 
 def run(*args):
+    # 子行程輸出固定 UTF-8：Windows 管線預設是系統編碼 (cp950)，用 utf-8 解會失敗、stdout 變 None (12-17 PC)
     return subprocess.run([sys.executable, str(TOOL), *map(str, args)], capture_output=True,
-                          text=True, encoding="utf-8", timeout=60)
+                          text=True, encoding="utf-8", timeout=60, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
 
 
 def page(body="", js=""):
