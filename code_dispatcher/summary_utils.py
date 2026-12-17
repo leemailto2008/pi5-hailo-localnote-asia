@@ -1753,7 +1753,8 @@ def clean_live_segment(text: str, language: str = "") -> str:
 
     t = _LIVE_SEP_RUN_RE.sub(_sep, t)
     # 開頭的標點去掉：日文的連續分隔已換成「、」，也要算 (12-18 P208：「- 今日は」原本留下「、今日は」，接起來變「。、」)
-    t = re.sub(r"^[\s\-,\.，。、]+", "", t)
+    # 「-」「.」後面接數字時不去 (12-18 subclaude 審：「-5度很冷」原本變「5度很冷」、「.5 percent」變「5 percent」)
+    t = re.sub(r"^(?:[\s,，。、]|-(?![\d.])|\.(?!\d))+", "", t)
     return re.sub(r"[\s\-]+$", "", t)
 
 
@@ -1792,7 +1793,10 @@ def live_join_sep(prev_chunk: str, cur_chunk: str, language: str = "") -> str:
         return ""
     if language in _LATIN_JOIN_LANGS and prev_chunk and cur_chunk \
             and not _CJK_CHAR_RE.search(prev_chunk) and not _CJK_CHAR_RE.search(cur_chunk):
-        # 語系明確是英文／拉丁文字語系、兩段都沒有中日韓字：一律英文規則 (後段只有數字、或開頭是重音字母也用半形)
+        # 語系明確是英文／拉丁文字語系、兩段都沒有中日韓字：一律英文規則 (後段只有數字、或開頭是重音字母也用半形)；
+        # 後段開頭已經是標點 (「Hello」＋「?」) 不補 (12-18 subclaude 審：原本變「Hello, ?」)
+        if cur_chunk[0] in ".,!?;:…":
+            return ""
         return " " if prev_chunk.endswith((".", "!", "?", "…", ";", ":", ",")) else ", "
     is_eng_prev = any(c.isascii() and c.isalpha() for c in prev_chunk)
     is_eng_curr = any(c.isascii() and c.isalpha() for c in cur_chunk)

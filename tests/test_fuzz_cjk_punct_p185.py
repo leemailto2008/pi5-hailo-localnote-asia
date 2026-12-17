@@ -274,7 +274,7 @@ def _old_clean_live_segment(text):
 
     t = re.sub(r"[,\-\s]{2,}", _sep, t)
     # 12-18 P208 B1：產品開頭去標點的集合加了「、」；對照組跟著加 (開頭的「、」在任何語系都沒有意義)
-    t = re.sub(r"^[\s\-,\.，。、]+", "", t)
+    t = re.sub(r"^(?:[\s,，。、]|-(?![\d.])|\.(?!\d))+", "", t)     # 12-18：開頭「-」「.」接數字時不去 (負數、小數)；對照組同步
     return re.sub(r"[\s\-]+$", "", t)
 
 
@@ -288,7 +288,11 @@ def _chunk_pairs(n, salt):
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
 def test_live_join_sep_zh_en_same_as_before(lang):
-    diff = [(p, c) for p, c in _chunk_pairs(N * 2, 7) if su.live_join_sep(p, c, lang) != _old_live_join_sep(p, c)]
+    # 12-18 P208 B3／subclaude 審：en 明確時照拉丁語系規則 (兩段沒有中日韓字 → 英文規則、後段開頭是標點不補) → en 和 fr 相同；zh 照舊
+    if lang == "en":
+        diff = [(p, c) for p, c in _chunk_pairs(N * 2, 7) if su.live_join_sep(p, c, "en") != su.live_join_sep(p, c, "fr")]
+    else:
+        diff = [(p, c) for p, c in _chunk_pairs(N * 2, 7) if su.live_join_sep(p, c, lang) != _old_live_join_sep(p, c)]
     assert not diff, diff[:3]
 
 

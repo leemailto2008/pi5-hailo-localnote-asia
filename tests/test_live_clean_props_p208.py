@@ -396,3 +396,43 @@ def test_p7_b1_effect_on_join_documented():
     joined = "始めます。" + su.live_join_sep("始めます。", s, "ja") + s
     assert "。、" not in joined and "、、" not in joined
     assert su.tidy_live_transcript("始めます。、今日は議題です") == "始めます。今日は議題です"
+
+
+# ================================================================ 12-18 subclaude 第三份審
+@pytest.mark.parametrize("lang", ["zh", "en", "fr", "ja", "auto"])
+def test_review3_leading_minus_and_decimal_kept(lang):
+    """開頭「-」「.」後面接數字是負數／小數，不能去 (原本「-5度很冷」→「5度很冷」)；「- 」(換人講話) 照舊去掉。"""
+    assert su.clean_live_segment("-5度很冷", lang) == "-5度很冷"
+    assert su.clean_live_segment(".5 percent", lang) == ".5 percent"
+    assert su.clean_live_segment("-.5 x", lang) == "-.5 x"
+    assert su.clean_live_segment("- Hello", lang) == "Hello"
+    assert su.clean_live_segment("-, . Hello", lang) == "Hello"
+
+
+def _latin_join_expect(p, c):
+    """en／拉丁語系明確、兩段都沒有中日韓字時的接縫 (66e7480 新分支的獨立預期)。"""
+    if c[0] in ".,!?;:…":
+        return ""
+    return " " if p.endswith((".", "!", "?", "…", ";", ":", ",")) else ", "
+
+
+@pytest.mark.parametrize("lang", ["en", "fr", "es", "ms"])
+def test_review3_latin_join_independent_expectation(lang):
+    rng = random.Random(f"{SEED}-r3-{lang}")
+    alpha = "abcXYZ0123456789éàñç.,!?;:… -$%"
+    n = 0
+    for _ in range(N * 2):
+        p = "".join(rng.choice(alpha) for _ in range(rng.randint(1, 12)))
+        c = "".join(rng.choice(alpha) for _ in range(rng.randint(1, 12)))
+        if p.endswith(("。", "！", "？")):
+            continue
+        n += 1
+        assert su.live_join_sep(p, c, lang) == _latin_join_expect(p, c), (lang, p, c)
+    assert n > N
+
+
+def test_review3_join_before_punct_chunk():
+    assert su.live_join_sep("Hello", "?", "en") == ""
+    assert su.live_join_sep("Hello", "... yes", "fr") == ""
+    assert su.live_join_sep("the year is", "2024", "en") == ", "
+    assert su.live_join_sep("Hello", "?", "zh") == su.live_join_sep("Hello", "?", "auto")      # zh／auto 不套這條

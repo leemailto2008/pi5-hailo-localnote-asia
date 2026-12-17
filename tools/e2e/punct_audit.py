@@ -64,7 +64,7 @@ RE_ELLIPSIS = re.compile(r"\.{3,}")
 
 
 RE_MEETING_N = re.compile(r"(?<![a-z0-9])meeting_\d+min(?![a-z0-9])")
-RE_E2E_MINUTES = re.compile(r"e2e_\d+min\.json$")       # run_suite --minutes N 的中文會議報告檔名 (整個檔名)
+RE_E2E_MINUTES = re.compile(r"e2e_\d+(?:\.\d+)?min\.json$")       # run_suite --minutes N 的中文會議報告檔名 (整個檔名；N 可以是小數，例 e2e_0.5min.json)
 DIR_ENGINES = ("sensevoice", "qwen06", "qwen17", "whisper")
 _CODES = "|".join(sorted(set(LANGS) | set(ALIAS), key=len, reverse=True))
 RE_DIR_LANG = re.compile(r"(?:^|[_\-.\s])(?:meeting|bt|usb|" + "|".join(DIR_ENGINES) + r")_(" + _CODES + r")(?=$|[_\-.\s])")

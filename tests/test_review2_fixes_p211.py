@@ -392,3 +392,14 @@ def test_e2e_minutes_filename_is_zh(rel):
 @pytest.mark.parametrize("rel", ["x/e2e_10mins.json", "x/e2e_min.json", "x/e2e_meeting_10min.json", "latency_ms/e2e_1.json"])
 def test_e2e_minutes_rule_is_narrow(rel):
     assert pa.detect_lang({}, rel, "results")[0] == "unknown"
+
+
+# 12-18 subclaude 第三份審：run_suite --minutes 0.5 產生 e2e_0.5min.json
+@pytest.mark.parametrize("rel", ["x/e2e_0.5min.json", "x/e2e_1.25min.json"])
+def test_e2e_minutes_decimal_is_zh(rel):
+    assert pa.detect_lang({}, rel, "results") == ("zh", "filename")
+
+
+@pytest.mark.parametrize("rel", ["x/e2e_.5min.json", "x/e2e_5.min.json"])
+def test_e2e_minutes_decimal_rule_is_narrow(rel):
+    assert pa.detect_lang({}, rel, "results")[0] == "unknown"
