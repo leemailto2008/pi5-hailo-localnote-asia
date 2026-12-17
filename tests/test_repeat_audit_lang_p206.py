@@ -71,14 +71,16 @@ def test_meeting_filename_auto_no_fixture_is_zh(tmp_path):
 @pytest.mark.parametrize("rel", ["meeting_5min/e2e_run1.json", "x/meeting_30min_bt/e2e.json", "e2e_meeting_10min_r2.json"],
                          ids=["dir", "dir_suffix", "file_suffix"])
 def test_meeting_in_dir_or_suffix_is_zh(tmp_path, rel):
-    assert one(tmp_path, rel, {"raws": [ZH]})[:2] == ("zh", "meeting_name")
+    # P210 第 1 項：meeting_<N>min 只看檔名那一段；目錄名有 meeting_<N>min 不再判 zh (原本 dir、dir_suffix 也是 zh)
+    want = ("zh", "meeting_name") if rel == "e2e_meeting_10min_r2.json" else ("unknown", "none")
+    assert one(tmp_path, rel, {"raws": [ZH]})[:2] == want
 
 
 def test_meeting_in_root_name_is_zh(tmp_path):
     root = tmp_path / "meeting_10min"
     wj(root / "e2e_a.json", {"raws": [ZH]})
     res = ra.audit([str(root)], None, OPTS)
-    assert res["lang_sources"] == {"meeting_name": 1} and res["hits"][0]["lang"] == "zh"
+    assert res["lang_sources"] == {"none": 1} and res["hits"][0]["lang"] == "unknown"     # P210 第 1 項：根目錄名不看 (原本 zh)
 
 
 @pytest.mark.parametrize("rel", ["e2e_meeting_10mins.json", "e2e_xmeeting_10min.json", "e2e_meeting_min.json"],
@@ -193,13 +195,14 @@ def mixed_tree(tmp_path):
 def test_counts_and_render(tmp_path):
     root, fxd = mixed_tree(tmp_path)
     res = ra.audit([str(root)], str(fxd), OPTS)
-    assert res["lang_sources"] == {"metrics": 1, "meeting_name": 2, "lookup": 1, "none": 1}
-    assert res["langs"]["zh"]["sources"] == {"meeting_name": 2} and res["langs"]["ja"]["sources"] == {"lookup": 1}
-    assert res["langs"]["unknown"]["sources"] == {"none": 1}
+    # P210 第 1 項：meeting_5min/e2e_b.json 的 meeting_5min 是目錄名，不再判 zh → none (原本 meeting_name 2、none 1)
+    assert res["lang_sources"] == {"metrics": 1, "meeting_name": 1, "lookup": 1, "none": 2}
+    assert res["langs"]["zh"]["sources"] == {"meeting_name": 1} and res["langs"]["ja"]["sources"] == {"lookup": 1}
+    assert res["langs"]["unknown"]["sources"] == {"none": 2}
     txt = ra.render(res)
     assert "| 語系 | 片數 | 有重複的片數 | 參考稿句數 | 參考稿有重複的句數 | 例子 |" in txt     # P203 原表頭不變
-    assert "語系來源 (檔數)：metrics 1、meeting_name 2、lookup 1、none 1" in txt
-    assert "  - zh：meeting_name 2" in txt
+    assert "語系來源 (檔數)：metrics 1、meeting_name 1、lookup 1、none 2" in txt
+    assert "  - zh：meeting_name 1" in txt
     assert "| 檔 | 片序 | slice | 語系 | 語系來源 | 重複片語 | 次數 | 距離 | 參考稿也有 |" in txt
     assert "| ja | lookup | 私の動画を見 |" in txt and "| zh | meeting_name | 我們下週再討論這個問題 |" in txt
 
@@ -211,7 +214,7 @@ def test_cli_json(tmp_path):
     p = subprocess.run([sys.executable, str(E2E / "repeat_audit.py"), str(root), "--fixtures", str(fxd), "--json", str(out)],
                        capture_output=True, encoding="utf-8", env=env, timeout=120)
     assert p.returncode == 0, p.stderr
-    assert "語系來源 (檔數)：metrics 1、meeting_name 2、lookup 1、none 1" in p.stdout
+    assert "語系來源 (檔數)：metrics 1、meeting_name 1、lookup 1、none 2" in p.stdout        # P210 第 1 項 (原本 meeting_name 2、none 1)
     d = json.loads(out.read_text(encoding="utf-8"))
-    assert d["lang_sources"]["meeting_name"] == 2
+    assert d["lang_sources"]["meeting_name"] == 1
     assert sorted(h["lang_src"] for h in d["hits"]) == ["lookup", "meeting_name", "metrics"]

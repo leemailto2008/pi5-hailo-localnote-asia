@@ -19,6 +19,12 @@
   - SenseVoice 不支援的語系照 code_dispatcher/asr_language.py 的 SV_SUPPORTED (從原始碼讀，不 import：它要 Pi 上的 config)。
   - 沒有 OpenCC (scoring._CC is None) 又有中文／粵語格：stderr 警告、--md 表頭加一行 (參考稿「台」對不上產品輸出的「臺」，CER 偏高)。
   - --since／--until (P204)：都看檔案 mtime 的本地日期，兩端都含；--compare 時 A、B 兩邊都套 (在 collect 裡一起濾)。
+  - mtime 注意 (P210)：--since／--until 和每格「最新一場」都看檔案 mtime。從 .228 複製結果回來時要保留時間
+    (`scp -p`、`rsync -t`／`-a`、tar 解開時保留 mtime)；沒保留的話 (scp 沒加 -p、某些解壓縮、git checkout)，整批日期都會變成複製那天。
+  - 根目錄 (P210)：參數含 * ? [ 而且路徑不存在時，程式自己用 glob 展開 (Windows 的 cmd／PowerShell 不展開)；
+    展開不到就當不存在。所有根目錄都不存在、或一份 e2e*.json 都沒找到：stderr 警告，結束碼 2。
+  - 收音、引擎 (P210)：metrics.record_source 先轉小寫再套別名 (Bluetooth→bluetooth、bt→bluetooth)，metrics.live_asr 轉小寫；
+    fixture 的 lang 欄照 punct_audit.detect_lang 正規化 (zh-TW、zh_Hant → zh)。結果 JSON 和 fixture 都用 utf-8-sig 讀 (容許 BOM)。
 
 --compare A B (P204)：兩種收音並排，例 `--compare 檔案直送 藍牙`。A、B 可以是 SOURCE_LABELS 的 key、顯示名稱或
 SOURCE_ALIASES 的別名 (P206b 加 file＝other，.228 打 `--compare file bluetooth` 原本被拒；英文別名不分大小寫)；不認得就 argparse error (結束碼 2)，訊息列出可用的標籤。
@@ -48,6 +54,7 @@ from __future__ import annotations
 import argparse
 import ast
 import datetime
+import glob
 import json
 import math
 import os
@@ -61,6 +68,7 @@ REPO = HERE.parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import fixture_lookup  # noqa: E402
+import punct_audit  # noqa: E402
 import scoring  # noqa: E402
 
 CER_LANGS = ("zh", "ja", "ko", "yue")
@@ -96,6 +104,26 @@ def sv_supported(path: Path = ASR_LANGUAGE_PY) -> frozenset:
     raise ValueError(f"{path} 裡找不到 SV_SUPPORTED")
 
 
+def expand_roots(roots):
+    """P210：根目錄參數 → (存在的路徑清單, 不存在的參數清單)。參數含 * ? [ 而且路徑本身不存在時，用 glob.glob 展開
+    (Windows 的 cmd／PowerShell 不展開萬用字元)；展開不到就算不存在。順序照參數，同一個路徑只留一次。"""
+    out, missing = [], []
+    for r in roots:
+        r = str(r)
+        if os.path.exists(r):
+            hits = [r]
+        elif any(c in r for c in "*?["):
+            hits = sorted(glob.glob(r))
+        else:
+            hits = []
+        if not hits:
+            missing.append(r)
+        for h in hits:
+            if h not in out:
+                out.append(h)
+    return out, missing
+
+
 def find_reports(roots) -> list:
     """遞迴找 e2e*.json，略過 .cc_scratch 等；回傳排序過的 Path 清單。"""
     out = set()
@@ -126,7 +154,7 @@ class Fixtures:
         if name not in self._cache:
             p = self.folder / f"{name}.json"
             try:
-                d = json.loads(p.read_text(encoding="utf-8"))
+                d = json.loads(p.read_text(encoding="utf-8-sig"))      # P210：容許 BOM
             except (OSError, ValueError):
                 d = None
             self._cache[name] = d if isinstance(d, dict) and isinstance(d.get("lines"), list) else None
@@ -134,11 +162,13 @@ class Fixtures:
 
 
 def fixture_lang(name: str, fx: dict) -> str:
-    """fixture 的 lang (或 language) 欄；沒有才照名稱：meeting_<語系>_…，其他 (meeting_<N>min 等) 是中文。"""
+    """fixture 的 lang (或 language) 欄；沒有才照名稱：meeting_<語系>_…，其他 (meeting_<N>min 等) 是中文。
+    lang 欄照 punct_audit.detect_lang 正規化 (P210)：依 - 或 _ 切開取第一段、套 punct_audit.ALIAS (zh-TW、zh_Hant → zh；cmn → zh)。"""
     for k in ("lang", "language"):
         v = fx.get(k)
         if isinstance(v, str) and v.strip():
-            return v.strip().lower()
+            base = re.split(r"[-_]", v.strip().lower())[0]
+            return punct_audit.ALIAS.get(base, base)
     m = re.match(r"meeting_([a-z]{2,3})_", name or "")
     return m.group(1) if m else "zh"
 
@@ -149,11 +179,11 @@ def reference(fx: dict, lang: str) -> str:
 
 
 def infer_engine(res: dict):
-    """即時稿引擎：metrics.live_asr；舊格式 (12-07 前) 照切片計數推。推不出來回 None。"""
+    """即時稿引擎：metrics.live_asr (轉小寫，P210)；舊格式 (12-07 前) 照切片計數推。推不出來回 None。"""
     m = res.get("metrics") if isinstance(res.get("metrics"), dict) else {}
     v = m.get("live_asr")
     if isinstance(v, str) and v.strip():
-        return v.strip()
+        return v.strip().lower()
 
     def n(k):
         x = res.get(k)
@@ -168,11 +198,11 @@ def infer_engine(res: dict):
 
 
 def infer_source(res: dict, path: Path) -> str:
-    """收音：metrics.record_source；沒有就看檔名 (e2e_bt_* 藍牙、含 usb 是 USB、其他數位)。"""
+    """收音：metrics.record_source (先轉小寫再套別名，P210：Bluetooth→bluetooth)；沒有就看檔名 (e2e_bt_* 藍牙、含 usb 是 USB、其他數位)。"""
     m = res.get("metrics") if isinstance(res.get("metrics"), dict) else {}
     v = m.get("record_source")
     if isinstance(v, str) and v.strip():
-        return v.strip()
+        return resolve_source(v.strip().lower()) or v.strip().lower()
     name = path.name.lower()
     if name.startswith("e2e_bt_"):
         return "bluetooth"
@@ -511,10 +541,15 @@ def render_compare_md(cmp: dict, skipped, cell_list=(), sv=None, metric="score")
 
 
 def main(argv=None) -> int:
+    for st in (sys.stdout, sys.stderr):          # Windows 的 cp950 印不出韓文；P210：要在 parse_args 之前 (--help 的「−」cp950 也編不出來)
+        if hasattr(st, "reconfigure"):
+            st.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description="語系 × 即時稿引擎 CER／WER 矩陣 (彙總多份 e2e json)")
     ap.add_argument("roots", nargs="+", help="要遞迴找 e2e*.json 的目錄 (或檔案)")
-    ap.add_argument("--since", type=_date, default=None, help="只收這天 (檔案 mtime，本地時間) 以後的")
-    ap.add_argument("--until", type=_date, default=None, help="只收這天 (檔案 mtime，本地時間，含當天) 以前的")
+    ap.add_argument("--since", type=_date, default=None,
+                    help="只收這天 (檔案 mtime，本地時間) 以後的；複製結果時要保留 mtime (scp -p、rsync -t、tar 保留時間)")
+    ap.add_argument("--until", type=_date, default=None,
+                    help="只收這天 (檔案 mtime，本地時間，含當天) 以前的；「最新一場」也看 mtime")
     ap.add_argument("--compare", nargs=2, metavar=("A", "B"), default=None,
                     help="兩種收音並排比較 (key、顯示名稱或別名，例：檔案直送 藍牙)；差＝B − A，單位百分點")
     ap.add_argument("--metric", choices=METRICS, default="score",
@@ -523,21 +558,28 @@ def main(argv=None) -> int:
     ap.add_argument("--md", default=None, help="另存 Markdown 表")
     ap.add_argument("--fixtures", default=str(HERE / "fixtures"), help="fixture 目錄 (預設 tools/e2e/fixtures)")
     a = ap.parse_args(argv)
+    if a.since and a.until and a.until < a.since:
+        ap.error(f"--until ({a.until}) 早於 --since ({a.since})")
+    roots, missing = expand_roots(a.roots)       # P210：自己展開萬用字元 (Windows 不展開)
+    for r in missing:
+        print(f"警告：根目錄不存在 (萬用字元也展開不到)：{r}", file=sys.stderr)
+    lat = a.metric in LATENCY_FIELDS
+    runs, skipped = collect(roots, Path(a.fixtures), a.since, until=a.until, metric=a.metric)
     pair = None
     if a.compare:
-        pair = [resolve_source(x) for x in a.compare]
+        extra = sorted({r["source"] for r in runs} - set(SOURCES))     # P210：資料裡出現的其他收音也認得
+        pair = [resolve_source(x, extra) for x in a.compare]
         bad = [x for x, k in zip(a.compare, pair) if k is None]
         if bad:
             ap.error(f"--compare 不認得的收音標籤：{'、'.join(bad)}；可用的：{source_choices()}")
         if pair[0] == pair[1]:
             ap.error(f"--compare 的 A、B 是同一種收音：{pair[0]}")
-    if a.since and a.until and a.until < a.since:
-        ap.error(f"--until ({a.until}) 早於 --since ({a.since})")
-    for st in (sys.stdout, sys.stderr):          # Windows 的 cp950 印不出韓文
-        if hasattr(st, "reconfigure"):
-            st.reconfigure(encoding="utf-8")
-    lat = a.metric in LATENCY_FIELDS
-    runs, skipped = collect(a.roots, Path(a.fixtures), a.since, until=a.until, metric=a.metric)
+    if not roots:
+        print("錯誤：沒有一個根目錄存在，沒有結果可以彙總", file=sys.stderr)
+        return 2
+    if not find_reports(roots):
+        print(f"錯誤：根目錄裡找不到任何 e2e*.json：{'、'.join(roots)}", file=sys.stderr)
+        return 2
     cl = cells(runs)
     cmp = None
     if pair:

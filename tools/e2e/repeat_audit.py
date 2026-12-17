@@ -2,7 +2,7 @@
 """P203：Whisper「片內重複片語」幻覺稽核。
 
 usage: python3 tools/e2e/repeat_audit.py <根目錄…> [--fixtures tools/e2e/fixtures] [--min-len-char L] [--min-len-word L]
-         [--max-gap-char D] [--max-gap-word D] [--max-span N] [--ref-window K] [--json 輸出檔] [--strict]
+         [--max-gap-char D] [--max-gap-word D] [--max-span N] [--ref-window K] [--json 輸出檔] [--md 輸出檔] [--strict]
 
 和 outro_audit.py (P183) 的差別：
   outro_audit 只認 hailo_whisper.engine.strip_outro 那四組「固定的片尾字樣」(ご視聴ありがとうございました、Thanks for watching…)，
@@ -13,13 +13,17 @@ usage: python3 tools/e2e/repeat_audit.py <根目錄…> [--fixtures tools/e2e/fi
 
 輸入 (照 outro_audit 的讀法，直接 import 它的 iter_json／texts_of／fixture_refs，不另寫一份)：
   根目錄 (一個以上)：遞迴找 *.json，取頂層 "raws"、"raw"、"slices"[*] 的 "wraw"／"raw"／"text"；同一個檔裡完全相同的字串只算一次。
-  壞掉的 JSON、型別不對的欄位：跳過並計數，不中斷。
+  壞掉的 JSON、型別不對的欄位：跳過並計數，不中斷。結果 JSON 和 fixture 都用 utf-8-sig 讀 (P210：容許 BOM)。
+  根目錄重疊 (runs runs/sub) 或經 symlink 指到同一個檔：照 os.path.realpath 去重，同一個檔只算一次 (P210)。
+  根目錄參數含 * ? [ 而且路徑不存在時自己用 glob 展開 (P210，Windows 的 cmd／PowerShell 不展開)。不存在的、不是目錄的根目錄
+  在 stderr 警告；沒有一個根目錄能用、或一個 JSON 都沒掃到時結束碼 2 (不管有沒有 --strict)。
   「片序」＝texts_of 去重後的順序 (從 1 起)；那段文字剛好等於 slices[i] 的某個欄位時，另記 slice＝i (從 0 起)。
   語系：照 punct_audit.detect_lang (metrics.asr_language → fixture 欄 → 檔名 → 目錄名)；它回 unknown 時 (P206a，中文會議多半是
   asr_language=auto、沒有 fixture 欄、路徑也沒有語系碼) 再加兩層後備 (punct_audit 本身不改，它自己的結果不變)：
-    1. 檔名或目錄名 (含根目錄名) 有 meeting_<N>min → zh (repo 慣例：沒有語系碼的會議稿是中文)；
-    2. 照 engine_matrix.collect：fixture_lookup.lookup (同資料夾 suite.json 的 job、檔案直送的 wav 名、label＋minutes) 在
-       --fixtures 找到 fixture，用 engine_matrix.fixture_lang 取語系。
+    1. 照 engine_matrix.collect：fixture_lookup.lookup (同資料夾 suite.json 的 job、檔案直送的 wav 名、label＋minutes) 在
+       --fixtures 找到 fixture，用 engine_matrix.fixture_lang 取語系 (查得到 fixture 就照 fixture)；
+    2. 最後的後備：檔名那一段有 meeting_<N>min → zh (repo 慣例：沒有語系碼的會議稿是中文)。只看檔名，不看目錄名、根目錄名
+       (P210：放 BT 套件的資料夾叫 bt_meeting_30min 時，裡面的日文場次原本被判成 zh)。
   都推不出來才是 unknown。來源記成 metrics／fixture／filename／dir／meeting_name／lookup／none：
   明細表多一欄「語系來源」，總表下面多一行各來源的檔數 (只算有輸出文字的檔；--json 的 lang_sources，各語系另有 sources)。
   參考稿：--fixtures 資料夾裡每個 fixture 的 lines (outro_audit.fixture_refs)；語系照 engine_matrix.fixture_lang
@@ -57,7 +61,7 @@ if HERE not in sys.path:
 import outro_audit  # noqa: E402
 import punct_audit  # noqa: E402
 import fixture_lookup  # noqa: E402
-from engine_matrix import Fixtures, fixture_lang  # noqa: E402
+from engine_matrix import Fixtures, expand_roots, fixture_lang  # noqa: E402
 
 CHAR_LANGS = ("zh", "yue", "ja", "ko")
 DEFAULTS = {"min_len_char": 5, "max_gap_char": 12, "min_len_word": 3, "max_gap_word": 8, "max_span": 400}
@@ -168,7 +172,7 @@ def ref_segments(folder, window):
     out = []
     for src, rows in by_file.items():
         try:
-            with open(os.path.join(folder, src), encoding="utf-8") as fh:
+            with open(os.path.join(folder, src), encoding="utf-8-sig") as fh:
                 lang = fixture_lang(src[:-5], json.load(fh))
         except (OSError, ValueError, AttributeError):
             lang = "unknown"
@@ -181,17 +185,18 @@ def ref_segments(folder, window):
 
 
 def infer_lang(data, rel_path, root_name, path, fxs=None):
-    """(語系, 來源)：先照 punct_audit.detect_lang；unknown 時後備 meeting_<N>min → zh，再後備 fixture_lookup → fixture_lang。"""
+    """(語系, 來源)：先照 punct_audit.detect_lang；unknown 時後備 fixture_lookup → fixture_lang，
+    最後才看檔名那一段的 meeting_<N>min → zh (P210：不看目錄名、根目錄名)。"""
     lang, src = punct_audit.detect_lang(data, rel_path, root_name)
     if lang != "unknown":
         return lang, src
-    if any(RE_MEETING_N.search(n.lower()) for n in rel_path.split("/") + [root_name or ""]):
-        return "zh", "meeting_name"
     if fxs is not None:
         name, _ = fixture_lookup.lookup(os.path.dirname(path), data.get("job"), [data], fxs.get, wav=True)
         fx = fxs.get(name) if name else None
         if fx is not None:
             return fixture_lang(name, fx), "lookup"
+    if RE_MEETING_N.search(rel_path.split("/")[-1].lower()):
+        return "zh", "meeting_name"
     return "unknown", "none"
 
 
@@ -215,10 +220,15 @@ def audit(roots, fixtures, opts, ref_window=1):
             ref_phr[lang].add(r["text_phrase"])
             res["ref_hits"].append({"file": src, "line": a, "line_end": b, "lang": lang, "phrase": r["text_phrase"],
                                     "count": r["count"], "gap": r["gap"], "len": r["len"], "unit": r["unit"]})
+    seen = set()
     for path in outro_audit.iter_json(roots):
+        real = os.path.realpath(path)          # P210：根目錄重疊 (runs runs/sub) 時同一個檔只算一次
+        if real in seen:
+            continue
+        seen.add(real)
         res["files"] += 1
         try:
-            with open(path, encoding="utf-8") as fh:
+            with open(path, encoding="utf-8-sig") as fh:
                 data = json.load(fh)
         except (OSError, ValueError):
             res["skipped"] += 1
@@ -292,27 +302,57 @@ def render(res):
     return "\n".join(L)
 
 
+def _int_at_least(lo):
+    """argparse type：整數且 ≥ lo (P210：0 或負數原本會 ZeroDivisionError，或悄悄什麼都抓不到)。"""
+    def conv(s):
+        try:
+            v = int(s)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"要整數：{s!r}")
+        if v < lo:
+            raise argparse.ArgumentTypeError(f"要 ≥ {lo}：{v}")
+        return v
+    return conv
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="片內重複片語稽核")
-    ap.add_argument("roots", nargs="+")
+    ap.add_argument("roots", nargs="+", help="要遞迴找 *.json 的目錄 (含 * ? [ 且路徑不存在時自己 glob 展開)")
     ap.add_argument("--fixtures", default=os.path.join(HERE, "fixtures"))
-    for k, v in DEFAULTS.items():
-        ap.add_argument("--" + k.replace("_", "-"), type=int, default=v)
-    ap.add_argument("--ref-window", type=int, default=1, help="參考稿連續幾句接成一段再偵測 (預設 1＝逐句)")
+    for k, v in DEFAULTS.items():               # min_len、max_span ≥ 1；max_gap ≥ 0
+        ap.add_argument("--" + k.replace("_", "-"), type=_int_at_least(0 if k.startswith("max_gap") else 1), default=v)
+    ap.add_argument("--ref-window", type=_int_at_least(1), default=1, help="參考稿連續幾句接成一段再偵測 (預設 1＝逐句；要 ≥ 1)")
     ap.add_argument("--json", dest="json_out")
+    ap.add_argument("--md", dest="md_out", help="Markdown 報表另存成這個檔 (UTF-8；Windows PowerShell 5.1 用 > 重導會亂碼)")
     ap.add_argument("--strict", action="store_true", help="參考稿誤判 > 0 時結束碼 1")
     a = ap.parse_args(argv)
-    for r in a.roots:
-        if not os.path.isdir(r):
-            print(f"警告：根目錄不存在：{r}", file=sys.stderr)
+    roots, missing = expand_roots(a.roots)
+    for r in missing:
+        print(f"警告：根目錄不存在：{r}", file=sys.stderr)
+    dirs = []
+    for r in roots:
+        if os.path.isdir(r):
+            dirs.append(r)
+        else:
+            print(f"警告：根目錄不是目錄 (要給資料夾)：{r}", file=sys.stderr)
     if not os.path.isdir(a.fixtures):
         print(f"警告：fixtures 目錄不存在：{a.fixtures}", file=sys.stderr)
     opts = {k: getattr(a, k) for k in DEFAULTS}
-    res = audit(a.roots, a.fixtures, opts, a.ref_window)
-    print(render(res))
+    res = audit(dirs, a.fixtures, opts, a.ref_window)
+    md = render(res)
+    print(md)
+    if a.md_out:
+        with open(a.md_out, "w", encoding="utf-8") as f:
+            f.write(md + "\n")
     if a.json_out:
         with open(a.json_out, "w", encoding="utf-8") as f:
             json.dump(res, f, ensure_ascii=False, indent=1)
+    if not dirs:
+        print("錯誤：沒有一個根目錄能用，沒有結果可以稽核", file=sys.stderr)
+        return 2
+    if not res["files"]:
+        print(f"錯誤：根目錄裡一個 JSON 都沒有：{'、'.join(dirs)}", file=sys.stderr)
+        return 2
     return 1 if a.strict and res["ref_hits"] else 0
 
 

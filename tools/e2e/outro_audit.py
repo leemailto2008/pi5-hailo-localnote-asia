@@ -117,7 +117,7 @@ def fixture_refs(folder):
         if not f.endswith(".json"):
             continue
         try:
-            with open(os.path.join(folder, f), encoding="utf-8") as fh:
+            with open(os.path.join(folder, f), encoding="utf-8-sig") as fh:    # P210：容許 BOM
                 fx = json.load(fh)
             lines = fx["lines"]
             for k, l in enumerate(lines, 1):
@@ -141,7 +141,7 @@ def audit(roots, fixtures, fleurs_tsv, eng):
     for path in iter_json(roots):
         res["files"] += 1
         try:
-            with open(path, encoding="utf-8") as fh:
+            with open(path, encoding="utf-8-sig") as fh:    # P210：容許 BOM
                 data = json.load(fh)
         except (OSError, ValueError):
             res["skipped"] += 1

@@ -221,7 +221,7 @@ def test_cli_subprocess_utf8(tmp_path):
     assert p.returncode == 0, p.stderr
     assert "私の動画を見" in p.stdout and "thank you for watching" in p.stdout
     p = run_cli(tmp_path / "nope", "--fixtures", fxd)
-    assert p.returncode == 0 and "根目錄不存在" in p.stderr
+    assert p.returncode == 2 and "根目錄不存在" in p.stderr           # P210 第 2 項：根目錄不存在 → 結束碼 2 (原本 0)
 
 
 def test_repo_fixtures_strict_zero(tmp_path):
@@ -232,6 +232,7 @@ def test_repo_fixtures_strict_zero(tmp_path):
     for w in (1, 3):
         res = ra.audit([str(empty)], folder, OPTS, ref_window=w)
         assert res["refs"] > 0 and res["ref_hits"] == [], res["ref_hits"][:3]
+    (empty / "e2e_x.json").write_text('{"raws": ["好"]}', encoding="utf-8")   # P210 第 2 項：0 個 JSON 回 2，放一個沒重複的檔
     assert ra.main([str(empty), "--fixtures", folder, "--strict"]) == 0
 
 
