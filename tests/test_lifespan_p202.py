@@ -478,3 +478,11 @@ def test_startup_print_text_matches_source():
     src = (Path(main_mod.__file__).resolve()).read_text(encoding="utf-8")
     for line in (P_WHISPER, P_OFFLINE, P_WS, P_BT, P_PROXY, P_LLM_PREWARM):
         assert line in src, line
+
+
+def test_no_on_event_handlers_registered():
+    """有了 lifespan= 之後，@app.on_event／add_event_handler／帶 on_startup 的 router 會被靜默忽略 (P202 mac dr 提醒)：
+    釘住 main.app 不再註冊任何 on_event 處理函式，以後有人加回去會在這裡失敗，而不是悄悄不執行。"""
+    assert main_mod.app.router.on_startup == [] and main_mod.app.router.on_shutdown == []
+    assert main_mod.app.router.lifespan_context is not None
+
