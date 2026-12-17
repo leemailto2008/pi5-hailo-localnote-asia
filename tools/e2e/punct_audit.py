@@ -64,6 +64,7 @@ RE_ELLIPSIS = re.compile(r"\.{3,}")
 
 
 RE_MEETING_N = re.compile(r"(?<![a-z0-9])meeting_\d+min(?![a-z0-9])")
+RE_E2E_MINUTES = re.compile(r"e2e_\d+min\.json$")       # run_suite --minutes N 的中文會議報告檔名 (整個檔名)
 DIR_ENGINES = ("sensevoice", "qwen06", "qwen17", "whisper")
 _CODES = "|".join(sorted(set(LANGS) | set(ALIAS), key=len, reverse=True))
 RE_DIR_LANG = re.compile(r"(?:^|[_\-.\s])(?:meeting|bt|usb|" + "|".join(DIR_ENGINES) + r")_(" + _CODES + r")(?=$|[_\-.\s])")
@@ -137,6 +138,11 @@ def detect_lang(data, rel_path, root_name, fxs=None):
     lg = lang_from_name(parts[-1])
     if lg:
         return lg, note + "filename"
+    # 12-18 localnote：run_suite --minutes N 的報告叫 e2e_<N>min.json (fixture meeting_<N>min，repo 慣例是中文)。
+    # P211 限縮目錄名的猜測後，.228 舊結果 (目錄 smoke2_zh、20261120_112841_zh_sv、alt_m3_sv_zh…) 7 份變 unknown，改靠這條判 zh；
+    # e2e_N2b_tr_en/e2e_3min.json (中文會議翻英文) 原本被目錄名判成 en，也改對。
+    if RE_E2E_MINUTES.match(parts[-1].lower()):
+        return "zh", note + "filename"
     for d in list(reversed(parts[:-1])) + [root_name]:
         lg = lang_from_dir(d)
         if lg:

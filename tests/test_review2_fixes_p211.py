@@ -381,3 +381,14 @@ def test_9_review_example_fleurs_dev_tsv_rejected(tmp_path, capsys):
 
 def test_9_one_line_replaces_cr():
     assert oa.one_line("a\r\nb|c\rd\te") == "a  b\\|c d e"
+
+# ======== 12-18 localnote：e2e_<N>min.json (run_suite --minutes N，中文會議) 判 zh ========
+# P211 限縮目錄名猜測後 .228 舊結果 7 份 (smoke2_zh、20261120_112841_zh_sv…) 變 unknown；e2e_N2b_tr_en 原本被判 en (其實是中文會議翻英文)
+@pytest.mark.parametrize("rel", ["alt_m3_sv_zh/e2e_3min.json", "20261120_112841_zh_sv/e2e_5min.json", "e2e_N2b_tr_en/e2e_3min.json", "e2e_30min.json"])
+def test_e2e_minutes_filename_is_zh(rel):
+    assert pa.detect_lang({}, rel, "results") == ("zh", "filename")
+
+
+@pytest.mark.parametrize("rel", ["x/e2e_10mins.json", "x/e2e_min.json", "x/e2e_meeting_10min.json", "latency_ms/e2e_1.json"])
+def test_e2e_minutes_rule_is_narrow(rel):
+    assert pa.detect_lang({}, rel, "results")[0] == "unknown"
