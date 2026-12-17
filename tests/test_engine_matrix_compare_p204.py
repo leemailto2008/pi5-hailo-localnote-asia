@@ -361,3 +361,41 @@ def test_cli_subprocess_compare_utf8(tmp_path):
     bad = subprocess.run([sys.executable, str(ROOT / "tools" / "e2e" / "engine_matrix.py"), str(src), "--compare", "數位", "有線"],
                          capture_output=True, text=True, encoding="utf-8", env=env, cwd=str(tmp_path), timeout=120)
     assert bad.returncode == 2 and "不認得的收音標籤：有線" in bad.stderr and "藍牙" in bad.stderr
+
+
+# ---------- P206b：file 別名 ----------
+
+@pytest.mark.parametrize("label", ["file", "File", "FILE", " file "], ids=["lower", "title", "upper", "spaced"])
+def test_resolve_source_file_alias_p206(label):
+    assert em.resolve_source(label) == "other"
+
+
+def test_choices_list_file_alias_p206(tmp_path, capsys):
+    assert "other (數位 (null sink／檔案直送)、數位、檔案直送、null sink、file)" in em.source_choices()
+    with pytest.raises(SystemExit) as e:
+        em.main([str(tmp_path), "--compare", "有線", "file"])
+    err = capsys.readouterr().err
+    assert e.value.code == 2 and "不認得的收音標籤：有線" in err and "、file)" in err
+    with pytest.raises(SystemExit) as e:
+        em.main([str(tmp_path), "--compare", "File", "other"])
+    assert e.value.code == 2 and "同一種收音" in capsys.readouterr().err
+
+
+def test_cli_subprocess_compare_file_bluetooth_p206(tmp_path):
+    src = tmp_path / "in"
+    ref = em.reference(json.loads((FIXDIR / "meeting_ja_short.json").read_text(encoding="utf-8")), "ja")
+    write_e2e(src, "e2e_a.json", "meeting_ja_short", ref, source=A)
+    write_e2e(src, "e2e_bt_b.json", "meeting_ja_short", ref)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PI5_")}
+    env["PYTHONIOENCODING"] = "utf-8"
+    outs = []
+    for a in ("file", "File"):
+        p = subprocess.run([sys.executable, str(ROOT / "tools" / "e2e" / "engine_matrix.py"), str(src), "--compare", a, "bluetooth"],
+                           capture_output=True, text=True, encoding="utf-8", env=env, cwd=str(tmp_path), timeout=120)
+        assert p.returncode == 0, p.stderr
+        assert "| ja (meeting_ja_short) | CER | 0.00% → 0.00% (差 +0.00 點) | — | — | — |" in p.stdout
+        assert "SenseVoice 平均 +0.00 點 (1 格)" in p.stdout
+        outs.append(p.stdout)
+    q = subprocess.run([sys.executable, str(ROOT / "tools" / "e2e" / "engine_matrix.py"), str(src), "--compare", "other", "bluetooth"],
+                       capture_output=True, text=True, encoding="utf-8", env=env, cwd=str(tmp_path), timeout=120)
+    assert outs[0] == outs[1] == q.stdout                     # file＝File＝other，輸出逐字相同

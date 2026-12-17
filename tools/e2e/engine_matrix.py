@@ -21,7 +21,7 @@
   - --since／--until (P204)：都看檔案 mtime 的本地日期，兩端都含；--compare 時 A、B 兩邊都套 (在 collect 裡一起濾)。
 
 --compare A B (P204)：兩種收音並排，例 `--compare 檔案直送 藍牙`。A、B 可以是 SOURCE_LABELS 的 key、顯示名稱或
-SOURCE_ALIASES 的別名；不認得就 argparse error (結束碼 2)，訊息列出可用的標籤。
+SOURCE_ALIASES 的別名 (P206b 加 file＝other，.228 打 `--compare file bluetooth` 原本被拒；英文別名不分大小寫)；不認得就 argparse error (結束碼 2)，訊息列出可用的標籤。
   - 每格 (語系、fixture、引擎) 兩邊都用中位數 (只有一場就是那一場)；場數 >1 時標 n。
   - 格子「A 值 → B 值 (差 ±x.xx 點)」：差＝B − A，單位是百分點 (2.62% → 4.77% 是 +2.15 點)；
     用顯示到 0.01% 的值相減，和表上看到的兩個數字一致。只有一邊有資料時那邊標「—」、不算差；兩邊都沒有就是「—」；
@@ -58,7 +58,7 @@ ENGINE_LABELS = {"sensevoice": "SenseVoice", "qwen06": "Qwen3-ASR-0.6B", "qwen17
                  "qwen": "Qwen3-ASR (型號不明)"}
 SOURCES = ("other", "bluetooth", "usb")
 SOURCE_LABELS = {"other": "數位 (null sink／檔案直送)", "bluetooth": "藍牙", "usb": "USB"}
-SOURCE_ALIASES = {"數位": "other", "檔案直送": "other", "null sink": "other", "bt": "bluetooth"}
+SOURCE_ALIASES = {"數位": "other", "檔案直送": "other", "null sink": "other", "file": "other", "bt": "bluetooth"}
 SKIP_DIRS = {".cc_scratch", ".git", "__pycache__"}
 OPENCC_WARNING = "⚠ 無 OpenCC，中文／粵語 CER 偏高"
 OPENCC_COMPARE_NOTE = "中文／粵語的差值也不準"
