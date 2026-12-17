@@ -11,7 +11,10 @@ import re
 _JA = r"[ぁ-ヿ㐀-䶿一-鿿々-〇、。「-』（）！？・]"
 _DIGIT = r"[0-9０-９]"
 _SPACES = r"[ \t　]+"
-_JA_SENT_END = re.compile(r"(ます|です|ました|でした|ません|ください|ましょう)" + _SPACES + r"(?=" + _JA + "|" + _DIGIT + ")")
+# 句末形後面的空白：接日文字、數字、開引號／開括號才當句界換「。」；接「。」「、」等標點只拿掉空白
+# (12-18 P209 F2：「始めます 。次です」原本變「始めます。。次です」)
+_JA_SENT_NEXT = r"[ぁ-ヿ㐀-䶿一-鿿々-〇「『（]"
+_JA_SENT_END = re.compile(r"(ます|です|ました|でした|ません|ください|ましょう)" + _SPACES + r"(?=" + _JA_SENT_NEXT + "|" + _DIGIT + ")")
 _JA_SPACE = re.compile(r"(?<=" + _JA + ")" + _SPACES + r"(?=" + _JA + "|" + _DIGIT + ")|(?<=" + _DIGIT + ")" + _SPACES + r"(?=" + _JA + ")")
 
 

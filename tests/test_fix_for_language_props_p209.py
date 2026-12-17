@@ -493,14 +493,14 @@ def test_p6_ms_all_caps_becomes_title_case_documented():
 
 
 # ================================================================ 回報的產品問題 (只回報，strict xfail)
-@pytest.mark.xfail(strict=True, reason="P209 F1：P172c 的「剩反」沒有排除後面的字，「過剩反應」被改成「過剩返應」")
+# P209 F1：12-18 localnote 修好 (FAN_FIXES 的「剩反」加和「總結反」相同的排除)，xfail 拿掉
 @pytest.mark.parametrize("lang", ["yue", "auto"])
 def test_f1_guosheng_fanying_kept(lang):
     t = "呢個係過剩反應嚟㗎"
     assert yc.fix_for_language(t, lang) == t
 
 
-@pytest.mark.xfail(strict=True, reason="P209 F2：句末形後面的空白緊接「。」「、」時也換成「。」，變成「。。」「。、」")
+# P209 F2：12-18 localnote 修好 (句末形後面接標點時只拿掉空白)，xfail 拿掉
 @pytest.mark.parametrize("t", ["始めます 。次です", "始めます 、次です"], ids=["maru", "ten"])
 def test_f2_ja_sentence_end_before_punct(t):
     out = yc.fix_for_language(t, "ja")
