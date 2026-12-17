@@ -320,6 +320,9 @@
 - **日文辨識稿拿掉字之間的空白 (12-14，`code_dispatcher/ja_text.py`)**：SenseVoice 日文照 BPE 片段加空白 (ja_short 700 字 234 個)、Whisper 停頓處也留空白；只拿日文字之間、數字和日文字之間的空白，ます／です／ました／でした／ません／ください／ましょう 後面的空白換成「。」(句界)。接在 `yue_colloquial.fix_for_language` (ja，或 auto 看得出是日文)。CER 不看空白：已存日文輸出 38 檔有改、cer_num 都不變；檔案直送實機 (0ab4d28，SenseVoice) ja_short 2.62%、逐字稿空白 0。
 - **日韓阿的標點寫法 (12-14)**：即時切片接縫原本一律補中文「，」(ko_short 6、ja_short Whisper 18、ar_short 24 個)；`summary_utils.live_join_sep／clean_live_segment` 加 language (語系或 auto 看文字：諺文→ko、阿拉伯字母→ar、日文→ja)：日文「、」(句末形後「。」)、韓文／阿拉伯文空白並保留半形「, 」；Whisper 後處理韓文／阿拉伯字母後的「, 」不再換成「，」；`ko_text.ko_punct_space` 在 SenseVoice／Qwen 韓文「습니다.오늘」「네,그럼」標點後補空白。中英照舊 (replay_diff 0 改變)。檔案直送實機 (a5f959a)：ja 全形逗號 18→0、ar 24→0、ko 6→0 (「네, 그럼」逗號保留、標點黏字 0，Whisper 與 SenseVoice 都驗)，分數不變。
   **改即時稿寫法規則 (標點、空白、接縫) 前後跑 `tools/e2e/punct_audit.py <根目錄…> --strict`** (P184／P184b，Mac)：e2e_*.json 的非中文全形「，」、日文字間空白、韓文標點黏字 (a／b／c 要 0)、阿拉伯逗號、連續標點；語系 metrics → fixture 名稱 (沒語系碼的 meeting_10min 等是中文) → 檔名 → 目錄。紀要裡出現、逐字稿沒有的數字用 `tools/e2e/minutes_num_audit.py <根目錄…>` (外語也算；12-14 PC 已存紀要 zh 3/2117、en 2/175、ms／es 0)。
+  (12-18 P211 起語系判斷：metrics → fixture 檔的 lang 欄 → fixture 名稱 → 檔名 (e2e_<N>min.json＝中文) → 已知目錄樣式 (meeting_／bt_／usb_／<引擎>_<語系碼>_、整段是語系碼)，共用 `tools/e2e/audit_common.py`。
+  **改這幾支稽核工具的語系判斷，合併前在 .228 用全部已存結果比新舊版 `--json` 每檔的 lang**：P211 限縮目錄樣式時 7 份中文會議變 unknown，PC 和 Mac 的測試都看不出來。)
+  即時切片清理 (`summary_utils.clean_live_segment`／`live_join_sep`) 有 P185／P186／P208／P212 性質 fuzz：改規則時「舊版對照組」要一起改並在 commit 寫明行為差異；負號只認「-數字」「-.數字」(12-18)。
 - **法／西／馬來文即時稿的逗號 (12-15，`summary_utils.clean_live_segment`、`hailo_whisper/engine._pause_noise`)**：逗號旁邊是重音字母或 ¿ $ … 時原本換成全形「，」
   (「là，c'est」「sí，¿vamos」)，錄音中的即時稿 (網頁、即時翻譯原文) 看得到；定稿前 `_ascii_punct_if_english` 會換回 (短片少於 20 個 ASCII 字母不換回)。
   重音拉丁字母 (À–ɏ) 當成拉丁字母；語系 fr／es／ms／de／it／pt／id 時一邊是拉丁字母、另一邊不是中日韓字也用半形 (en 照舊)；引擎 `_pause_noise` 重音字母後也保留「, 」。
