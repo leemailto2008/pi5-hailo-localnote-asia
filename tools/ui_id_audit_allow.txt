@@ -1,0 +1,5 @@
+# ui_id_audit 允許清單（P197）。每行：<id> <原因，附產生它的程式行號>
+# 只放「JS 執行時才產生、工具又認不出來」的 id（createElement 後設 .id、innerHTML 樣板字串）。
+# 工具已自動排除：.id = 'x'、setAttribute('id','x')、字串裡的 id="x"。
+# 真的缺的、重複的 id 不要放這裡，要改 HTML。
+# 4ffc875 的 ui.html、ui_bak01.html 都不需要任何項目，所以目前是空的。
