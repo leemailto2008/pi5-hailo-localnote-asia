@@ -396,7 +396,9 @@ def test_score_mode_md_json_compare_identical_to_before(tmp_path, extra):
     assert p.returncode == 0, p.stderr
     assert norm(p.stdout, root) == GOLDEN_MD
     assert norm((out / "a.md").read_text(encoding="utf-8"), root) == GOLDEN_MD
-    assert norm((out / "a.json").read_text(encoding="utf-8"), root) == GOLDEN_JSON
+    # "opencc" 欄看這台有沒有裝 OpenCC (golden 在沒裝的 Mac 產生；.228 有裝)：照這台的值比 (12-18 localnote)
+    want_json = GOLDEN_JSON.replace('"opencc": false', '"opencc": ' + json.dumps(em.scoring._CC is not None))
+    assert norm((out / "a.json").read_text(encoding="utf-8"), root) == want_json
     q = run_cli(root, *extra, "--compare", "other", "bluetooth")
     assert q.returncode == 0, q.stderr
     assert norm(q.stdout, root) == GOLDEN_CMP_MD
