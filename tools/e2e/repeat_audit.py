@@ -15,7 +15,13 @@ usage: python3 tools/e2e/repeat_audit.py <根目錄…> [--fixtures tools/e2e/fi
   根目錄 (一個以上)：遞迴找 *.json，取頂層 "raws"、"raw"、"slices"[*] 的 "wraw"／"raw"／"text"；同一個檔裡完全相同的字串只算一次。
   壞掉的 JSON、型別不對的欄位：跳過並計數，不中斷。
   「片序」＝texts_of 去重後的順序 (從 1 起)；那段文字剛好等於 slices[i] 的某個欄位時，另記 slice＝i (從 0 起)。
-  語系：照 punct_audit.detect_lang (metrics.asr_language → fixture 欄 → 檔名 → 目錄名 → unknown)。
+  語系：照 punct_audit.detect_lang (metrics.asr_language → fixture 欄 → 檔名 → 目錄名)；它回 unknown 時 (P206a，中文會議多半是
+  asr_language=auto、沒有 fixture 欄、路徑也沒有語系碼) 再加兩層後備 (punct_audit 本身不改，它自己的結果不變)：
+    1. 檔名或目錄名 (含根目錄名) 有 meeting_<N>min → zh (repo 慣例：沒有語系碼的會議稿是中文)；
+    2. 照 engine_matrix.collect：fixture_lookup.lookup (同資料夾 suite.json 的 job、檔案直送的 wav 名、label＋minutes) 在
+       --fixtures 找到 fixture，用 engine_matrix.fixture_lang 取語系。
+  都推不出來才是 unknown。來源記成 metrics／fixture／filename／dir／meeting_name／lookup／none：
+  明細表多一欄「語系來源」，總表下面多一行各來源的檔數 (只算有輸出文字的檔；--json 的 lang_sources，各語系另有 sources)。
   參考稿：--fixtures 資料夾裡每個 fixture 的 lines (outro_audit.fixture_refs)；語系照 engine_matrix.fixture_lang
   (fixture 的 lang 欄，沒有就照檔名，meeting_<N>min 這類是中文)。--ref-window K：把連續 K 句接起來當一段再偵測
   (模擬一片涵蓋好幾句；預設 1＝逐句)。報表上的「參考稿有重複的句數」是 K 句一段時「有重複的段數」。
@@ -50,7 +56,8 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import outro_audit  # noqa: E402
 import punct_audit  # noqa: E402
-from engine_matrix import fixture_lang  # noqa: E402
+import fixture_lookup  # noqa: E402
+from engine_matrix import Fixtures, fixture_lang  # noqa: E402
 
 CHAR_LANGS = ("zh", "yue", "ja", "ko")
 DEFAULTS = {"min_len_char": 5, "max_gap_char": 12, "min_len_word": 3, "max_gap_word": 8, "max_span": 400}
@@ -58,6 +65,8 @@ EXAMPLES = 3
 RE_WORD = re.compile(r"\w+(?:['’]\w+)*")
 RE_CJK = re.compile("[぀-ヿ㐀-䶿一-鿿가-힯豈-﫿]")
 RE_ALPHA = re.compile(r"[^\W\d_]")
+RE_MEETING_N = re.compile(r"(?<![a-z0-9])meeting_\d+min(?![a-z0-9])")
+LANG_SOURCES = ("metrics", "fixture", "filename", "dir", "meeting_name", "lookup", "none")
 
 
 def unit_of(lang, text=""):
@@ -171,11 +180,28 @@ def ref_segments(folder, window):
     return out, bad
 
 
+def infer_lang(data, rel_path, root_name, path, fxs=None):
+    """(語系, 來源)：先照 punct_audit.detect_lang；unknown 時後備 meeting_<N>min → zh，再後備 fixture_lookup → fixture_lang。"""
+    lang, src = punct_audit.detect_lang(data, rel_path, root_name)
+    if lang != "unknown":
+        return lang, src
+    if any(RE_MEETING_N.search(n.lower()) for n in rel_path.split("/") + [root_name or ""]):
+        return "zh", "meeting_name"
+    if fxs is not None:
+        name, _ = fixture_lookup.lookup(os.path.dirname(path), data.get("job"), [data], fxs.get, wav=True)
+        fx = fxs.get(name) if name else None
+        if fx is not None:
+            return fixture_lang(name, fx), "lookup"
+    return "unknown", "none"
+
+
 def audit(roots, fixtures, opts, ref_window=1):
     langs = collections.OrderedDict()
 
     def g(lang):
-        return langs.setdefault(lang, {"texts": 0, "hit_texts": 0, "refs": 0, "ref_hits": 0, "examples": []})
+        return langs.setdefault(lang, {"texts": 0, "hit_texts": 0, "refs": 0, "ref_hits": 0, "examples": [], "sources": {}})
+    fxs = Fixtures(fixtures) if fixtures and os.path.isdir(fixtures) else None
+    lang_sources = collections.Counter()
     res = {"files": 0, "texts": 0, "skipped": 0, "refs": 0, "hits": [], "ref_hits": [], "opts": dict(opts), "ref_window": ref_window}
     segs, bad = ref_segments(fixtures, ref_window)
     res["skipped"] += bad
@@ -203,7 +229,11 @@ def audit(roots, fixtures, opts, ref_window=1):
             continue
         root = next((r for r in roots if path.startswith(str(r).replace(os.sep, "/").rstrip("/") + "/")), "")
         rel = path[len(str(root).replace(os.sep, "/").rstrip("/")) + 1:] if root else path
-        lang, _src = punct_audit.detect_lang(data, rel, os.path.basename(str(root).rstrip("/\\")))
+        lang, lsrc = infer_lang(data, rel, os.path.basename(str(root).rstrip("/\\")), path, fxs)
+        if texts:   # 只算有輸出文字的檔 (suite.json 這類沒有文字的 json 不算，也不在總表多開一列)
+            lang_sources[lsrc] += 1
+            sc = g(lang)["sources"]
+            sc[lsrc] = sc.get(lsrc, 0) + 1
         for idx, t in enumerate(texts, 1):
             res["texts"] += 1
             g(lang)["texts"] += 1
@@ -212,14 +242,19 @@ def audit(roots, fixtures, opts, ref_window=1):
                 continue
             gg = g(lang)
             gg["hit_texts"] += 1
-            h = {"file": path, "piece": idx, "slice": slice_index(data, t), "lang": lang, "phrase": r["text_phrase"],
+            h = {"file": path, "piece": idx, "slice": slice_index(data, t), "lang": lang, "lang_src": lsrc, "phrase": r["text_phrase"],
                  "count": r["count"], "gap": r["gap"], "len": r["len"], "unit": r["unit"],
                  "in_ref": r["text_phrase"] in ref_phr.get(lang, ()), "text": t}
             res["hits"].append(h)
             if len(gg["examples"]) < EXAMPLES:
                 gg["examples"].append(r["text_phrase"])
     res["langs"] = langs
+    res["lang_sources"] = {k: lang_sources[k] for k in LANG_SOURCES if lang_sources[k]}
     return res
+
+
+def sources_text(sources):
+    return "、".join(f"{k} {sources[k]}" for k in LANG_SOURCES if sources.get(k)) or "-"
 
 
 def one_line(s):
@@ -235,11 +270,16 @@ def render(res):
         ex = "<br>".join(one_line(e) for e in v["examples"]) or "-"
         L.append(f"| {lang} | {v['texts']} | {v['hit_texts']} | {v['refs']} | {v['ref_hits']} | {ex} |")
     L.append("")
+    L.append(f"語系來源 (檔數)：{sources_text(res.get('lang_sources', {}))}")
+    for lang, v in res["langs"].items():
+        if v.get("sources"):
+            L.append(f"  - {lang}：{sources_text(v['sources'])}")
+    L.append("")
     if res["hits"]:
-        L += ["| 檔 | 片序 | slice | 語系 | 重複片語 | 次數 | 距離 | 參考稿也有 |", "|---|---|---|---|---|---|---|---|"]
+        L += ["| 檔 | 片序 | slice | 語系 | 語系來源 | 重複片語 | 次數 | 距離 | 參考稿也有 |", "|---|---|---|---|---|---|---|---|---|"]
         for h in res["hits"]:
             sl = "-" if h["slice"] is None else h["slice"]
-            L.append(f"| {one_line(h['file'])} | {h['piece']} | {sl} | {h['lang']} | {one_line(h['phrase'])} | {h['count']} | {h['gap']} | {'是' if h['in_ref'] else '-'} |")
+            L.append(f"| {one_line(h['file'])} | {h['piece']} | {sl} | {h['lang']} | {h.get('lang_src', '-')} | {one_line(h['phrase'])} | {h['count']} | {h['gap']} | {'是' if h['in_ref'] else '-'} |")
     else:
         L.append("輸出裡有重複片語的片：0。")
     L.append("")
