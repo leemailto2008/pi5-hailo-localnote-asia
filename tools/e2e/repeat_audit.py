@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""P203：Whisper「片內重複片語」幻覺稽核。
+
+usage: python3 tools/e2e/repeat_audit.py <根目錄…> [--fixtures tools/e2e/fixtures] [--min-len-char L] [--min-len-word L]
+         [--max-gap-char D] [--max-gap-word D] [--max-span N] [--ref-window K] [--json 輸出檔] [--strict]
+
+和 outro_audit.py (P183) 的差別：
+  outro_audit 只認 hailo_whisper.engine.strip_outro 那四組「固定的片尾字樣」(ご視聴ありがとうございました、Thanks for watching…)，
+  字樣沒列在 regex 裡就抓不到。本工具不看字樣，找「同一片裡任意子字串重複出現」：
+  例如 12-17 藍牙實錄的「この動画は私のチャンネルである人にとって私の動画を見ることができるように私の動画を見」
+  (「私の動画を見」隔 10 字又出現一次)，或 "thank you for watching thank you for watching"。
+  本工具只稽核、不改文字，不 import hailo_whisper。
+
+輸入 (照 outro_audit 的讀法，直接 import 它的 iter_json／texts_of／fixture_refs，不另寫一份)：
+  根目錄 (一個以上)：遞迴找 *.json，取頂層 "raws"、"raw"、"slices"[*] 的 "wraw"／"raw"／"text"；同一個檔裡完全相同的字串只算一次。
+  壞掉的 JSON、型別不對的欄位：跳過並計數，不中斷。
+  「片序」＝texts_of 去重後的順序 (從 1 起)；那段文字剛好等於 slices[i] 的某個欄位時，另記 slice＝i (從 0 起)。
+  語系：照 punct_audit.detect_lang (metrics.asr_language → fixture 欄 → 檔名 → 目錄名 → unknown)。
+  參考稿：--fixtures 資料夾裡每個 fixture 的 lines (outro_audit.fixture_refs)；語系照 engine_matrix.fixture_lang
+  (fixture 的 lang 欄，沒有就照檔名，meeting_<N>min 這類是中文)。--ref-window K：把連續 K 句接起來當一段再偵測
+  (模擬一片涵蓋好幾句；預設 1＝逐句)。報表上的「參考稿有重複的句數」是 K 句一段時「有重複的段數」。
+
+切法 (不用 jieba)：
+  - 以字算 (zh、yue、ja、ko)：每個字一個單位；空白和標點 (Unicode 類別 P*、Z*、S*、C*) 先拿掉，不算長度也不算距離。
+  - 以詞算 (其他語系)：小寫後用 regex \\w+(?:['’]\\w+)* 取詞，空白和標點都是分隔。
+  - unknown：看內容，中日韓字 (漢字、假名、諺文) 比拉丁／其他字母多就以字算，否則以詞算。
+
+偵測 (一段文字裡)：找最長的片語 p，使得 p 長度 ≥ L、p 至少出現兩次 (兩次不重疊)，且某兩次相鄰出現之間的距離 (前一次結尾到
+  後一次開頭隔幾個單位) ≤ D。只報最長的那組 (同長取最早出現的)；次數＝p 在整段裡不重疊出現的次數 (由左往右數)。
+  找到的片語本身是一個長度 ≥ L 的單元連續重複時 (「私の動画を見」×4 會先找到 ×2 那串)，改報那個單元，次數照單元數。
+  兩次出現的起點最多相隔 --max-span 個單位 (預設 400；比這更遠的重複不算「片內鬼打牆」，也讓長文字不會變成 O(n²))。
+  預設 L、D 是拿 repo 全部 fixtures 的參考稿 (24 檔 7,577 句) 實測選的 (P203 報告有表)：以字算 L=5、D=12；以詞算 L=3、D=8。
+  逐句、每 3 句一段都是 0 句誤判；字 L=4 開始誤判 (「五十萬元」「一百二十」這種金額)，詞 L=2 會抓到 "thousand dollars"。
+
+輸出：Markdown 表 (語系｜片數｜有重複的片數｜參考稿句數｜參考稿有重複的句數｜例子)，接著列每個重複 (檔、片序、片語、次數、
+  「參考稿也有」＝同語系參考稿也偵測到同一片語)；參考稿的重複另列 (誤判風險)。--json 輸出明細。
+  --strict：參考稿誤判 (參考稿有重複的段數) > 0 時結束碼 1。
+本工具不建暫存檔 (不需要 --keep)。Mac 上只用合成資料和 repo fixtures 驗證，未用真實輸出驗證；未在 Windows／Pi 驗證。
+"""
+import argparse
+import collections
+import json
+import os
+import re
+import sys
+import unicodedata
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import outro_audit  # noqa: E402
+import punct_audit  # noqa: E402
+from engine_matrix import fixture_lang  # noqa: E402
+
+CHAR_LANGS = ("zh", "yue", "ja", "ko")
+DEFAULTS = {"min_len_char": 5, "max_gap_char": 12, "min_len_word": 3, "max_gap_word": 8, "max_span": 400}
+EXAMPLES = 3
+RE_WORD = re.compile(r"\w+(?:['’]\w+)*")
+RE_CJK = re.compile("[぀-ヿ㐀-䶿一-鿿가-힯豈-﫿]")
+RE_ALPHA = re.compile(r"[^\W\d_]")
+
+
+def unit_of(lang, text=""):
+    """語系 → "char" 或 "word"；unknown 看內容。"""
+    if lang in CHAR_LANGS:
+        return "char"
+    if lang == "unknown":
+        cjk = len(RE_CJK.findall(text))
+        return "char" if cjk * 2 > len(RE_ALPHA.findall(text)) else "word"
+    return "word"
+
+
+def tokens(text, unit):
+    if unit == "char":
+        return [c for c in text if not unicodedata.category(c)[0] in "PZSC"]
+    return [w.lower() for w in RE_WORD.findall(text)]
+
+
+def count_occ(toks, phrase):
+    n, k, i, c = len(toks), len(phrase), 0, 0
+    while i + k <= n:
+        if toks[i:i + k] == phrase:
+            c += 1
+            i += k
+        else:
+            i += 1
+    return c
+
+
+def find_repeat(toks, min_len, max_gap, max_span=DEFAULTS["max_span"]):
+    """→ None 或 {"phrase": list, "len", "first", "second", "gap", "count"}；只回最長那組。
+
+    沿每條對角線 d (兩次出現的起點差) 找連續相同的區段：區段從 i 起長 r，片語長 l=min(r, d) (不重疊)，
+    距離 gap=d-l；l ≥ min_len 且 gap ≤ max_gap 才算。"""
+    n = len(toks)
+    best = None
+    for d in range(1, min(n, max_span + 1)):
+        run, start = 0, 0
+        for k in range(n - d + 1):
+            if k < n - d and toks[k] == toks[k + d]:
+                if run == 0:
+                    start = k
+                run += 1
+                continue
+            if run:
+                l = min(run, d)
+                gap = d - l
+                if l >= min_len and gap <= max_gap and (best is None or l > best[0] or (l == best[0] and start < best[1])):
+                    best = (l, start, d)
+                run = 0
+    if best is None:
+        return None
+    l, i, d = best
+    phrase = toks[i:i + l]
+    unit = primitive(phrase, min_len)
+    if len(unit) < l:                       # 片語本身是 unit 連續重複 (鬼打牆 ×4 會先找到「×2」那串)：報 unit
+        return {"phrase": unit, "len": len(unit), "first": i, "second": i + len(unit), "gap": 0, "count": count_occ(toks, unit)}
+    return {"phrase": phrase, "len": l, "first": i, "second": i + d, "gap": d - l, "count": count_occ(toks, phrase)}
+
+
+def primitive(phrase, min_len):
+    """phrase 是某個長度 ≥ min_len 的 unit 連續重複 k 次 (k ≥ 2) 時回 unit，否則回 phrase。"""
+    n = len(phrase)
+    for p in range(min_len, n // 2 + 1):
+        if n % p == 0 and phrase[:p] * (n // p) == phrase:
+            return phrase[:p]
+    return phrase
+
+
+def detect(text, lang, opts):
+    unit = unit_of(lang, text)
+    toks = tokens(text, unit)
+    if unit == "char":
+        r = find_repeat(toks, opts["min_len_char"], opts["max_gap_char"], opts["max_span"])
+    else:
+        r = find_repeat(toks, opts["min_len_word"], opts["max_gap_word"], opts["max_span"])
+    if r is None:
+        return None
+    r["unit"] = unit
+    r["text_phrase"] = ("" if unit == "char" else " ").join(r["phrase"])
+    return r
+
+
+def slice_index(data, text):
+    sl = data.get("slices") if isinstance(data, dict) else None
+    if isinstance(sl, list):
+        for i, s in enumerate(sl):
+            if isinstance(s, dict) and any(s.get(k) == text for k in outro_audit.TEXT_KEYS):
+                return i
+    return None
+
+
+def ref_segments(folder, window):
+    """→ ([(來源, 起行, 迄行, 語系, 文字)], 壞檔數)。"""
+    refs, bad = outro_audit.fixture_refs(folder) if folder else ([], 0)
+    by_file = collections.OrderedDict()
+    for src, ln, t in refs:
+        by_file.setdefault(src, []).append((ln, t))
+    out = []
+    for src, rows in by_file.items():
+        try:
+            with open(os.path.join(folder, src), encoding="utf-8") as fh:
+                lang = fixture_lang(src[:-5], json.load(fh))
+        except (OSError, ValueError, AttributeError):
+            lang = "unknown"
+        sep = "" if unit_of(lang) == "char" else " "
+        w = max(1, window)
+        for a in range(0, len(rows), w):
+            chunk = rows[a:a + w]
+            out.append((src, chunk[0][0], chunk[-1][0], lang, sep.join(t for _, t in chunk)))
+    return out, bad
+
+
+def audit(roots, fixtures, opts, ref_window=1):
+    langs = collections.OrderedDict()
+
+    def g(lang):
+        return langs.setdefault(lang, {"texts": 0, "hit_texts": 0, "refs": 0, "ref_hits": 0, "examples": []})
+    res = {"files": 0, "texts": 0, "skipped": 0, "refs": 0, "hits": [], "ref_hits": [], "opts": dict(opts), "ref_window": ref_window}
+    segs, bad = ref_segments(fixtures, ref_window)
+    res["skipped"] += bad
+    ref_phr = collections.defaultdict(set)
+    for src, a, b, lang, t in segs:
+        res["refs"] += 1
+        g(lang)["refs"] += 1
+        r = detect(t, lang, opts)
+        if r:
+            g(lang)["ref_hits"] += 1
+            ref_phr[lang].add(r["text_phrase"])
+            res["ref_hits"].append({"file": src, "line": a, "line_end": b, "lang": lang, "phrase": r["text_phrase"],
+                                    "count": r["count"], "gap": r["gap"], "len": r["len"], "unit": r["unit"]})
+    for path in outro_audit.iter_json(roots):
+        res["files"] += 1
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            res["skipped"] += 1
+            continue
+        texts, sk = outro_audit.texts_of(data)
+        res["skipped"] += sk
+        if not isinstance(data, dict):
+            continue
+        root = next((r for r in roots if path.startswith(str(r).replace(os.sep, "/").rstrip("/") + "/")), "")
+        rel = path[len(str(root).replace(os.sep, "/").rstrip("/")) + 1:] if root else path
+        lang, _src = punct_audit.detect_lang(data, rel, os.path.basename(str(root).rstrip("/\\")))
+        for idx, t in enumerate(texts, 1):
+            res["texts"] += 1
+            g(lang)["texts"] += 1
+            r = detect(t, lang, opts)
+            if not r:
+                continue
+            gg = g(lang)
+            gg["hit_texts"] += 1
+            h = {"file": path, "piece": idx, "slice": slice_index(data, t), "lang": lang, "phrase": r["text_phrase"],
+                 "count": r["count"], "gap": r["gap"], "len": r["len"], "unit": r["unit"],
+                 "in_ref": r["text_phrase"] in ref_phr.get(lang, ()), "text": t}
+            res["hits"].append(h)
+            if len(gg["examples"]) < EXAMPLES:
+                gg["examples"].append(r["text_phrase"])
+    res["langs"] = langs
+    return res
+
+
+def one_line(s):
+    return str(s).replace("\n", " ").replace("|", "\\|")
+
+
+def render(res):
+    o = res["opts"]
+    L = [f"掃描 {res['files']} 個 JSON、{res['texts']} 段輸出文字、{res['refs']} 段參考稿 (每段 {res['ref_window']} 句)；跳過 {res['skipped']} 個檔或欄位。",
+         f"門檻：以字算 L={o['min_len_char']} D={o['max_gap_char']}；以詞算 L={o['min_len_word']} D={o['max_gap_word']}；max_span={o['max_span']}。", "",
+         "| 語系 | 片數 | 有重複的片數 | 參考稿句數 | 參考稿有重複的句數 | 例子 |", "|---|---|---|---|---|---|"]
+    for lang, v in res["langs"].items():
+        ex = "<br>".join(one_line(e) for e in v["examples"]) or "-"
+        L.append(f"| {lang} | {v['texts']} | {v['hit_texts']} | {v['refs']} | {v['ref_hits']} | {ex} |")
+    L.append("")
+    if res["hits"]:
+        L += ["| 檔 | 片序 | slice | 語系 | 重複片語 | 次數 | 距離 | 參考稿也有 |", "|---|---|---|---|---|---|---|---|"]
+        for h in res["hits"]:
+            sl = "-" if h["slice"] is None else h["slice"]
+            L.append(f"| {one_line(h['file'])} | {h['piece']} | {sl} | {h['lang']} | {one_line(h['phrase'])} | {h['count']} | {h['gap']} | {'是' if h['in_ref'] else '-'} |")
+    else:
+        L.append("輸出裡有重複片語的片：0。")
+    L.append("")
+    if res["ref_hits"]:
+        L.append(f"!!! 警告：參考稿裡有 {len(res['ref_hits'])} 段被判成重複 (誤判風險) !!!")
+        for h in res["ref_hits"]:
+            L.append(f"  - {h['file']}:{h['line']}-{h['line_end']} [{h['lang']}] 「{one_line(h['phrase'])}」×{h['count']} 距離 {h['gap']}")
+    else:
+        L.append("參考稿被判成重複：0 段。")
+    return "\n".join(L)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="片內重複片語稽核")
+    ap.add_argument("roots", nargs="+")
+    ap.add_argument("--fixtures", default=os.path.join(HERE, "fixtures"))
+    for k, v in DEFAULTS.items():
+        ap.add_argument("--" + k.replace("_", "-"), type=int, default=v)
+    ap.add_argument("--ref-window", type=int, default=1, help="參考稿連續幾句接成一段再偵測 (預設 1＝逐句)")
+    ap.add_argument("--json", dest="json_out")
+    ap.add_argument("--strict", action="store_true", help="參考稿誤判 > 0 時結束碼 1")
+    a = ap.parse_args(argv)
+    for r in a.roots:
+        if not os.path.isdir(r):
+            print(f"警告：根目錄不存在：{r}", file=sys.stderr)
+    if not os.path.isdir(a.fixtures):
+        print(f"警告：fixtures 目錄不存在：{a.fixtures}", file=sys.stderr)
+    opts = {k: getattr(a, k) for k in DEFAULTS}
+    res = audit(a.roots, a.fixtures, opts, a.ref_window)
+    print(render(res))
+    if a.json_out:
+        with open(a.json_out, "w", encoding="utf-8") as f:
+            json.dump(res, f, ensure_ascii=False, indent=1)
+    return 1 if a.strict and res["ref_hits"] else 0
+
+
+if __name__ == "__main__":
+    for st in (sys.stdout, sys.stderr):
+        if hasattr(st, "reconfigure"):
+            st.reconfigure(encoding="utf-8")
+    sys.exit(main())
