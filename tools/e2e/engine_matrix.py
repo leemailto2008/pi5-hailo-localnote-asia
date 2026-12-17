@@ -4,7 +4,7 @@
 
 用法：
   python3 tools/e2e/engine_matrix.py <根目錄…> [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--json out.json] [--md out.md]
-                                      [--fixtures 目錄] [--compare A B]
+                                      [--fixtures 目錄] [--compare A B] [--metric {score,tail_wait,first_latency}]
 
 做法：
   - 遞迴找 e2e*.json (略過 .cc_scratch/)，只收 state 是 done 的。
@@ -29,6 +29,17 @@ SOURCE_ALIASES 的別名 (P206b 加 file＝other，.228 打 `--compare file blue
   - 表尾一行摘要：每個引擎 B 比 A 平均差幾點 (只算兩邊都有的格)、差值最大 (B 最差) 的 3 格。
   - 沒有 OpenCC 時照上面警告，並註明中文／粵語的差值也不準。
 
+--metric (P207)：score (預設，上面的 CER／WER，輸出和 P206 以前逐字相同)、tail_wait (metrics.stt_tail_wait：錄完到逐字稿收完的等待秒數)、
+first_latency (metrics.first_stt_latency：第一片推論耗時秒數)；兩個欄位單位都是秒 (meeting_minutes.py 寫入、e2e.py 原樣收進 metrics)。
+  - 後兩者：每格是最新一場的秒數 (一位小數，例 5.1 秒)，場數 >1 時加 (n=場數，中位 x.x 秒)；指標欄寫「秒」。分群、收音、語系、引擎、
+    --since／--until、「不支援」都和 score 一樣。不評分，所以不要 transcript、不看 OpenCC、不用 rapidfuzz。
+  - 表尾 (每個收音一張表)：「中位數 (全語系)」「最大值 (全語系)」兩列，每個引擎一欄；對象是該收音下該引擎所有格「表上顯示的值 (最新一場)」，
+    SenseVoice 不支援的語系不算，沒有任何格的引擎標「—」。
+  - 欄位缺 (舊 e2e 沒有、是 null、不是數字或是負數／NaN)：那一場不進表 (表上該格沒有它，整格都缺就是「—」)，
+    計入「沒收進表的檔」的 no_metric 項：「缺 metrics.<欄位>」。
+  - --compare：兩邊都用中位數，差＝B − A，單位秒 (一位小數，用顯示到 0.1 的值相減)，格子寫「A 秒 → B 秒 (差 ±x.x 秒)」，摘要平均差也是秒。
+  - --json：多 "metric" 欄；latency 時 "stats" 是 {收音: {引擎: {median, max, cells}}}；score 時 json 不變。
+
 和 rescore_lang.py 的差別：rescore_lang 是同一份 fixture 的幾份 e2e 做新舊算法對照 (改對／改錯)；這支是很多份、
 各語系各引擎彙總成一張表，只用現行算法。
 """
@@ -38,6 +49,7 @@ import argparse
 import ast
 import datetime
 import json
+import math
 import os
 import re
 import statistics
@@ -59,12 +71,16 @@ ENGINE_LABELS = {"sensevoice": "SenseVoice", "qwen06": "Qwen3-ASR-0.6B", "qwen17
 SOURCES = ("other", "bluetooth", "usb")
 SOURCE_LABELS = {"other": "數位 (null sink／檔案直送)", "bluetooth": "藍牙", "usb": "USB"}
 SOURCE_ALIASES = {"數位": "other", "檔案直送": "other", "null sink": "other", "file": "other", "bt": "bluetooth"}
+METRICS = ("score", "tail_wait", "first_latency")
+LATENCY_FIELDS = {"tail_wait": "stt_tail_wait", "first_latency": "first_stt_latency"}
+LATENCY_TITLES = {"tail_wait": "錄完等待 (metrics.stt_tail_wait)", "first_latency": "第一片推論耗時 (metrics.first_stt_latency)"}
 SKIP_DIRS = {".cc_scratch", ".git", "__pycache__"}
 OPENCC_WARNING = "⚠ 無 OpenCC，中文／粵語 CER 偏高"
 OPENCC_COMPARE_NOTE = "中文／粵語的差值也不準"
 SKIP_LABELS = {"unreadable": "讀不了", "not_done": "state 不是 done", "no_transcript": "沒有 transcript",
                "unknown_fixture": "fixture 不認得", "no_engine": "推不出引擎", "no_score": "算不出分數 (缺 cn2an／rapidfuzz？)",
                "before_since": "早於 --since", "after_until": "晚於 --until"}
+LATENCY_SKIP_LABEL = "缺 metrics.{field} (沒有、null、不是數字或負數)"
 ASR_LANGUAGE_PY = REPO / "code_dispatcher" / "asr_language.py"
 
 
@@ -180,10 +196,23 @@ def _date(s):
         raise argparse.ArgumentTypeError(f"--since／--until 要 YYYY-MM-DD：{s!r}")
 
 
-def collect(roots, fixtures_dir: Path = HERE / "fixtures", since=None, score=default_score, until=None):
-    """回傳 (runs, skipped)。runs：每場一個 dict；skipped：{原因: [路徑…]}。since／until 看 mtime 的本地日期，兩端都含。"""
+def latency_value(res: dict, field: str):
+    """metrics.<field> (秒)；沒有、null、bool、不是有限數字、負數都回 None。"""
+    m = res.get("metrics") if isinstance(res.get("metrics"), dict) else {}
+    v = m.get(field)
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
+        return None
+    return float(v)
+
+
+def collect(roots, fixtures_dir: Path = HERE / "fixtures", since=None, score=default_score, until=None, metric="score"):
+    """回傳 (runs, skipped)。runs：每場一個 dict；skipped：{原因: [路徑…]}。since／until 看 mtime 的本地日期，兩端都含。
+    metric 是 tail_wait／first_latency (P207) 時：score 欄放秒數、metric 欄是「秒」，不看 transcript、不評分；欄位缺的記在 skipped["no_metric"]。"""
     fxs = Fixtures(fixtures_dir)
+    lat = LATENCY_FIELDS.get(metric)
     runs, skipped = [], {k: [] for k in SKIP_LABELS}
+    if lat:
+        skipped["no_metric"] = []
     for p in find_reports(roots):
         pp = p.as_posix()
         try:
@@ -205,7 +234,7 @@ def collect(roots, fixtures_dir: Path = HERE / "fixtures", since=None, score=def
             skipped["not_done"].append(pp)
             continue
         hyp = res.get("transcript")
-        if not isinstance(hyp, str) or not hyp.strip():
+        if not lat and (not isinstance(hyp, str) or not hyp.strip()):
             skipped["no_transcript"].append(pp)
             continue
         name, _ = fixture_lookup.lookup(str(p.parent), res.get("job"), [res], fxs.get, wav=True)
@@ -218,6 +247,14 @@ def collect(roots, fixtures_dir: Path = HERE / "fixtures", since=None, score=def
             skipped["no_engine"].append(pp)
             continue
         lang = fixture_lang(name, fx)
+        if lat:
+            sec = latency_value(res, lat)
+            if sec is None:
+                skipped["no_metric"].append(pp)
+                continue
+            runs.append({"path": pp, "mtime": mtime, "fixture": name, "lang": lang, "engine": engine,
+                         "source": infer_source(res, p), "metric": "秒", "score": sec})
+            continue
         try:
             val = score(reference(fx, lang), hyp, lang)
         except ImportError:
@@ -253,12 +290,55 @@ def _pct(v):
     return f"{v * 100:.2f}%"
 
 
-def render_md(cell_list, skipped, sv=None) -> str:
+def _secs(v):
+    return f"{v:.1f} 秒"
+
+
+def _fmt(metric):
+    return _pct if metric == "score" else _secs
+
+
+def _tenths(v):
+    """秒 → 0.1 秒為單位的整數 (--compare 的差用顯示值相減)。"""
+    return int(round(v * 10))
+
+
+def _sstats(v):
+    return f"{v:+.1f} 秒"
+
+
+def latency_stats(cell_list, sv=None) -> dict:
+    """{收音: {引擎: {"median", "max", "cells"}}}：每個收音下每個引擎所有格的最新一場 (表上顯示的值) 的中位數、最大值；SenseVoice 不支援的語系不算。"""
     sv = sv_supported() if sv is None else sv
-    lines = ["# 語系 × 即時稿引擎 CER／WER", ""]
-    if opencc_missing(cell_list):
+    vals = {}
+    for c in cell_list:
+        if c["engine"] == "sensevoice" and c["lang"] not in sv:
+            continue
+        vals.setdefault(c["source"], {}).setdefault(c["engine"], []).append(c["latest"])
+    return {s: {e: {"median": round(statistics.median(v), 4), "max": max(v), "cells": len(v)} for e, v in sorted(d.items())}
+            for s, d in sorted(vals.items())}
+
+
+def _skip_labels(skipped, metric="score"):
+    labels = dict(SKIP_LABELS)
+    if metric in LATENCY_FIELDS:
+        labels["no_metric"] = LATENCY_SKIP_LABEL.format(field=LATENCY_FIELDS[metric])
+    return labels
+
+
+def render_md(cell_list, skipped, sv=None, metric="score") -> str:
+    sv = sv_supported() if sv is None else sv
+    lat = metric in LATENCY_FIELDS
+    f = _fmt(metric)
+    stats = latency_stats(cell_list, sv) if lat else {}
+    lines = ["# 語系 × 即時稿引擎 " + (LATENCY_TITLES[metric] + "，單位：秒" if lat else "CER／WER"), ""]
+    if opencc_missing(cell_list) and not lat:
         lines += [OPENCC_WARNING, ""]
-    lines += ["格子是最新一場的分數；場數 >1 時加 (n=場數，中位數)。「不支援」＝SenseVoice 不支援這個語系；「—」＝沒資料。", ""]
+    if lat:
+        lines += ["格子是最新一場的秒數；場數 >1 時加 (n=場數，中位數)。「不支援」＝SenseVoice 不支援這個語系；「—」＝沒資料 (或該場沒有這個欄位，見表尾「沒收進表的檔」)。"
+                  "表尾是每個引擎在這個收音下所有格 (表上的值) 的中位數與最大值。", ""]
+    else:
+        lines += ["格子是最新一場的分數；場數 >1 時加 (n=場數，中位數)。「不支援」＝SenseVoice 不支援這個語系；「—」＝沒資料。", ""]
     extra = sorted({c["engine"] for c in cell_list} - set(ENGINES))
     engines = list(ENGINES) + extra
     srcs = [s for s in SOURCES if any(c["source"] == s for c in cell_list)]
@@ -272,7 +352,7 @@ def render_md(cell_list, skipped, sv=None) -> str:
                   "|---|---|" + "---|" * len(engines)]
         for lang, fx in sorted({(c["lang"], c["fixture"]) for c in cs}):
             row = {c["engine"]: c for c in cs if c["lang"] == lang and c["fixture"] == fx}
-            metric = next(iter(row.values()))["metric"]
+            cell_metric = next(iter(row.values()))["metric"]
             vals = []
             for e in engines:
                 if e == "sensevoice" and lang not in sv:
@@ -281,12 +361,16 @@ def render_md(cell_list, skipped, sv=None) -> str:
                     vals.append("—")
                 else:
                     c = row[e]
-                    vals.append(_pct(c["latest"]) + (f" (n={c['n']}，中位 {_pct(c['median'])})" if c["n"] > 1 else ""))
-            lines.append(f"| {lang} ({fx}) | {metric} | " + " | ".join(vals) + " |")
+                    vals.append(f(c["latest"]) + (f" (n={c['n']}，中位 {f(c['median'])})" if c["n"] > 1 else ""))
+            lines.append(f"| {lang} ({fx}) | {cell_metric} | " + " | ".join(vals) + " |")
+        if lat:
+            st = stats.get(src, {})
+            for key, label in (("median", "中位數 (全語系)"), ("max", "最大值 (全語系)")):
+                lines.append(f"| {label} | 秒 | " + " | ".join(f(st[e][key]) if e in st else "—" for e in engines) + " |")
         lines.append("")
     total = sum(len(v) for v in skipped.values())
     lines += [f"## 沒收進表的檔：{total} 份", ""]
-    for k, label in SKIP_LABELS.items():
+    for k, label in _skip_labels(skipped, metric).items():
         if skipped.get(k):
             lines.append(f"- {label}：{len(skipped[k])} 份")
             lines += [f"  - {p}" for p in skipped[k]]
@@ -321,9 +405,10 @@ def _bp(v):
     return int(round(v * 10000))
 
 
-def compare(cell_list, a: str, b: str, sv=None) -> dict:
+def compare(cell_list, a: str, b: str, sv=None, metric="score") -> dict:
     """A、B 兩種收音並排。回傳 {"a", "b", "rows": [...], "summary": {...}}。
-    rows 每格：lang、fixture、engine、metric、a／b (中位數或 None)、na／nb (場數)、diff (百分點，兩邊都有才有)、unsupported。"""
+    rows 每格：lang、fixture、engine、metric、a／b (中位數或 None)、na／nb (場數)、diff (百分點；tail_wait／first_latency 時是秒，兩邊都有才有)、unsupported。"""
+    lat = metric in LATENCY_FIELDS
     sv = sv_supported() if sv is None else sv
     side = {a: {}, b: {}}
     for c in cell_list:
@@ -339,7 +424,7 @@ def compare(cell_list, a: str, b: str, sv=None) -> dict:
         vb = cb["median"] if cb else None
         diff = None
         if va is not None and vb is not None and not unsup:
-            diff = (_bp(vb) - _bp(va)) / 100
+            diff = (_tenths(vb) - _tenths(va)) / 10 if lat else (_bp(vb) - _bp(va)) / 100
         rows.append({"lang": lang, "fixture": fx, "engine": eng, "metric": (ca or cb)["metric"], "a": va, "b": vb,
                      "na": ca["n"] if ca else 0, "nb": cb["n"] if cb else 0, "diff": diff, "unsupported": unsup})
     paired = [r for r in rows if r["diff"] is not None]
@@ -348,33 +433,40 @@ def compare(cell_list, a: str, b: str, sv=None) -> dict:
         per_engine.setdefault(r["engine"], []).append(r["diff"])
     means = {e: {"mean": round(sum(v) / len(v), 2), "cells": len(v)} for e, v in per_engine.items()}
     worst = sorted(paired, key=lambda r: (-r["diff"], r["lang"], r["fixture"], r["engine"]))[:3]
-    return {"a": a, "b": b, "rows": rows,
+    return {"a": a, "b": b, "rows": rows, **({"metric": metric, "unit": "秒"} if lat else {}),
             "summary": {"engines": means,
                         "worst": [{"lang": r["lang"], "fixture": r["fixture"], "engine": r["engine"], "diff": r["diff"]}
                                   for r in worst]}}
 
 
-def _side(v, n):
+def _side(v, n, f=_pct):
     if v is None:
         return "—"
-    return _pct(v) + (f" (n={n})" if n > 1 else "")
+    return f(v) + (f" (n={n})" if n > 1 else "")
 
 
 def _pts(d):
     return f"{d:+.2f} 點"
 
 
-def render_compare_md(cmp: dict, skipped, cell_list=(), sv=None) -> str:
+def render_compare_md(cmp: dict, skipped, cell_list=(), sv=None, metric="score") -> str:
     """--compare 的 Markdown：表頭說明、並排表、表尾摘要、沒收進表的檔。"""
     sv = sv_supported() if sv is None else sv
     a, b = cmp["a"], cmp["b"]
     la, lb = SOURCE_LABELS.get(a, a), SOURCE_LABELS.get(b, b)
-    lines = [f"# 收音比較：{la} → {lb}", ""]
-    if opencc_missing([c for c in cell_list if c["source"] in (a, b)]):
+    lat = metric in LATENCY_FIELDS
+    f, pts = (_secs, _sstats) if lat else (_pct, _pts)
+    lines = [f"# 收音比較：{la} → {lb}" + (f"　{LATENCY_TITLES[metric]}，單位：秒" if lat else ""), ""]
+    if opencc_missing([c for c in cell_list if c["source"] in (a, b)]) and not lat:
         lines += [f"{OPENCC_WARNING} ({OPENCC_COMPARE_NOTE})", ""]
-    lines += [f"格子是「A 值 → B 值 (差 ±x.xx 點)」，A＝{la}、B＝{lb}；兩邊都用中位數，場數 >1 時加 (n=場數)。"
-              "差＝B − A，單位是百分點 (例：2.62% → 4.77% 是 +2.15 點)；正值是 B 比 A 高 (CER／WER 越高越差)。"
-              "只有一邊有資料時那邊標「—」、不算差；「不支援」＝SenseVoice 不支援這個語系。", ""]
+    if lat:
+        lines += [f"格子是「A 秒 → B 秒 (差 ±x.x 秒)」，A＝{la}、B＝{lb}；兩邊都用中位數，場數 >1 時加 (n=場數)。"
+                  "差＝B − A，單位是秒 (例：5.1 秒 → 7.4 秒 是 +2.3 秒)；正值是 B 比 A 慢 (等越久越差)。"
+                  "只有一邊有資料時那邊標「—」、不算差；「不支援」＝SenseVoice 不支援這個語系。", ""]
+    else:
+        lines += [f"格子是「A 值 → B 值 (差 ±x.xx 點)」，A＝{la}、B＝{lb}；兩邊都用中位數，場數 >1 時加 (n=場數)。"
+                  "差＝B − A，單位是百分點 (例：2.62% → 4.77% 是 +2.15 點)；正值是 B 比 A 高 (CER／WER 越高越差)。"
+                  "只有一邊有資料時那邊標「—」、不算差；「不支援」＝SenseVoice 不支援這個語系。", ""]
     rows = cmp["rows"]
     extra = sorted({r["engine"] for r in rows} - set(ENGINES))
     engines = list(ENGINES) + extra
@@ -385,7 +477,7 @@ def render_compare_md(cmp: dict, skipped, cell_list=(), sv=None) -> str:
                   "|---|---|" + "---|" * len(engines)]
         for lang, fx in sorted({(r["lang"], r["fixture"]) for r in rows}):
             row = {r["engine"]: r for r in rows if r["lang"] == lang and r["fixture"] == fx}
-            metric = next(iter(row.values()))["metric"]
+            cell_metric = next(iter(row.values()))["metric"]
             vals = []
             for e in engines:
                 if e == "sensevoice" and lang not in sv:
@@ -394,24 +486,24 @@ def render_compare_md(cmp: dict, skipped, cell_list=(), sv=None) -> str:
                     vals.append("—")
                 else:
                     r = row[e]
-                    s = f"{_side(r['a'], r['na'])} → {_side(r['b'], r['nb'])}"
+                    s = f"{_side(r['a'], r['na'], f)} → {_side(r['b'], r['nb'], f)}"
                     if r["diff"] is not None:
-                        s += f" (差 {_pts(r['diff'])})"
+                        s += f" (差 {pts(r['diff'])})"
                     vals.append(s)
-            lines.append(f"| {lang} ({fx}) | {metric} | " + " | ".join(vals) + " |")
+            lines.append(f"| {lang} ({fx}) | {cell_metric} | " + " | ".join(vals) + " |")
         lines.append("")
     summ = cmp["summary"]
     if summ["engines"]:
-        parts = [f"{ENGINE_LABELS.get(e, e)} 平均 {_pts(summ['engines'][e]['mean'])} ({summ['engines'][e]['cells']} 格)"
+        parts = [f"{ENGINE_LABELS.get(e, e)} 平均 {pts(summ['engines'][e]['mean'])} ({summ['engines'][e]['cells']} 格)"
                  for e in engines if e in summ["engines"]]
-        worst = "、".join(f"{w['lang']} ({w['fixture']}) {ENGINE_LABELS.get(w['engine'], w['engine'])} {_pts(w['diff'])}"
+        worst = "、".join(f"{w['lang']} ({w['fixture']}) {ENGINE_LABELS.get(w['engine'], w['engine'])} {pts(w['diff'])}"
                          for w in summ["worst"])
         lines += [f"摘要 ({lb} 比 {la}，只算兩邊都有的格)：" + "；".join(parts) + f"。最差 {len(summ['worst'])} 格：{worst}", ""]
     else:
         lines += [f"摘要 ({lb} 比 {la})：沒有兩邊都有的格", ""]
     total = sum(len(v) for v in skipped.values())
     lines += [f"## 沒收進表的檔：{total} 份", ""]
-    for k, label in SKIP_LABELS.items():
+    for k, label in _skip_labels(skipped, metric).items():
         if skipped.get(k):
             lines.append(f"- {label}：{len(skipped[k])} 份")
             lines += [f"  - {p}" for p in skipped[k]]
@@ -425,6 +517,8 @@ def main(argv=None) -> int:
     ap.add_argument("--until", type=_date, default=None, help="只收這天 (檔案 mtime，本地時間，含當天) 以前的")
     ap.add_argument("--compare", nargs=2, metavar=("A", "B"), default=None,
                     help="兩種收音並排比較 (key、顯示名稱或別名，例：檔案直送 藍牙)；差＝B − A，單位百分點")
+    ap.add_argument("--metric", choices=METRICS, default="score",
+                    help="score＝CER／WER (預設)；tail_wait＝錄完等待秒數 (metrics.stt_tail_wait)；first_latency＝第一片推論耗時秒數 (metrics.first_stt_latency)")
     ap.add_argument("--json", default=None, help="另存每格與每場的結果")
     ap.add_argument("--md", default=None, help="另存 Markdown 表")
     ap.add_argument("--fixtures", default=str(HERE / "fixtures"), help="fixture 目錄 (預設 tools/e2e/fixtures)")
@@ -442,24 +536,28 @@ def main(argv=None) -> int:
     for st in (sys.stdout, sys.stderr):          # Windows 的 cp950 印不出韓文
         if hasattr(st, "reconfigure"):
             st.reconfigure(encoding="utf-8")
-    runs, skipped = collect(a.roots, Path(a.fixtures), a.since, until=a.until)
+    lat = a.metric in LATENCY_FIELDS
+    runs, skipped = collect(a.roots, Path(a.fixtures), a.since, until=a.until, metric=a.metric)
     cl = cells(runs)
     cmp = None
     if pair:
-        cmp = compare(cl, pair[0], pair[1])
-        if opencc_missing([c for c in cl if c["source"] in pair]):
+        cmp = compare(cl, pair[0], pair[1], metric=a.metric)
+        if opencc_missing([c for c in cl if c["source"] in pair]) and not lat:
             print(f"警告：{OPENCC_WARNING}，{OPENCC_COMPARE_NOTE} (scoring._CC is None：to_tw 不轉換，參考稿「台」對不上產品輸出的「臺」)",
                   file=sys.stderr)
-        md = render_compare_md(cmp, skipped, cl)
+        md = render_compare_md(cmp, skipped, cl, metric=a.metric)
     else:
-        if opencc_missing(cl):
+        if opencc_missing(cl) and not lat:
             print(f"警告：{OPENCC_WARNING} (scoring._CC is None：to_tw 不轉換，參考稿「台」對不上產品輸出的「臺」)", file=sys.stderr)
-        md = render_md(cl, skipped)
+        md = render_md(cl, skipped, metric=a.metric)
     print(md, end="")
     if a.md:
         Path(a.md).write_text(md, encoding="utf-8")
     if a.json:
         out = {"cells": cl, "runs": runs, "skipped": skipped, "opencc": scoring._CC is not None}
+        if lat:
+            out["metric"] = a.metric
+            out["stats"] = latency_stats(cl)
         if cmp is not None:
             out["compare"] = cmp
         Path(a.json).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
