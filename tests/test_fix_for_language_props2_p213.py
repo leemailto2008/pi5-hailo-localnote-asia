@@ -196,7 +196,7 @@ def test_ja_no_bad_pair_from_random_sentences():
 
 # B1 (P213)：句末形＋空白＋中黑「・」→「。・」。_JA_SENT_NEXT 的「ぁ-ヿ」(U+3041–U+30FF) 含 ・(U+30FB)，
 # 但 12-18 註解說「接『。』『、』等標點只拿掉空白」。只報不修。
-@pytest.mark.xfail(strict=True, reason="P213 B1：句末形＋空白＋・ 變「。・」(_JA_SENT_NEXT 的 ぁ-ヿ 含 U+30FB)")
+# P213 B1：12-18 localnote 修好 (_JA_SENT_NEXT 跳過 U+30FB 中黑)，xfail 拿掉
 @pytest.mark.parametrize("end", JA_ENDS)
 def test_b1_ja_end_space_nakaguro(end):
     t = "確認し" + end + " ・次"
