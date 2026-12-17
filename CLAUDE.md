@@ -284,6 +284,10 @@
   `whisper`（Hailo Whisper-Medium，NPU）／`sensevoice`／`qwen06`／`qwen17`（Qwen3-ASR-0.6B／1.7B，CPU），語系不綁定引擎。
   唯一的例外是引擎不支援的語系（SenseVoice＋fr／es／ms／ar）改用 Whisper。規則在 `asr_language.live_engine_for`、
   `refine_transcript.resolve_refine_engine`；設定 `/api/config/live_asr`、`/api/config/refine_asr`。**測試腳本要同時設引擎和語系。**
+- **語系 × 即時稿引擎矩陣 (12-17，d46b51f，檔案直送、語系固定、每格 1 場、測資 2–4 分)**：CER (中日韓粵 cer_num(lang))／WER (其他 wer_num)，SenseVoice／Qwen0.6B／Qwen1.7B／Whisper-Medium：
+  中 3min 2.26／1.94／1.78／4.04、英 en_short 0.37／0／0／0.37、日 2.62／4.77／1.23／7.23、韓 5.07／3.15／0.87／2.45、粵 yue_short 8.77／7.24／4.39／12.28、yue_talk 6.32／7.47／4.60／32.47 (Whisper 用 zh 解寫成國語書面字)、
+  法 —／5.23／4.53／8.01、西 —／2.07／2.07／2.41、馬來 —／10.08／4.84／6.05、阿 —／11.35／4.80／14.41%。錄完多等 (中位) 0.6／10.6／約 290／5.1 s。
+  重出：`.cc_scratch/stage_cer/mx1217.sh <deploy>` (36 場約 2.7 小時) → `.cc_scratch/verify/engine_lang_matrix.py <結果根目錄> --pivot`。中文兩個引擎都把「台」寫成「臺」(OpenCC)，評分算錯 (scoring 刻意不收台／臺)。
 - **Qwen3-ASR：** antirez/qwen-asr（純 C）＋常駐程式 `tools/qwen_asr/qwen_asr_serve.c`，服務端 `qwen_worker.py`。
   2 執行緒綁 CPU 2、3（4 執行緒沒有更快，溫度多 12 °C、會到 75 °C）。0.6B 耗時約音檔長 0.83–0.95（可當即時稿，落後約 6 s）；
   1.7B 約 1.9 倍（只適合高精度稿，當即時稿會越錄越落後）。不用 NPU：輪流模式下 LLM 整場留在 NPU。
