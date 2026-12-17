@@ -333,6 +333,31 @@ def test_clean_name_strips_spoofing_characters():
         assert cp.clean_name("a" + chr(cp_) + "b") == "ab"
 
 
+def test_clean_name_strips_invisible_and_blank_looking_characters():
+    """12-17 subclaude 審：看不見的格式字元與畫出來是空白的字也拿掉；只剩這些字＝訪客。旗子 emoji 的 tag 字元不擋。"""
+    for c in (0x00AD, 0x115F, 0x1160, 0x180E, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x206A, 0x206F,
+              0x2800, 0x3164, 0xFFA0, 0xFFF9, 0xFFFA, 0xFFFB):
+        assert cp.clean_name("a" + chr(c) + "b") == "ab", hex(c)
+    assert cp.clean_name(chr(0x3164) * 3) == cp.GUEST_NAME
+    assert cp.clean_name(chr(0x2800) + " " + chr(0xFFA0)) == cp.GUEST_NAME
+    flag = chr(0x1F3F4) + "".join(chr(0xE0000 + ord(x)) for x in "gbeng") + chr(0xE007F)   # 英格蘭旗
+    assert cp.clean_name(flag) == flag
+
+
+def test_websocket_name_is_decoded_once_like_headers():
+    """12-17 subclaude 審：Starlette 的 query_params 已解碼一次，WebSocket 那條不能再 unquote，
+    否則名稱「A%41」在連線名單變成「AA」、「50%25off」變「50%off」，和 HTTP 標頭那條 (「這場由 ○○ 開始」) 不同。"""
+    from urllib.parse import quote
+    from starlette.datastructures import Headers, QueryParams
+    for typed in ("A%41", "50%25off", "%FF", "100%", "會議室 A", "a&b=c"):
+        enc = quote(typed, safe="-_.!~*'()")                       # 網頁 encodeURIComponent
+        via_header = cp.who_from(Headers({"X-LN-Client": "abcd1234", "X-LN-Client-Name": enc})).name
+        via_ws = cp.who_from(QueryParams("cid=abcd1234&name=" + enc), "cid", "name", encoded=False).name
+        assert via_header == via_ws == typed, (typed, via_header, via_ws)
+    src = open(os.path.join(ROOT, "code_dispatcher", "main.py"), encoding="utf-8").read()
+    assert 'who_from(websocket.query_params, "cid", "name", encoded=False)' in src
+
+
 def test_name_max_matches_browser():
     """後端 NAME_MAX 和網頁 LN_CLIENT.setName 的 slice(0, 24) 要一致 (P194 突變 NAME_MAX=25 存活)；網頁的字元清單和後端一樣。"""
     assert cp.NAME_MAX == 24

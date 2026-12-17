@@ -2730,8 +2730,8 @@ async def websocket_status_endpoint(websocket: WebSocket):
     from ws_manager import ws_manager
     from meeting_minutes import minutes_manager
 
-    # 網頁用 /ws/status?cid=&name= 帶身分 (12-16 多人同時連線)；舊頁面沒帶＝訪客
-    await ws_manager.connect(websocket, client_presence.who_from(websocket.query_params, "cid", "name").as_dict())
+    # 網頁用 /ws/status?cid=&name= 帶身分 (12-16 多人同時連線)；舊頁面沒帶＝訪客。query_params 已解碼過 → encoded=False
+    await ws_manager.connect(websocket, client_presence.who_from(websocket.query_params, "cid", "name", encoded=False).as_dict())
     try:
         # 連線建立瞬間，立即回傳一筆當前全量狀態快照 (Immediate initial snapshot)
         sys_data = get_system_telemetry_payload()

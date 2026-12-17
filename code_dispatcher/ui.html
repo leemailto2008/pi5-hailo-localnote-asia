@@ -227,6 +227,7 @@ del.pl-del{color:#dc2626;text-decoration:line-through;text-decoration-color:#dc2
 .presence-pop ul{list-style:none;margin:6px 0 8px;padding:0;display:flex;flex-direction:column;gap:4px}
 .presence-pop li{display:flex;justify-content:space-between;gap:10px}
 .presence-pop li span:last-child{color:var(--muted);font-size:12px}
+.presence-pop li span:first-child{unicode-bidi:isolate}
 .presence-pop li.me{color:var(--op);font-weight:700}
 .presence-me{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding-top:8px}
 .presence-tip{color:var(--muted);font-size:11.5px;margin-top:6px;line-height:1.45}
@@ -264,7 +265,7 @@ window.LN_CLIENT = (function () {
   // 和後端 client_presence._CTRL_RE／NAME_MAX 同一套 (控制字元、<>、雙向／零寬等騙人字元；最多 24 字)。
   // 以 code point 切 (12-17 P194：.slice 以 UTF-16 切會留半個 emoji → encodeURIComponent 丟 URIError、標頭都不帶)，落單的 surrogate 也丟掉。
   const whole = c => c.length > 1 || c.charCodeAt(0) < 0xD800 || c.charCodeAt(0) > 0xDFFF;
-  const clean = v => Array.from(String(v || '').replace(/[\u0000-\u001f\u007f-\u009f<>\u061c\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, '').trim()).filter(whole).slice(0, 24).join('').trim();
+  const clean = v => Array.from(String(v || '').replace(/[\u0000-\u001f\u007f-\u009f<>\u061c\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff\u00ad\u115f\u1160\u180e\u2060-\u2064\u206a-\u206f\u2800\u3164\uffa0\ufff9-\ufffb]/g, '').trim()).filter(whole).slice(0, 24).join('').trim();
   let id = '', name = '';
   try { id = localStorage.getItem('ln_client_id') || ''; name = clean(localStorage.getItem('ln_client_name') || ''); } catch (_) {}
   if (!/^[A-Za-z0-9_-]{4,40}$/.test(id)) { id = rnd(); try { localStorage.setItem('ln_client_id', id); } catch (_) {} }
@@ -3630,9 +3631,12 @@ el.netSwitch.addEventListener('click', async () => {
  * (status.owner)，開始／取消／提前結束／重新整理／改設定時廣播 "activity"，連線人數廣播 "presence"。
  * 這裡：頁首幾人連線、別人開始的錄音標出是誰、提前結束／取消前先確認、別人改了共用設定時選單即時更新並提示。 */
 function isMine(owner) { return !!(owner && owner.cid && owner.cid === LN_CLIENT.id); }
+// 名稱插進句子顯示時用 FSI…PDI 隔離：希伯來文／阿拉伯文名稱不會讓旁邊的標點、數字換位置 (12-17 subclaude 審)。
+// 這兩個字只在顯示時加，不存、不送 (使用者輸入的雙向控制字元照樣被 LN_CLIENT 清掉)。
+const isoName = n => '\u2068' + n + '\u2069';
 function ownerLabel(o) {
   const at = o && o.since ? new Date(o.since * 1000).toTimeString().slice(0, 5) : '';
-  return ((o && o.name) || '訪客') + (at ? ' 在 ' + at : '');
+  return isoName((o && o.name) || '訪客') + (at ? ' 在 ' + at : '');
 }
 function refreshStatusNow() {
   api(API.status).then(handleStatusUpdate).catch(err => console.warn('status refresh failed', err));
@@ -3644,7 +3648,7 @@ function renderPresence(p) {
   const n = Math.max(1, presence.count || 0);
   const people = presence.clients || [];
   pill.textContent = `👥 ${n} 人連線`;
-  pill.title = '開著這個網頁的人：' + (people.map(c => c.name + (c.cid === LN_CLIENT.id ? '（你）' : '')).join('、') || '只有你')
+  pill.title = '開著這個網頁的人：' + (people.map(c => isoName(c.name) + (c.cid === LN_CLIENT.id ? '（你）' : '')).join('、') || '只有你')
     + '。點一下看名單、改你的名稱';
   pill.classList.toggle('many', n > 1);
   const list = $('presenceList');
@@ -3719,7 +3723,7 @@ async function reloadSharedSetting(key) {
 }
 async function handleActivity(a) {
   if (!a || a.by_cid === LN_CLIENT.id) return;   // 自己做的，按的時候已經有提示
-  const who = a.by || '訪客';
+  const who = isoName(a.by || '訪客');
   if (a.kind === 'config') {
     await reloadSharedSetting(a.key);
     if (a.key === 'glossary') toast(`📖 ${who} 更新了會議詞彙`, 4000);

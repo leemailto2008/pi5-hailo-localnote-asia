@@ -24,7 +24,9 @@ _CID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 # 以及會讓顯示順序或內容騙人的字元 (12-17 P194 Mac 抽查)：雙向控制 (U+061C、U+200E／200F、U+202A–202E、U+2066–2069)、
 # 行／段分隔 (U+2028／2029)、零寬空白 (U+200B) 與 BOM (U+FEFF)。ZWJ／ZWNJ (U+200C／200D) 保留：emoji 組合與部分文字要用。
 # 落單的 surrogate (U+D800–DFFF) 也拿掉：和網頁一致，且進到 JSON 以 UTF-8 送出時會丟 UnicodeEncodeError (12-17)。
-_CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f<>\u061c\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff\ud800-\udfff]")
+# 看不見的格式字元 (U+00AD、U+180E、U+2060–2064、U+206A–206F、U+FFF9–FFFB) 與畫出來是空白的字 (U+115F、U+1160、U+3164、U+FFA0、
+# U+2800) 也拿掉，只用這些字當名稱會變成「這場錄音是  開始的」(12-17 subclaude 審)。tag 字元 (U+E0020–E007F) 旗子 emoji 要用，不擋。
+_CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f<>\u061c\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff\u00ad\u115f\u1160\u180e\u2060-\u2064\u206a-\u206f\u2800\u3164\uffa0\ufff9-\ufffb\ud800-\udfff]")
 
 
 @dataclass(frozen=True)
@@ -42,21 +44,27 @@ def clean_cid(raw: Optional[str]) -> str:
     return raw if _CID_RE.match(raw) else ""
 
 
-def clean_name(raw: Optional[str]) -> str:
-    """URL 解碼、拿掉控制字元、<> 與雙向／零寬等騙人字元 (_CTRL_RE)、最多 NAME_MAX 字；空的回「訪客」。"""
-    try:
-        name = unquote(raw or "", errors="strict")
-    except UnicodeDecodeError:
-        name = ""
+def clean_name(raw: Optional[str], encoded: bool = True) -> str:
+    """URL 解碼、拿掉控制字元、<> 與雙向／零寬等騙人字元 (_CTRL_RE)、最多 NAME_MAX 字；空的回「訪客」。
+    encoded=False：raw 已經解碼過 (Starlette 的 query_params)，不再 unquote；否則名稱裡的「%41」會被解成「A」(12-17 subclaude 審)。"""
+    if not encoded:
+        name = raw or ""
+    else:
+        try:
+            name = unquote(raw or "", errors="strict")
+        except UnicodeDecodeError:
+            name = ""
     name = _CTRL_RE.sub("", name).strip()[:NAME_MAX].strip()
     return name or GUEST_NAME
 
 
-def who_from(mapping: Optional[Mapping[str, str]], cid_key: str = "x-ln-client", name_key: str = "x-ln-client-name") -> Who:
-    """從 HTTP headers (Starlette Headers 不分大小寫) 或 WebSocket query params 取出 Who。"""
+def who_from(mapping: Optional[Mapping[str, str]], cid_key: str = "x-ln-client", name_key: str = "x-ln-client-name",
+             encoded: bool = True) -> Who:
+    """從 HTTP headers (Starlette Headers 不分大小寫；名稱是網頁 encodeURIComponent 過的) 或
+    WebSocket query params (Starlette 已解碼一次 → 傳 encoded=False) 取出 Who。"""
     if mapping is None:
         return Who()
-    return Who(cid=clean_cid(mapping.get(cid_key)), name=clean_name(mapping.get(name_key)))
+    return Who(cid=clean_cid(mapping.get(cid_key)), name=clean_name(mapping.get(name_key), encoded=encoded))
 
 
 # ---- 動態通知 (WebSocket "activity") ----
