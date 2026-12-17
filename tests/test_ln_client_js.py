@@ -82,3 +82,47 @@ def test_browser_and_backend_strip_the_same_characters():
     py_gone = {c for c in range(0x10000) if not (0xD800 <= c <= 0xDFFF) and cp._CTRL_RE.fullmatch(chr(c))}
     # 空白類在兩邊都只是 trim 前後、不在中間被拿掉 → 'a' + ' ' + 'b' 不會變 'ab'，兩邊一致不必特別處理
     assert js_gone == py_gone, (sorted(js_gone - py_gone)[:20], sorted(py_gone - js_gone)[:20])
+
+
+def _fetch_wrapper_src():
+    html = _html()
+    start = html.index("(function () {\n  const orig = window.fetch.bind(window);".replace("\n", "\r\n" if "\r\n" in html else "\n"))
+    end = html.index("})();", start) + len("})();")
+    return html[start:end]
+
+
+def _run_node_fetch(pre, body, stored_name):
+    stub = (
+        "globalThis.window = globalThis;"
+        "const _ls = {}; " + ("_ls.ln_client_name = " + json.dumps(stored_name) + ";" if stored_name is not None else "") +
+        "globalThis.localStorage = {getItem: k => (k in _ls ? _ls[k] : null), setItem: (k, v) => { _ls[k] = String(v); }, removeItem: k => { delete _ls[k]; }};"
+        "globalThis.navigator = {userAgent: 'Mozilla/5.0 (Windows NT 10.0)'};"
+        "if (!globalThis.crypto) globalThis.crypto = require('crypto').webcrypto;"
+    )
+    js = stub + pre + _ln_client_src() + "\n" + _fetch_wrapper_src() + "\n" + body
+    out = subprocess.run(["node", "-e", js], capture_output=True, timeout=60)
+    assert out.returncode == 0, out.stderr.decode("utf-8", "replace")
+    return json.loads(out.stdout.decode("utf-8"))
+
+
+def test_fetch_wrapper_adds_identity_headers_only_to_api():
+    """頁首 fetch 包裝：/api/ 請求 (相對路徑或同源完整網址) 帶 X-LN-Client／X-LN-Client-Name (URL 編碼)、保留原本的標頭；其他網址不帶。"""
+    r = _run_node_fetch(
+        "const _calls = []; globalThis.location = {origin: 'http://box'};"
+        "globalThis.fetch = (input, init) => { const h = new Headers((init && init.headers) || undefined);"
+        "  _calls.push({url: typeof input === 'string' ? input : input.url, cid: h.get('X-LN-Client'),"
+        "              name: h.get('X-LN-Client-Name'), ct: h.get('Content-Type')}); return Promise.resolve('ok'); };",
+        "LN_CLIENT.setName('會議室 A');"
+        "(async () => {"
+        "  await fetch('/api/status');"
+        "  await fetch('http://box/api/record', {method: 'POST', headers: {'Content-Type': 'application/json'}});"
+        "  await fetch('/static/x.js');"
+        "  await fetch('http://other/api/status');"
+        "  console.log(JSON.stringify({id: LN_CLIENT.id, calls: _calls}));"
+        "})();",
+        None)
+    c = r["calls"]
+    assert c[0]["cid"] == r["id"] and c[0]["name"] == "%E6%9C%83%E8%AD%B0%E5%AE%A4%20A"
+    assert c[1]["cid"] == r["id"] and c[1]["ct"] == "application/json"       # 原本的標頭留著
+    assert c[2]["cid"] is None and c[3]["cid"] is None                         # 非 /api/、別的網站不帶
+    assert cp.clean_name(c[0]["name"]) == "會議室 A"                           # 後端解得回同一個名稱
