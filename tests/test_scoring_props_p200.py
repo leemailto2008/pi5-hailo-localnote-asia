@@ -619,8 +619,7 @@ def test_fixture_hyp_already_normalized_scores_zero(name):
 
 # ---------------------------------------------------------------- P200 找到的評分 bug (只回報、不修；修好後 strict xfail 會變 XPASS 提醒拿掉)
 
-@pytest.mark.xfail(strict=True, reason="P200：en_num_norm 先把「數字 %」換成 percent，才把數字詞、序數換成數字，"
-                                       "所以「ten %」只變「10 %」(% 不算詞)，和參考稿「ten percent」差一個詞；也不冪等")
+# P200 bug ①：12-17 localnote 修好 (scoring.en_num_norm 把「數字 %」移到最後)，xfail 拿掉
 @pytest.mark.parametrize("hyp", ["ten %", "2nd%"], ids=["ten", "2nd"])
 def test_bug_en_percent_after_number_word(hyp):
     a = S.en_num_norm(hyp)

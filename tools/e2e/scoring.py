@@ -320,7 +320,6 @@ def en_num_norm(text: str) -> str:
     不是 Whisper 論文的 EnglishTextNormalizer (拼法、縮寫不統一)；中文、其他語言的字不受影響。"""
     t = unicodedata.normalize("NFKC", text or "").lower()
     t = re.sub(r"(?<=\d),(?=\d{3}\b)", "", t)                      # 800,000 → 800000
-    t = re.sub(r"(\d)\s*%", r"\1 percent", t)
     t = re.sub(r"\b(\d+)(?:st|nd|rd|th)\b", r"\1", t)              # 15th → 15
     t = re.sub(r"\b(" + "|".join(_EN_TENS) + r")[-\s](" + "|".join(_EN_ORD_ONES) + r")\b",
                lambda m: str(_EN_TENS[m.group(1)] + _EN_ORD_ONES[m.group(2)]), t)    # twenty-eighth → 28 (12-10)
@@ -332,6 +331,8 @@ def en_num_norm(text: str) -> str:
     t = re.sub(r"\b(\d+)[-\s]thousand\b", lambda m: str(int(m.group(1)) * 1000), t)
     t = re.sub(r"\b(\d+)[-\s]million\b", lambda m: str(int(m.group(1)) * 1000000), t)
     t = re.sub(r"\b(\d+)[-\s]billion\b", lambda m: str(int(m.group(1)) * 1000000000), t)   # 12-14：11 billion (紀要數字稽核)
+    # 「數字 %」放在數字詞、序數換成數字之後 (P200：放前面時「ten %」只變「10 %」、% 不算詞，比參考稿「ten percent」少一個詞，也不冪等)
+    t = re.sub(r"(\d)\s*%", r"\1 percent", t)
     return re.sub(r"\b(\d+) dollars?\b", r"\1", t)
 
 
