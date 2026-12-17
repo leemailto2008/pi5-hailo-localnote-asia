@@ -22,7 +22,7 @@ random.Random(seed) 產生 STEPS 步，每步隨機一種操作：
   I7 每步 STEP_GUARD_S 秒內結束 (卡死＝失敗，不是永遠等)；整段不丟例外，事件迴圈沒有未處理的例外
   I8 結束時 _closing 清空、沒有殘留 task；被 _drop 的都收到 close(1011)，只是 disconnect 的沒被 close
   I9 已移除的連線 (disconnect 或 _drop) 之後不再收到任何訊息 (send_personal、broadcast 都不送)
-P196 找到：_drop 一次移除兩條以上時，subscriptions 只 pop 最後一條 (縮排在 for 外面) → 標 xfail(strict=True)。
+P196 找到：_drop 一次移除兩條以上時，subscriptions 只 pop 最後一條 (縮排在 for 外面)；12-17 已修 (localnote)，xfail 拿掉。
 Mac 上跑過 (Python 3.12)；未在 Windows／Pi 驗證。
 """
 import asyncio
@@ -346,14 +346,12 @@ def test_fuzz_presence_and_drop(seed):
         assert r["ops"].get(op, 0) > 0, f"seed={seed} 沒跑到 {op}：{r['ops']}"
 
 
-@pytest.mark.xfail(strict=True, reason="P196: _drop 一次移除兩條以上時 subscriptions 只 pop 最後一條 (ws_manager.py:106 縮排在 for 外面)")
 @pytest.mark.parametrize("seed", SEEDS, ids=[f"s{s}" for s in SEEDS])
 def test_fuzz_subscriptions_keys_in_sync(seed):
     r = run_seed(seed)
     assert r["leaks"] == [], f"seed={seed} subscriptions 有已移除的連線：第一次 {r['leaks'][0]}，共 {len(r['leaks'])} 步"
 
 
-@pytest.mark.xfail(strict=True, reason="P196: _drop 一次移除兩條以上時 subscriptions 只 pop 最後一條 (ws_manager.py:106 縮排在 for 外面)")
 @pytest.mark.parametrize("how", ["drop", "broadcast"])
 def test_drop_two_live_connections_clears_all_subscriptions(how):
     """最短重現：連兩條 → 一次移除兩條 (_drop 兩條，或 broadcast 時兩條都壞) → subscriptions 應該空，實際留一條。"""
@@ -400,3 +398,34 @@ def test_many_stuck_connections_cost_one_timeout(monkeypatch):
     assert 0.15 <= el < 0.2 * 3, el
     assert all(len(w.sent) == 1 for w in good)
     assert m.presence()["count"] == 2 and m.presence_dirty is True and not m._closing
+
+
+def test_drop_same_connection_twice_closes_once():
+    """P196 O2：同一條連線在 _drop 的清單裡重複，只移除、close 一次。"""
+    async def scenario():
+        m = wm.ConnectionManager()
+        a = FakeWS(1)
+        await m.connect(a, {"cid": "aaa1", "name": "A"})
+        await m._drop([a, a], "p196-o2")
+        for _ in range(200):
+            if not m._closing:
+                break
+            await asyncio.sleep(0.01)
+        return m, a
+
+    m, a = asyncio.run(scenario())
+    assert not m.active_connections and len(a.closes) == 1
+
+
+def test_presence_guest_key_never_collides_with_cid():
+    """P196 O1：沒帶 cid 的連線 key 不會和某個人的 cid 撞名 (原本 f"ws{id}")。"""
+    async def scenario():
+        m = wm.ConnectionManager()
+        guest = FakeWS(1)
+        await m.connect(guest, {"cid": "", "name": "訪客"})
+        sneaky = FakeWS(2)
+        await m.connect(sneaky, {"cid": f"ws{id(guest)}", "name": "B"})
+        return m
+
+    p = asyncio.run(scenario()).presence()
+    assert p["count"] == 2 and sorted(c["name"] for c in p["clients"]) == ["B", "訪客"]

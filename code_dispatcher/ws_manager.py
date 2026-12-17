@@ -65,7 +65,8 @@ class ConnectionManager:
         for ws, info in sorted(self.clients.items(), key=lambda kv: kv[1].get("since", 0.0)):
             if ws not in self.active_connections:
                 continue
-            key = info.get("cid") or f"ws{id(ws)}"
+            # 沒帶 cid 的連線用 ("ws", id) 當 key：cid 是字串，不會和它撞名 (原本 f"ws{id}" 理論上可撞，P196 O1)
+            key = ("cid", info["cid"]) if info.get("cid") else ("ws", id(ws))
             if key not in people:
                 people[key] = {"cid": info.get("cid", ""), "name": info.get("name") or "訪客", "tabs": 0}
             people[key]["tabs"] += 1
@@ -96,14 +97,15 @@ class ConnectionManager:
 
     async def _drop(self, connections, reason: str = "") -> None:
         async with self._lock:
-            connections = [ws for ws in connections if ws in self.active_connections]   # 已移除的不重複處理
+            # 已移除的不重複處理；同一條在清單裡重複時只處理一次 (不 close 兩次，P196 O2)
+            connections = list(dict.fromkeys(ws for ws in connections if ws in self.active_connections))
             for ws in connections:
                 self.active_connections.discard(ws)
                 self.clients.pop(ws, None)
                 self._send_locks.pop(ws, None)
+                self.subscriptions.pop(ws, None)   # 原本在迴圈外：一次移除 N 條只清最後一條 (P196，12-17)
             if connections:
                 self.presence_dirty = True
-                self.subscriptions.pop(ws, None)
         if not connections:
             return
         for ws in connections:
