@@ -210,7 +210,8 @@ def test_region_transcribe_refused_while_recording_or_busy(monkeypatch):
     async def busy():
         async with main_mod._region_lock:
             with pytest.raises(HTTPException) as ei2:
-                await main_mod.post_transcribe_region(req)
+                # 拿掉 locked() 檢查時會在 async with _region_lock 等鎖 → 加時限讓它失敗而不是卡住整份測試 (P195 突變 M20)
+                await asyncio.wait_for(main_mod.post_transcribe_region(req), timeout=5)
             return ei2.value
 
     err = run(busy())
