@@ -16,6 +16,7 @@ import socket
 import threading
 from typing import Dict, Any, Optional, List
 from datetime import datetime
+from contextlib import asynccontextmanager
 
 SYSTEM_HOSTNAME = socket.gethostname()
 DEFAULT_HOTSPOT_SSID = f"{SYSTEM_HOSTNAME}_AI" if SYSTEM_HOSTNAME not in ("raspberrypi", "localhost") else "raspi543_AI"
@@ -80,10 +81,22 @@ QUEUE_NAME = "code_review_queue"
 REDIS_HOST = "127.0.0.1"
 REDIS_PORT = 6379
 
+@asynccontextmanager
+async def _lifespan(_app):
+    """服務啟動／關閉 (取代已棄用的 @app.on_event)：yield 前＝startup_event，yield 後＝_shutdown_stt_worker。
+    兩個函式在下方「啟動／關閉」那段，啟動時才查名字。finally：和舊的 on_event 一樣，離開時一定跑關閉 (含被取消)。"""
+    await startup_event()
+    try:
+        yield
+    finally:
+        _shutdown_stt_worker()
+
+
 app = FastAPI(
     title="Pi 5 LLM Code Dispatcher API",
     description="High-performance asynchronous code review and inference queue powered by FastAPI & Redis",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=_lifespan,
 )
 
 app.add_middleware(
@@ -111,7 +124,6 @@ def _refuse_while_recording(detail: str) -> None:
         raise HTTPException(status_code=409, detail=detail)
 request_metrics.install(app)
 
-@app.on_event("shutdown")
 def _shutdown_stt_worker():
     """關閉 STT 子行程 (會先釋放 Hailo NPU)。"""
     try:
@@ -121,7 +133,6 @@ def _shutdown_stt_worker():
         print(f"[Shutdown] stt worker: {e}")
 
 
-@app.on_event("startup")
 async def startup_event():
     import asyncio
     try:
