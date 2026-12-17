@@ -72,6 +72,9 @@ def _old_clean_live_segment(text, language=""):
         run = m.group(0)
         before = t[m.start() - 1] if m.start() > 0 else ""
         after = t[m.end()] if m.end() < len(t) else ""
+        if after == "-":                             # 負號 (12-18)：看負號後面的數字 (「price, -5」兩邊都算字母數字)
+            nxt = t[m.end() + 1:m.end() + 3].lstrip(".")
+            after = nxt[:1] if nxt[:1].isdecimal() else after
         if before.isascii() and before.isalnum() and after.isascii() and after.isalnum():
             return ", " if "," in run else (" - " if "-" in run else " ")
         lang = su.script_join_lang(t, language)
@@ -81,9 +84,9 @@ def _old_clean_live_segment(text, language=""):
             return "、"
         return "，"
 
-    t = re.sub(r"[,\-\s]{2,}", _sep, t)
+    t = re.sub(r"(?:[,\s]|-(?![\d.])){2,}", _sep, t)     # 12-18：負號接數字不算分隔 (對照組同步)
     # 12-18 P208 B1：產品開頭去標點的集合加了「、」(開頭的「、」在任何語系都沒有意義)；對照組跟著加，其他照 9aed413
-    t = re.sub(r"^(?:[\s,，。、]|-(?![\d.])|\.(?!\d))+", "", t)     # 12-18：開頭「-」「.」接數字時不去 (負數、小數)；對照組同步
+    t = re.sub(r"^(?:[\s,，。、]|\.{2,}|-(?![\d.])|\.(?!\d))+", "", t)     # 12-18：開頭「-」「.」接數字時不去 (負數、小數)；對照組同步
     return re.sub(r"[\s\-]+$", "", t)
 
 
@@ -146,6 +149,8 @@ def _b_cases(salt):
         b_post = _pick(rng, ASCII_ALNUM + HAN, 0, 4)
         a_end = rng.choice(HAN) if side in ("left", "both") else rng.choice(ASCII_ALNUM + ACCENT)
         b_start = rng.choice(HAN) if side in ("right", "both") else rng.choice(ASCII_ALNUM + ACCENT)
+        if run.endswith("-") and b_start.isdecimal():      # 12-18：「-」緊接數字是負號，不是這題的分隔
+            continue
         out.append((a_pre + a_end, run, b_start + b_post))
     return out
 
@@ -209,14 +214,18 @@ def _a_case(rng):
                 lead = ""
                 words[i] = ("", core, tail)
             src += sep
-            if len(sep) < 2:
-                want += sep
-            elif "," in sep:
+            neg = sep.endswith("-") and ((lead + core + tail)[:1].isdecimal() or (lead + core + tail)[:1] == ".")   # 12-18：「-」緊接數字／小數點是負號，不算分隔
+            eff = sep[:-1] if neg else sep
+            if len(eff) < 2:
+                want += eff
+            elif "," in eff:
                 want += ", "
-            elif "-" in sep:
+            elif "-" in eff:
                 want += " - "
             else:
                 want += " "
+            if neg:
+                want += "-"
         src += lead + core + tail
         want += lead + core + tail
     return src, want

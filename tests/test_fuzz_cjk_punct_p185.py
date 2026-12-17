@@ -268,13 +268,16 @@ def _old_clean_live_segment(text):
         run = m.group(0)
         before = t[m.start() - 1] if m.start() > 0 else ""
         after = t[m.end()] if m.end() < len(t) else ""
+        if after == "-":                             # 負號 (12-18)：看負號後面的數字 (「price, -5」兩邊都算字母數字)
+            nxt = t[m.end() + 1:m.end() + 3].lstrip(".")
+            after = nxt[:1] if nxt[:1].isdecimal() else after
         if before.isascii() and before.isalnum() and after.isascii() and after.isalnum():
             return ", " if "," in run else (" - " if "-" in run else " ")
         return "，"
 
-    t = re.sub(r"[,\-\s]{2,}", _sep, t)
+    t = re.sub(r"(?:[,\s]|-(?![\d.])){2,}", _sep, t)     # 12-18：負號接數字不算分隔 (對照組同步)
     # 12-18 P208 B1：產品開頭去標點的集合加了「、」；對照組跟著加 (開頭的「、」在任何語系都沒有意義)
-    t = re.sub(r"^(?:[\s,，。、]|-(?![\d.])|\.(?!\d))+", "", t)     # 12-18：開頭「-」「.」接數字時不去 (負數、小數)；對照組同步
+    t = re.sub(r"^(?:[\s,，。、]|\.{2,}|-(?![\d.])|\.(?!\d))+", "", t)     # 12-18：開頭「-」「.」接數字時不去 (負數、小數)；對照組同步
     return re.sub(r"[\s\-]+$", "", t)
 
 

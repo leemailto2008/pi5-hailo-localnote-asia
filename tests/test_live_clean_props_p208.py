@@ -135,7 +135,7 @@ def _ln(s):
     return [c for c in s if unicodedata.category(c)[0] in "LN"]
 
 
-RUN_RE = re.compile(r"[,\-\s]{2,}")     # D1「連續的逗號／破折號／空白」；測試自己寫，不 import 產品的 regex
+RUN_RE = re.compile(r"(?:[,\s]|-(?![\d.])){2,}")     # D1「連續的逗號／破折號／空白」；測試自己寫，不 import 產品的 regex
 
 
 def _lat_alnum(c):
@@ -377,6 +377,8 @@ def test_p7_leading_separator_run_dropped(lang):
     for x in _cases(lang, salt=9, edges=False):
         base = su.clean_live_segment(x, lang)
         for lead in ("- ", ", ", " - ", ", - ", "--"):
+            if lead.endswith("-") and (x[:1].isdecimal() or x[:1] == "."):     # 12-18：「-」緊接數字／小數點是負號，不是開頭分隔
+                continue
             if su.clean_live_segment(lead + x, lang) != base:
                 bad.append((lead, x))
     assert not bad, bad[:5]
@@ -411,7 +413,7 @@ def test_review3_leading_minus_and_decimal_kept(lang):
 
 def _latin_join_expect(p, c):
     """en／拉丁語系明確、兩段都沒有中日韓字時的接縫 (66e7480 新分支的獨立預期)。"""
-    if c[0] in ".,!?;:…":
+    if c[0] in ".,!?;:…" and not (c[0] == "." and c[1:2].isdigit()):      # 「.5」是小數，照補 (subclaude 複查)
         return ""
     return " " if p.endswith((".", "!", "?", "…", ";", ":", ",")) else ", "
 
@@ -436,3 +438,15 @@ def test_review3_join_before_punct_chunk():
     assert su.live_join_sep("Hello", "... yes", "fr") == ""
     assert su.live_join_sep("the year is", "2024", "en") == ", "
     assert su.live_join_sep("Hello", "?", "zh") == su.live_join_sep("Hello", "?", "auto")      # zh／auto 不套這條
+
+def test_review4_minus_decimal_boundaries():
+    """subclaude 複查 ecac17d：段中間的負數、刪節號接數字、拉丁接縫接小數。"""
+    assert su.clean_live_segment("溫度是 -5度", "zh") == "溫度是 -5度"
+    assert su.clean_live_segment("好的, -3%", "zh") == "好的，-3%"
+    assert su.clean_live_segment("the change was -5%", "en") == "the change was -5%"
+    assert su.clean_live_segment("- -5 degrees", "en") == "-5 degrees"
+    assert su.clean_live_segment("...5 people", "en") == "5 people"
+    assert su.clean_live_segment("-€5 off", "en") == "€5 off"          # 貨幣符號前的負號照舊去 (少見；放進來會讓「--£」不收成分隔)
+    assert su.clean_live_segment("a - - b", "en") == "a - b"
+    assert su.live_join_sep("the rate is", ".5 percent", "en") == ", "
+    assert su.live_join_sep("the rate is", ". Next", "en") == ""
