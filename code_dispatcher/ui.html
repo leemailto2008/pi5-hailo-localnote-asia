@@ -265,7 +265,8 @@ window.LN_CLIENT = (function () {
   // 和後端 client_presence._CTRL_RE／NAME_MAX 同一套 (控制字元、<>、雙向／零寬等騙人字元；最多 24 字)。
   // 以 code point 切 (12-17 P194：.slice 以 UTF-16 切會留半個 emoji → encodeURIComponent 丟 URIError、標頭都不帶)，落單的 surrogate 也丟掉。
   const whole = c => c.length > 1 || c.charCodeAt(0) < 0xD800 || c.charCodeAt(0) > 0xDFFF;
-  const clean = v => Array.from(String(v || '').replace(/[\u0000-\u001f\u007f-\u009f<>\u061c\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff\u00ad\u115f\u1160\u180e\u2060-\u2064\u206a-\u206f\u2800\u3164\uffa0\ufff9-\ufffb]/g, '').trim()).filter(whole).slice(0, 24).join('').trim();
+  // 只剩看不見的字 (組合記號、格式字元、空白；例 tag 字元、異體字選擇符) 當空的，和後端 client_presence._has_visible 一樣 (12-17)
+  const clean = v => { const s = Array.from(String(v || '').replace(/[\u0000-\u001f\u007f-\u009f<>\u061c\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff\u00ad\u115f\u1160\u180e\u2060-\u2064\u206a-\u206f\u2800\u3164\uffa0\ufff9-\ufffb]/g, '').trim()).filter(whole).slice(0, 24).join('').trim(); return /^[\p{M}\p{Cf}\p{Z}]*$/u.test(s) ? '' : s; };
   let id = '', name = '';
   try { id = localStorage.getItem('ln_client_id') || ''; name = clean(localStorage.getItem('ln_client_name') || ''); } catch (_) {}
   if (!/^[A-Za-z0-9_-]{4,40}$/.test(id)) { id = rnd(); try { localStorage.setItem('ln_client_id', id); } catch (_) {} }
@@ -4140,8 +4141,8 @@ function mock(path, body) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const d = await r.json();
       const rows = (d.reports || []).map(x => `<div style="padding:4px 0;border-bottom:1px solid var(--line)">
-        <a href="/api/feedback/${encodeURIComponent(x.id)}/zip">⬇️ ${esc2(x.time || x.id)}</a> ${esc2(x.name)}<br>
-        <span style="color:var(--muted)">${esc2(x.description)}</span></div>`);
+        <a href="/api/feedback/${encodeURIComponent(x.id)}/zip">⬇️ ${esc2(x.time || x.id)}</a> <span style="unicode-bidi:isolate">${esc2(x.name)}</span><br>
+        <span style="color:var(--muted);unicode-bidi:isolate">${esc2(x.description)}</span></div>`);
       $f('fbList').innerHTML = rows.join('') || '<span style="color:var(--muted)">還沒有回報</span>';
     } catch (e) {
       $f('fbList').textContent = '讀不到回報清單：' + e.message;

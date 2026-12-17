@@ -126,3 +126,18 @@ def test_fetch_wrapper_adds_identity_headers_only_to_api():
     assert c[1]["cid"] == r["id"] and c[1]["ct"] == "application/json"       # 原本的標頭留著
     assert c[2]["cid"] is None and c[3]["cid"] is None                         # 非 /api/、別的網站不帶
     assert cp.clean_name(c[0]["name"]) == "會議室 A"                           # 後端解得回同一個名稱
+
+
+def test_only_invisible_name_falls_back_to_auto_name():
+    """只剩看不見的字 (tag 字元、異體字選擇符、CGJ、組合記號) 的名稱當空的 → autoName；和後端 _has_visible 對 BMP＋常用星號外字元一致。"""
+    probes = [[0xE0020, 0xE0041], [0xFE0F], [0xE0100], [0x034F], [0x180B], [0x17B4], [0x0301], [0x61, 0x0301], [0x2764, 0xFE0F]]
+    r = _run_node(
+        "const out = [];"
+        "for (const cps of " + json.dumps(probes) + ") { LN_CLIENT.setName(String.fromCodePoint(...cps));"
+        "  out.push(LN_CLIENT.name === LN_CLIENT.autoName ? null : Array.from(LN_CLIENT.name).map(c => c.codePointAt(0))); }"
+        "console.log(JSON.stringify(out));")
+    for cps, got in zip(probes, r):
+        py = cp.clean_name("".join(chr(c) for c in cps))
+        assert (got is None) == (py == cp.GUEST_NAME), (cps, got, py)
+        if got is not None:
+            assert got == [ord(c) for c in py]

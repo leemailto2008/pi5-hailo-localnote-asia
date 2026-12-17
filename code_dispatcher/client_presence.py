@@ -11,6 +11,7 @@ import asyncio
 import logging
 import re
 import time
+import unicodedata
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, Hashable, Mapping, Optional, Set
 from urllib.parse import unquote
@@ -44,18 +45,30 @@ def clean_cid(raw: Optional[str]) -> str:
     return raw if _CID_RE.match(raw) else ""
 
 
+_REPLACEMENT = chr(0xFFFD)
+
+
+def _has_visible(name: str) -> bool:
+    """有沒有看得見的字：組合記號 (M*)、格式字元 (Cf)、空白 (Z*) 以外的字。網頁 LN_CLIENT 的 clean() 用同一套 (Unicode 類別 M、Cf、Z)。"""
+    return any(unicodedata.category(c)[0] not in "MZ" and unicodedata.category(c) != "Cf" for c in name)
+
+
 def clean_name(raw: Optional[str], encoded: bool = True) -> str:
     """URL 解碼、拿掉控制字元、<> 與雙向／零寬等騙人字元 (_CTRL_RE)、最多 NAME_MAX 字；空的回「訪客」。
     encoded=False：raw 已經解碼過 (Starlette 的 query_params)，不再 unquote；否則名稱裡的「%41」會被解成「A」(12-17 subclaude 審)。"""
     if not encoded:
         name = raw or ""
+        if _REPLACEMENT in name:     # Starlette 把無效的 % 序列換成 U+FFFD：當解碼失敗，和標頭那條一樣回訪客 (12-17 subclaude 複查)
+            name = ""
     else:
         try:
             name = unquote(raw or "", errors="strict")
         except UnicodeDecodeError:
             name = ""
     name = _CTRL_RE.sub("", name).strip()[:NAME_MAX].strip()
-    return name or GUEST_NAME
+    if not _has_visible(name):       # 只剩 tag 字元、異體字選擇符、組合記號這類看不見的字 (12-17 subclaude 複查)
+        return GUEST_NAME
+    return name
 
 
 def who_from(mapping: Optional[Mapping[str, str]], cid_key: str = "x-ln-client", name_key: str = "x-ln-client-name",

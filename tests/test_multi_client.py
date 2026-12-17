@@ -358,6 +358,19 @@ def test_websocket_name_is_decoded_once_like_headers():
     assert 'who_from(websocket.query_params, "cid", "name", encoded=False)' in src
 
 
+def test_clean_name_only_invisible_is_guest_and_ws_replacement_char():
+    """12-17 subclaude 複查：只剩看不見的字 (tag 字元、異體字選擇符、CGJ、蒙古文 FVS、高棉文不發音母音) 當空的 → 訪客；
+    WebSocket 那條 Starlette 把無效 % 序列換成 U+FFFD → 當解碼失敗 (和標頭那條一樣回訪客)。"""
+    from starlette.datastructures import Headers, QueryParams
+    for cps in ((0xE0020, 0xE0041), (0xFE0F,), (0xE0100,), (0x034F, 0x034F), (0x180B,), (0x17B4, 0x17B5), (0x0301,)):
+        assert cp.clean_name("".join(chr(c) for c in cps)) == cp.GUEST_NAME, [hex(c) for c in cps]
+    assert cp.clean_name("a" + chr(0x0301)) == "a" + chr(0x0301)               # 有看得見的字就留著 (組合記號照留)
+    assert cp.clean_name(chr(0x2764) + chr(0xFE0F)) == chr(0x2764) + chr(0xFE0F)  # ❤️ 的異體字選擇符照留
+    via_ws = cp.who_from(QueryParams("cid=abcd1234&name=%FF"), "cid", "name", encoded=False).name
+    via_header = cp.who_from(Headers({"X-LN-Client-Name": "%FF"})).name
+    assert via_ws == via_header == cp.GUEST_NAME
+
+
 def test_name_max_matches_browser():
     """後端 NAME_MAX 和網頁 LN_CLIENT.setName 的 slice(0, 24) 要一致 (P194 突變 NAME_MAX=25 存活)；網頁的字元清單和後端一樣。"""
     assert cp.NAME_MAX == 24
