@@ -505,3 +505,14 @@ def test_f1_guosheng_fanying_kept(lang):
 def test_f2_ja_sentence_end_before_punct(t):
     out = yc.fix_for_language(t, "ja")
     assert "。。" not in out and "。、" not in out
+
+# 12-18 subclaude 第三份審：剩反 的排除清單 (.228 全部已存輸出只有「剩反發」1 次)
+@pytest.mark.parametrize("t, want", [
+    ("過剩反彈", "過剩反彈"),                 # 反彈 不換
+    ("呢個係過剩反應嚟㗎", "呢個係過剩反應嚟㗎"),
+    ("仲剩反應該做嘅嘢", "仲剩返應該做嘅嘢"),   # 剩返＋應該 要換
+    ("淨係剩反對鞋", "淨係剩反對鞋"),         # 剩反對 有兩種意思，照舊不換
+    ("剩反三個", "剩返三個"),
+])
+def test_review3_fan_exclusions(t, want):
+    assert yc.fix_for_language(t, "yue") == want
