@@ -272,6 +272,10 @@
   (`PI5_WHISPER_QUIET_MIN_SPEECH_RATIO` 是比例 0–1，設 1 等於幾乎都不放大；0／false／off／no 關)；片尾字樣 (Thanks for watching／字幕提供) 只在句尾刪；`drop_repeated_tail` 維持 n=5、
   有句點也刪 (R1a／R1b 實錄會漏刪重複幻覺)。紀要：`PI5_SUMMARY_EN_OWNER_NAMES` (人名白名單＋前後文) 與
   `PI5_SUMMARY_FIX_BULLET_WEEKDAY` (摘要錯星期照待辦表更正) 預設開、設 0／false／off／no 關 (P80 三個開關同一套)；R4 近似重複核心名詞 (`PI5_SUMMARY_EN_NEAR_DUP_CORE`) 不開。
+- **USB 收音很小聲、小聲放大上限 (12-18／19，742590d)**：GS3 USB 麥克風的語音片每 5 秒中位 −45 dBFS (檔案直送 −25、藍牙 −16)，Whisper 走 USB 比檔案直送差 4–5 點的主因 (整份 loudnorm 重放 USB 中文兩份少錯 1.0／1.4，藍牙沒幫助)。
+  `PI5_WHISPER_QUIET_MAX_RMS_DB` 設放大上限 (沒設＝−55，原本行為)；−35 幾乎只動到 USB (外語母帶每 5 秒窗：USB 526／533 在 −55～−35，藍牙 260／262、檔案 270／271 在 −30 以上；中文 10 分藍牙重放逐字相同)。
+  USB 中文 10 分兩份單場 −0.40／−0.86，但外語 9 份 × 原音＋4 擾動 (`.cc_scratch/verify/matrix_1217.md`) 粵語兩份方向相反 (yue_talk 4／5 變差)、韓法西英持平 → **預設不改**，開關留給之後實驗。
+  前處理 (afftdn 降噪、帶通 300–3400、濾 1k／2k) 藍牙＋USB 4 份都沒有一致變好 (降噪平均 +3.07 點)，不用。
 - **改 STT 後處理先掃 .228 全部原始輸出**：`tools/risk_options_replay.py` 或 `.cc_scratch/hailo550/postproc_diff.py`，根目錄
   /home/pi/hailo550、/home/pi/ln_e2e、/home/pi/fleurs (約 3,665 片；只讀 *.live_whisper.json 的 wraw 會漏掉 raws／raw 欄位的實錄片)。
   別把 pytest 暫存放在這些目錄底下 (會混進測試資料)。
