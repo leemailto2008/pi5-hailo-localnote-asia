@@ -77,11 +77,11 @@ MATRIX = {
     ("M", "sensevoice", "yue"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
     ("M", "sensevoice", "en"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
     ("M", "sensevoice", "ja"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
-    ("M", "sensevoice", "ko"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
-    ("M", "sensevoice", "fr"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
-    ("M", "sensevoice", "es"): ('whisper:3-7/3-7:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:no', 'whisper:3-7/3-7:7'),
+    ("M", "sensevoice", "ko"): ('whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:3-7/3-7:7'),   # 依語系預設＝選 whisper
+    ("M", "sensevoice", "fr"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06
+    ("M", "sensevoice", "es"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06
     ("M", "sensevoice", "ms"): ('whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:3-7/3-7:7'),
-    ("M", "sensevoice", "ar"): ('whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:3-7/3-7:7'),
+    ("M", "sensevoice", "ar"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06
     ("M", "qwen06", "auto"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("M", "qwen06", "zh"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("M", "qwen06", "yue"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
@@ -117,11 +117,11 @@ MATRIX = {
     ("S", "sensevoice", "yue"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
     ("S", "sensevoice", "en"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
     ("S", "sensevoice", "ja"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
-    ("S", "sensevoice", "ko"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
-    ("S", "sensevoice", "fr"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
-    ("S", "sensevoice", "es"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
+    ("S", "sensevoice", "ko"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),   # 依語系預設＝選 whisper
+    ("S", "sensevoice", "fr"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06
+    ("S", "sensevoice", "es"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06
     ("S", "sensevoice", "ms"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
-    ("S", "sensevoice", "ar"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
+    ("S", "sensevoice", "ar"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06
     ("S", "qwen06", "auto"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("S", "qwen06", "zh"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("S", "qwen06", "yue"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
@@ -171,7 +171,8 @@ FALLBACK = {
     ("sensevoice", "en", "bt", "sv_on_bt=False"): "whisper:5-7/4-9.5:no",
     ("qwen06", "zh", "bt", "qwen_available=False"): "whisper:3-7/3-7:7",
     ("qwen17", "en", "null", "qwen_available=False"): "whisper:5-7/4-9.5:no",
-    ("sensevoice", "fr", "bt", "sv_on_bt=True"): "whisper:5-7/4-9.5:no",       # 語系不支援 → 預期就是 whisper：bluez＋外語 → 不切
+    ("sensevoice", "fr", "bt", "sv_on_bt=True"): "qwen06:5-7/4-9.5:-",         # 依語系預設：選 SenseVoice＋法文＝Qwen0.6B
+    ("sensevoice", "ms", "bt", "sv_on_bt=True"): "whisper:5-7/4-9.5:no",       # 語系不支援 (表上沒有) → 預期就是 whisper：bluez＋外語 → 不切
     ("whisper", "zh", "bt", "sv_on_bt=False"): "whisper:3-7/3-7:7",             # 對照：直接選 Whisper 才有 3–7 s
     # 12-11：藍牙＋日／韓／粵 也 3–7 s (LIVE_CHUNK_LANGS_BT；母帶重放 C 4–9.5 不切 最差)；回退到 Whisper 一樣
     ("sensevoice", "ja", "bt", "sv_on_bt=False"): "whisper:3-7/3-7:7",

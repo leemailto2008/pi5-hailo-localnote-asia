@@ -1548,10 +1548,12 @@ def _asr_engine_options() -> List[Dict[str, Any]]:
 
 def _live_asr_config() -> Dict[str, Any]:
     from voice_pipeline import LIVE_SV_ON_BT, load_live_asr_preference
+    from asr_language import SV_LANG_ENGINE
     import refine_transcript
     from npu_share import npu_models
     return {"engine": load_live_asr_preference(), "sensevoice_unavailable": refine_transcript.check_available(),
             "sensevoice_on_bluetooth": LIVE_SV_ON_BT, "npu": npu_models(),
+            "sv_lang_engine": dict(SV_LANG_ENGINE),   # 選 SenseVoice 時這些語系改用表上的引擎 (網頁提示用)
             "engines": _asr_engine_options(), "refine_engine": refine_transcript.load_refine_asr_setting(),   # 關閉時 "off"
             "refine_language": refine_transcript.load_refine_asr_language()}
 

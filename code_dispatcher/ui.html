@@ -1942,12 +1942,16 @@ function renderLiveAsr(cfg) {
   const opt = asrEngineOpt(cfg, liveAsr);
   // 這一場實際會用的引擎：這台沒裝、或不支援這個語系 → Hailo Whisper (後端 asr_language.live_engine_for／voice_pipeline.live_asr_engine)
   const langOk = asrEngineSupportsLang(opt, lang);
+  // 選 SenseVoice 時，量出別的引擎較好的語系改用表上的引擎 (後端 asr_language.SV_LANG_ENGINE)；那個引擎這台不能用就 Whisper
+  const langPick = (liveAsr === 'sensevoice' && lang && cfg.sv_lang_engine && cfg.sv_lang_engine[lang]) || null;
+  const pickOpt = langPick ? asrEngineOpt(cfg, langPick) : null;
   const usable = !!opt && !opt.unavailable && langOk;
-  const used = usable ? liveAsr : 'whisper';
+  const used = langPick ? ((pickOpt && !pickOpt.unavailable) ? langPick : 'whisper') : (usable ? liveAsr : 'whisper');
   const usedOpt = asrEngineOpt(cfg, used);
   const usedName = asrEngineName(cfg, used);
   let note = '';
-  if (opt && opt.unavailable) note = `這台不能用 ${asrEngineName(cfg, liveAsr)}，錄音改用 ${usedName}`;
+  if (langPick) note = `這個語音語系用 ${usedName} 辨識較準（實測），錄音改用它`;
+  else if (opt && opt.unavailable) note = `這台不能用 ${asrEngineName(cfg, liveAsr)}，錄音改用 ${usedName}`;
   else if (!langOk) note = `${asrEngineName(cfg, liveAsr)} 不支援這個語音語系，錄音改用 ${usedName}`;
   else if (opt && opt.slow) note = '⚠️ 比即時慢約 2 倍：即時稿會越錄越落後，錄完還要等它轉完（30 分鐘會議約多等 25 分鐘）';
   else if (liveAsr === 'sensevoice' && !cfg.sensevoice_on_bluetooth) note = '藍牙收音時改用 Hailo Whisper';

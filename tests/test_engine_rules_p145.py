@@ -132,9 +132,10 @@ def test_live_engine_always_allowed_and_supports_language():
 
 
 def test_live_only_fallback_is_whisper():
-    """沒照網頁選的引擎時，一定是 Whisper (不會從 Qwen 換到 SenseVoice 之類)。"""
+    """沒照依語系決定的引擎 (al.live_engine_for：網頁選的，選 SenseVoice＋韓／法西阿時是表上的) 時，一定是 Whisper
+    (不會從 Qwen 換到 SenseVoice 之類)。"""
     bad = [(p, l, s, sv, q, bt, e) for p, l, s, sv, q, bt in all_live()
-           for e in [live_session(p, l, SOURCES[s], sv, q, bt)[1]] if e not in (p, "whisper")]
+           for e in [live_session(p, l, SOURCES[s], sv, q, bt)[1]] if e not in (al.live_engine_for(p, l), "whisper")]
     assert not bad, bad[:10]
 
 
@@ -142,20 +143,22 @@ def test_live_not_installed_falls_back_to_whisper():
     bad = []
     for pref, lang, src, sv, qwen, bt in all_live():
         eng = live_session(pref, lang, SOURCES[src], sv, qwen, bt)[1]
-        if (pref == "sensevoice" and not sv) or (pref in QWEN and not qwen):
+        want = al.live_engine_for(pref, lang)
+        if (want == "sensevoice" and not sv) or (want in QWEN and not qwen):
             if eng != "whisper":
                 bad.append((pref, lang, src, sv, qwen, bt, eng))
     assert not bad, bad[:10]
 
 
 def test_live_keeps_choice_when_possible():
-    """引擎支援語系、這台裝了、不是「SenseVoice＋藍牙＋PI5_LIVE_SV_ON_BT=0」→ 照網頁選的。"""
+    """依語系決定的引擎 (al.live_engine_for) 這台裝了、不是「SenseVoice＋藍牙＋PI5_LIVE_SV_ON_BT=0」→ 用它。"""
     bad = []
     for pref, lang, src, sv, qwen, bt in all_live():
         eng = live_session(pref, lang, SOURCES[src], sv, qwen, bt)[1]
-        ok = al.engine_supports(pref, lang) and not (pref == "sensevoice" and not sv) and not (pref in QWEN and not qwen) \
-            and not (pref == "sensevoice" and src == "bluez" and not bt)
-        if ok and eng != pref:
+        want = al.live_engine_for(pref, lang)
+        ok = not (want == "sensevoice" and not sv) and not (want in QWEN and not qwen) \
+            and not (want == "sensevoice" and src == "bluez" and not bt)
+        if ok and eng != want:
             bad.append((pref, lang, src, sv, qwen, bt, eng))
     assert not bad, bad[:10]
 
@@ -171,14 +174,16 @@ def test_live_sv_on_bt_only_matters_for_sensevoice_on_bluetooth():
 
 
 def test_live_sensevoice_on_bluetooth_with_sv_on_bt_off_is_whisper():
-    """PI5_LIVE_SV_ON_BT=0：SenseVoice＋藍牙改 Whisper；其他收音、其他引擎不受影響 (上一項)。"""
+    """PI5_LIVE_SV_ON_BT=0：SenseVoice＋藍牙改 Whisper；其他收音、其他引擎不受影響 (上一項)。
+    選 SenseVoice＋法西阿 (依語系預設是 Qwen0.6B) 不是 SenseVoice，這個開關不管：裝了 Qwen 就用 Qwen，沒裝才 Whisper。"""
     bad = []
     for lang, sv, qwen in itertools.product(LANGS, BOOLS, BOOLS):
         eng = live_session("sensevoice", lang, SOURCES["bluez"], sv, qwen, False)[1]
-        if eng != "whisper":
+        want = al.live_engine_for("sensevoice", lang)
+        if eng != (want if (want in QWEN and qwen) else "whisper"):
             bad.append((lang, sv, qwen, eng))
         on = live_session("sensevoice", lang, SOURCES["bluez"], sv, qwen, True)[1]
-        if sv and al.sv_supported(lang) and on != "sensevoice":
+        if sv and want == "sensevoice" and on != "sensevoice":
             bad.append(("on", lang, sv, qwen, on))
     assert not bad, bad[:10]
 

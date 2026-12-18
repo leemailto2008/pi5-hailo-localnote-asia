@@ -93,7 +93,18 @@ def locked_engine(lang: str) -> Optional[str]:
     return None
 
 
+# 依語系的即時稿預設引擎 (提案分支，等 Andrew 決定；.cc_scratch/verify/engine_default_proposal.md)：選 SenseVoice (預設) 時，
+# 語系矩陣 (檔案直送 1 場＋藍牙、USB 各 3 場中位數) 量出別的即時引擎明顯較好的語系改用它。
+# 韓文 Whisper 三種收音都比 SenseVoice 少錯 (−2.6／−1.4／−3.7 點；和 Qwen3-ASR-0.6B 平均同分，Whisper 錄完少等約 5 s、不吃 CPU)；
+# 法西阿 SenseVoice 不支援 (原本退 Whisper)，Qwen3-ASR-0.6B 每種收音都比 Whisper 少錯 (法 −2.8／−9.8／−7.0、阿 −3.1／−11.4／−5.7、西 −0.3～−0.4)。
+# 這台沒裝 Qwen3-ASR 時 voice_pipeline.live_asr_engine 會退回 Whisper (＝原本的行為)。中英日粵馬來照舊。
+# 注意：網頁「SenseVoice」既是預設也是手動選項，分不出來；選 SenseVoice＋韓文一樣會用 Whisper (網頁提示會寫)。
+SV_LANG_ENGINE = {"ko": "whisper", "fr": "qwen06", "es": "qwen06", "ar": "qwen06"}
+
+
 def live_engine_for(engine: str, lang: str) -> str:
-    """依語系決定要用的引擎：照使用者選的；引擎不支援這個語系時改用 ENGINE_FALLBACK。
-    呼叫端之後還要看這台／收音來源能不能用那個引擎 (voice_pipeline.live_asr_engine)。"""
+    """依語系決定要用的引擎：照使用者選的；選 SenseVoice 時 SV_LANG_ENGINE 的語系改用表上的引擎；
+    其他引擎不支援這個語系時改用 ENGINE_FALLBACK。呼叫端之後還要看這台／收音來源能不能用那個引擎 (voice_pipeline.live_asr_engine)。"""
+    if engine == "sensevoice" and lang in SV_LANG_ENGINE:
+        return SV_LANG_ENGINE[lang]
     return engine if engine_supports(engine, lang) else ENGINE_FALLBACK

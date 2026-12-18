@@ -300,7 +300,7 @@
 ### ⚠️ [重點十二] 語音辨識四種引擎可選＋Qwen3-ASR 在 CPU (2026-12-07，細節與數字見 `tools/qwen_asr/README.md`)
 - **Andrew 12-07 決定（取代 11-30「中粵日韓固定 SenseVoice、其他外語固定 Whisper」）：** 即時稿、高精度稿各自可選
   `whisper`（Hailo Whisper-Medium，NPU）／`sensevoice`／`qwen06`／`qwen17`（Qwen3-ASR-0.6B／1.7B，CPU），語系不綁定引擎。
-  唯一的例外是引擎不支援的語系（SenseVoice＋fr／es／ms／ar）改用 Whisper。規則在 `asr_language.live_engine_for`、
+  唯一的例外是引擎不支援的語系（SenseVoice＋ms）改用 Whisper；**選 SenseVoice（預設）時依語系預設改用量出來較好的引擎**（`asr_language.SV_LANG_ENGINE`：韓 → Whisper、法西阿 → Qwen3-ASR-0.6B，依據 `.cc_scratch/verify/engine_default_proposal.md` 三種收音矩陣；這台沒裝 Qwen 退 Whisper）。規則在 `asr_language.live_engine_for`、
   `refine_transcript.resolve_refine_engine`；設定 `/api/config/live_asr`、`/api/config/refine_asr`。**測試腳本要同時設引擎和語系。**
 - **語系 × 即時稿引擎矩陣 (12-17，d46b51f，檔案直送、語系固定、每格 1 場、測資 2–4 分)**：CER (中日韓粵 cer_num(lang))／WER (其他 wer_num)，SenseVoice／Qwen0.6B／Qwen1.7B／Whisper-Medium：
   中 3min 1.62／1.29／1.13／3.39、英 en_short 0.37／0／0／0.37、日 2.62／4.77／1.23／7.23、韓 5.07／3.15／0.87／2.45、粵 yue_short 8.77／7.24／4.39／12.28、yue_talk 6.03／7.18／4.31／32.47 (Whisper 用 zh 解寫成國語書面字)、
