@@ -133,7 +133,12 @@ def quiet_boost_gain_db(audio: "np.ndarray") -> Optional[float]:
     if audio is None or audio.size < 1600:
         return None
     rms = float(np.sqrt(np.mean(np.square(audio, dtype=np.float64))))
-    if not (QUIET_FLOOR_RMS <= rms < SILENCE_RMS):
+    # PI5_WHISPER_QUIET_MAX_RMS_DB (12-18)：放大的上限 (dBFS)，沒設＝SILENCE_RMS (−55，原本的行為)。
+    # USB 麥克風 (GS3) 收音語音片在 −55～−35 dBFS (檔案直送 −25、藍牙 −16 都 ≥ −30)，原本不放大；
+    # 中文 10 分重放：門檻 −35 時 USB 兩份 S0 9.11→8.71、9.47→8.61%，藍牙兩份和原本逐字相同 (.cc_scratch/verify/matrix_1217.md)。
+    hi_db = _env_float("PI5_WHISPER_QUIET_MAX_RMS_DB")
+    hi = 10 ** (hi_db / 20) if hi_db is not None else SILENCE_RMS
+    if not (QUIET_FLOOR_RMS <= rms < hi):
         return None
     sp = speech_seconds(audio)
     if not sp:
