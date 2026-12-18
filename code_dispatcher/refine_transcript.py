@@ -338,6 +338,18 @@ def load_refine_asr_setting() -> str:
     return load_refine_asr_preference() if load_refine_enabled() else REFINE_ASR_OFF
 
 
+def refine_combo_problem(engine: str, language: str) -> Optional[str]:
+    """P145 方案 b (原型，等 Andrew 選)：高精度稿「另外指定」SenseVoice 不支援的語系 (fr／es／ms／ar)，而引擎會落到 SenseVoice 時，
+    設定直接擋下 (POST /api/config/refine_asr 回 400)。不擋的話 SenseVoice 用 auto 辨識法西文 → 亂碼 (FLEURS 法文 WER 99%)。
+    engine＝sensevoice 一定落到 SenseVoice；whisper 只沿用 Whisper 即時稿，另外指定語系時從母帶重新辨識＝也是 SenseVoice。
+    Qwen3-ASR 支援這些語系 (這台不能用的已在選引擎時擋掉)。回 None＝可以。"""
+    from asr_language import LABELS, sv_supported
+    if language == REFINE_LANG_FOLLOW or sv_supported(language) or engine not in ("sensevoice", "whisper"):
+        return None
+    return (f"SenseVoice 不支援{LABELS.get(language, language)}，高精度逐字稿另外指定這個語系時會辨識成亂碼："
+            f"請把引擎改成 Qwen3-ASR，或語系改回「同錄音時」")
+
+
 def load_refine_asr_language() -> str:
     """高精度稿的語系設定：follow (照錄音時的語系) 或指定的語系。環境變數 PI5_REFINE_ASR_LANGUAGE 優先 (子行程、測試)，其次設定檔。"""
     env = os.environ.get(REFINE_LANG_ENV, "").strip()

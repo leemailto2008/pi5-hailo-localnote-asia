@@ -1610,6 +1610,12 @@ async def set_refine_asr_config(req: RefineAsrRequest, request: Request) -> Dict
         reason = await asyncio.to_thread(_engine_unavailable, req.engine)
         if reason:
             raise HTTPException(status_code=400, detail=f"這台不能用 {req.engine}：{reason}")
+    if req.engine != refine_transcript.REFINE_ASR_OFF:   # P145 方案 b：存檔後的組合會辨識成亂碼就擋 (關閉不用檢查)
+        eng = req.engine if req.engine is not None else await asyncio.to_thread(refine_transcript.load_refine_asr_preference)
+        lang = req.language if req.language is not None else await asyncio.to_thread(refine_transcript.load_refine_asr_language)
+        problem = refine_transcript.refine_combo_problem(eng, lang)
+        if problem:
+            raise HTTPException(status_code=400, detail=problem)
     try:
         await asyncio.to_thread(refine_transcript.save_refine_asr_preference, req.engine, req.language)
     except ValueError as e:
