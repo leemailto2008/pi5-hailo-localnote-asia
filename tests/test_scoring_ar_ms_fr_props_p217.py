@@ -792,29 +792,27 @@ def test_wer_num_different_number_still_error(fake_lev, lang, ref, hyp, want):
 
 # ================================================================ 找到的不一致 (只報不修)
 
-@pytest.mark.xfail(strict=True, reason="P217 產品缺口：陰性 11「إحدى」先被 _AR_NORM 換成「احدي」(ى → ي)，_AR_WORDS 只有「احدى」，查不到 → 「احدي 10」")
+# P217：12-18 localnote 修好 (scoring.py 阿拉伯文數字正規化)，strict xfail 拿掉
 @pytest.mark.parametrize("src, want", [("إحدى عشرة", "11"), ("إحدى عشرة سنة", "11 سنه"), ("مئة وإحدى عشرة", "111"),
                                        ("إحدى وعشرون", "21")], ids=["11f", "11f-noun", "111f", "21f"])
 def test_xfail_ar_ihda_feminine_eleven(src, want):
     assert _f("ar")(src) == want
 
 
-@pytest.mark.xfail(strict=True, reason="P217 產品缺口：千、百萬的受格「ألفًا／مليونًا」(11–99 後面的寫法) 不在詞表，"
-                                       "「خمسة عشر ألفًا」→「15 الفا」對不上「15000」")
+# P217：12-18 localnote 修好 (scoring.py 阿拉伯文數字正規化)，strict xfail 拿掉
 @pytest.mark.parametrize("src, want", [("خمسة عشر ألفًا", "15000"), ("عشرون ألفا", "20000"), ("خمسة وعشرين ألفا", "25000"),
                                        ("عشرون مليونا", "20000000")], ids=["15k", "20k", "25k", "20M"])
 def test_xfail_ar_accusative_thousand(src, want):
     assert _f("ar")(src) == want
 
 
-@pytest.mark.xfail(strict=True, reason="P217 產品缺口：200 的屬格連接形「مئتي／مائتي」(مئتي دولار) 不在詞表 (有 مئتين、مئتا)")
+# P217：12-18 localnote 修好 (scoring.py 阿拉伯文數字正規化)，strict xfail 拿掉
 @pytest.mark.parametrize("src, want", [("مئتي دولار", "200 دولار"), ("مائتي ريال", "200 ريال")], ids=["mi2tay", "mia2tay"])
 def test_xfail_ar_construct_two_hundred(src, want):
     assert _f("ar")(src) == want
 
 
-@pytest.mark.xfail(strict=True, reason="P217 產品缺口：_AR_PERCENT_RE 的「في／ب」＋「(ال)مئة」沒有冠詞也算百分比 → "
-                                       "「في مئة يوم」(在一百天)、「بمئة دولار」(用一百美元) 變成「بالمئه」，100 這個數不見")
+# P217：12-18 localnote 修好 (scoring.py 阿拉伯文數字正規化)，strict xfail 拿掉
 @pytest.mark.parametrize("src, want", [("في مئة يوم", "في 100 يوم"), ("بمئة دولار", None), ("اشتراه بمائة ريال", None)],
                          ids=["fi-100-days", "bi-100-usd", "bi-100-sar"])
 def test_xfail_ar_bare_hundred_not_percent(src, want):
@@ -825,8 +823,7 @@ def test_xfail_ar_bare_hundred_not_percent(src, want):
         assert "بالمئه" not in out and "100" in out
 
 
-@pytest.mark.xfail(strict=True, reason="P217 產品缺口：lang_num_norm(\"ar\") 先做 ar_text_norm (ة → ه)，_AR_PERCENT_RE 列的口語「مية」"
-                                       "永遠比不到 (已變成「ميه」)；ar_num_norm 單獨用時認得")
+# P217：12-18 localnote 修好 (scoring.py 阿拉伯文數字正規化)，strict xfail 拿掉
 @pytest.mark.parametrize("src", ["ستة بالمية", "خمس وعشرون بالمية", "ستة في المية"], ids=["6", "25", "fi-6"])
 def test_xfail_ar_colloquial_miya_percent(src):
     n = S.ar_num_norm(src).split()[0]
@@ -852,3 +849,11 @@ def test_xfail_ar_date_twentieth_thirtieth(d, w):
 @pytest.mark.parametrize("a, b", [("kali kedua", "kali ke-2"), ("tingkat ketiga", "tingkat ke-3")], ids=["2", "3"])
 def test_xfail_ms_ordinal_ke(a, b):
     assert _w(a, "ms") == _w(b, "ms")
+
+# 12-18 localnote：mac dr 自己的突變存活 2 個 (_AR_NORM 拿掉 آ→ا、_FR_REGION 拿掉 octante)，各補一條
+def test_ar_num_norm_alef_madda_thousands():
+    assert S.ar_num_norm("ثلاثة آلاف") == "3000"
+
+
+def test_fr_octante_regional():
+    assert "82" in S.lang_num_norm("fr")("octante-deux euros")
