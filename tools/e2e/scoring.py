@@ -3,6 +3,7 @@ import functools
 import os
 import re
 import unicodedata
+import warnings
 from decimal import Decimal
 import logging
 _log = logging.getLogger(__name__)
@@ -297,8 +298,12 @@ def _wan_to_digits(m: "re.Match") -> str:
 
 
 def _cn_digits(s: str) -> str:
+    # cn2an 轉不了的片段 (「三十三十三十」這類) 會發 UserWarning「不符合格式的数据」並照原文留著：結果不受影響，
+    # 只是每場評分、pytest 都印一堆 (12-18 P214 後 pytest warnings 35→68)。這裡不顯示這類警告，其他警告照舊。
     try:
-        return cn2an.transform(s, "cn2an")
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="不符合格式的数据", category=UserWarning)
+            return cn2an.transform(s, "cn2an")
     except ValueError:            # cn2an 只在少數怪輸入丟 ValueError：照原文比
         return s
 
