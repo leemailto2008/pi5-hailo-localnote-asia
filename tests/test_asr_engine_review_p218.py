@@ -389,8 +389,7 @@ def test_sv_on_bt_env_current(monkeypatch, tmp_path, value, want):
     assert vp.live_chunk_sec_bt("sensevoice", MODEL["M"], "zh") == want_chunk
 
 
-@pytest.mark.xfail(strict=True, reason="P218 #3：PI5_LIVE_SV_ON_BT 只認 \"0\"；false／off／no 照樣在藍牙用 SenseVoice。"
-                                      "同一個 repo 的其他開關 (PI5_WHISPER_HEF_PREFETCH、PI5_SUMMARY_*) 認 0／false／off／no。")
+# P218 #3：12-18 localnote 修好 (voice_pipeline)，strict xfail 拿掉
 @pytest.mark.parametrize("value", ["false", "off", "no", "OFF"])
 def test_sv_on_bt_env_false_words(monkeypatch, tmp_path, value):
     vp = _vp_with_env(monkeypatch, tmp_path, value)
@@ -470,9 +469,7 @@ def test_fallback_whisper_token(mods, monkeypatch, lang, src_key, token):
     assert _fallback_call(mods, monkeypatch, "qwen06", lang, src_key)["language"] == token
 
 
-@pytest.mark.xfail(strict=True, reason="P218 #1：即時稿 SenseVoice／Qwen3-ASR 某片失敗改用 Whisper-Medium 時，split_sec 是用 "
-                                      "SenseVoice／Qwen 算的 live_split_override (→ None)，引擎照預設超過 7 s 切兩半；"
-                                      "重點十一寫英文 (任何收音)、藍牙＋英法西馬來不切。片是 4–9.5 s，超過 7 s 的片會被切。")
+# P218 #1：12-18 localnote 修好 (voice_pipeline)，strict xfail 拿掉
 @pytest.mark.parametrize("who,lang,src_key", [("qwen06", "en", "null"), ("sensevoice", "en", "usb"), ("sensevoice", "en", "bt"),
                                               ("qwen06", "fr", "bt"), ("qwen06", "es", "bt"), ("qwen17", "ms", "bt")],
                          ids=["q06_en_null", "sv_en_usb", "sv_en_bt", "q06_fr_bt", "q06_es_bt", "q17_ms_bt"])
@@ -482,7 +479,8 @@ def test_fallback_whisper_split_follows_doc(mods, monkeypatch, who, lang, src_ke
 
 
 def test_fallback_split_is_none_today(mods, monkeypatch):
-    """上一條的現況 (非 xfail)：傳下去的是 None，stt_worker 交給引擎用 whisper_split_sec (Medium 7 s)。"""
+    """12-18 修好後：英文改用 Whisper 時傳 0 (不切)；中文 (重點十一照切) 照舊傳 None，引擎用 whisper_split_sec (Medium 7 s)。"""
     call = _fallback_call(mods, monkeypatch, "sensevoice", "en", "null")
-    assert call["split_sec"] is None
+    assert call["split_sec"] == 0.0
+    assert _fallback_call(mods, monkeypatch, "sensevoice", "zh", "null")["split_sec"] is None
     assert mods.he.whisper_split_sec(MODEL["M"], "en") == 7.0

@@ -807,7 +807,8 @@ LIVE_ASR_NPU_ENGINES = frozenset({"whisper"})     # 即時稿會用到 NPU 的�
 # 這台沒裝 sherpa-onnx 或模型時，錄音自動改用 Whisper（live_asr_engine 的 sv_available）。
 LIVE_ASR_DEFAULT = "sensevoice"
 LIVE_ASR_PATH = os.path.join(DATA_DIR, "live_asr.json")
-LIVE_SV_ON_BT = os.environ.get("PI5_LIVE_SV_ON_BT", "1").strip() != "0"
+# 12-18 P218 #3：和 repo 其他開關一樣認 0／0.0／false／off／no (原本只認 "0"，設 off 時藍牙照樣用 SenseVoice)
+LIVE_SV_ON_BT = os.environ.get("PI5_LIVE_SV_ON_BT", "1").strip().lower() not in ("0", "0.0", "false", "off", "no")
 
 
 def load_live_asr_preference() -> str:
@@ -896,7 +897,12 @@ def _live_npu_fallback(audio_np: np.ndarray, who: str, info_out: Optional[Dict[s
     網頁 ASR 欄出現「faster-whisper small」、逐字稿夾德文。"""
     from asr_language import whisper_language
     from stt_worker import stt_worker
-    wh_lang = whisper_language(language, os.path.basename(os.environ.get("PI5_WHISPER_HEF", "")), usb=is_usb_source(source))
+    hef = os.path.basename(os.environ.get("PI5_WHISPER_HEF", ""))
+    wh_lang = whisper_language(language, hef, usb=is_usb_source(source))
+    # 12-18 P218 #1：呼叫端的 split_sec 是照 SenseVoice／Qwen 算的 (live_split_override 對非 Whisper 回 None)；
+    # 沒給 (None) 時這片改用 Whisper，就照 Whisper 的規則再算一次 (英文、藍牙＋英法西馬來不切兩半，重點十一)；呼叫端給了值照用。
+    if split_sec is None:
+        split_sec = live_split_override(source, "whisper", hef, language)
     try:
         res = stt_worker.transcribe(audio_np, language=wh_lang or None, split_sec=split_sec)
     except RuntimeError as e:
