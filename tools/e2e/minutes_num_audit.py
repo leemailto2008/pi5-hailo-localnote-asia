@@ -52,6 +52,17 @@ def expand_k(text: str) -> str:
     return _K.sub(rep, text)
 
 
+# 12-20：(1) 千分位逗號後面接中文字 (「1,500臺」) 時 scoring 的 \b 不成立 (臺 也算字)，逗號沒拿掉、切成 1 和 500；
+# (2) 逐字稿常寫「200 萬元」「30 萬」(數字和萬中間有空白)，_SPLIT 依空白切開後只剩 200、30，紀要寫「30萬」(300000) 就被列出。
+# 兩邊都先統一 (只在稽核裡做，不改 scoring 的評分)。
+_THOUSANDS = re.compile(r"(?<=\d)[,，](?=\d{3}(?!\d))")
+_UNIT_GAP = re.compile(r"(?<=\d)[ \t\u00a0\u3000]+(?=[萬万億亿千百])")
+
+
+def prenorm(text: str) -> str:
+    return _UNIT_GAP.sub("", _THOUSANDS.sub("", text))
+
+
 def nums(text: str) -> set:
     return set(NUM.findall(re.sub(r"(?<=\d)[,，](?=\d{3}\b)", "", text)))
 
@@ -64,10 +75,11 @@ def missing_numbers(summary: str, transcript: str, lang: str):
     """→ (紀要數字集合, 逐字稿沒有的數字 (排序))；語系沒有數字統一時回 None。"""
     if lang not in ("zh", "unknown") and lang not in NORM_LANGS:
         return None
-    t = scoring.lang_num_norm(lang)(expand_k(transcript)) if lang in NORM_LANGS else expand_k(transcript)
+    t = expand_k(prenorm(transcript))
+    t = scoring.lang_num_norm(lang)(t) if lang in NORM_LANGS else t
     # 逐字稿夾英文數字詞 (Whisper 阿拉伯文稿「تصل إلى 12 million」)：再做一次 en_num_norm，和紀要那邊一致
     tn = nums(_chunk_norm(scoring.en_num_norm(t)))
-    sn = nums(_chunk_norm(scoring.en_num_norm(expand_k(_HEADER.sub("", summary, count=1)))))
+    sn = nums(_chunk_norm(scoring.en_num_norm(expand_k(prenorm(_HEADER.sub("", summary, count=1))))))
     return sn, sorted(n for n in sn if n not in tn and not re.fullmatch(r"20\d\d", n))
 
 

@@ -51,6 +51,14 @@ def test_k_suffix_expanded_both_sides():
     assert mna.expand_k("4K 螢幕、10 kg、1,500k、3km") == "4000 螢幕、10 kg、1,500k、3km"     # 單位 kg／km、千分位後面不換
 
 
+def test_thousands_before_cjk_and_unit_gap():
+    """12-20 .228：「1,500臺」(千分位後接中文字) 原本切成 1、500；逐字稿「30 萬」(中間有空白) 對不上紀要「30萬」。"""
+    assert mna.missing_numbers("- 庫存：1,500臺，下批3,000臺", "庫存一千五百臺，下一批三千臺", "zh")[1] == []
+    assert mna.missing_numbers("- 預算200萬元，硬體30萬元", "預算是 200 萬元,其中硬體佔 30 萬元", "zh")[1] == []
+    assert mna.missing_numbers("- 硬體40萬元", "其中硬體佔 30 萬元", "zh")[1] == ["400000"]     # 真的不一樣照樣列
+    assert mna.prenorm("6，4 日前、3 人、1,5000") == "6，4 日前、3 人、1,5000"                    # 不是千分位、不是萬千百不動
+
+
 def test_audit_and_language_from_fixture(tmp_path):
     _wj(tmp_path / "bt_ko_suite" / "e2e_a.json", {"fixture": "meeting_10min", "summary": "- 預算 500萬", "transcript": "預算兩百萬"})
     _wj(tmp_path / "x" / "e2e_b.json", {"fixture": "meeting_en_short", "summary": "- 30 seats", "transcript": "thirty seats"})
