@@ -42,6 +42,15 @@ def test_generated_header_numbers_ignored():
     assert miss == ["629"]                                 # 只拿開頭那一行
 
 
+def test_k_suffix_expanded_both_sides():
+    """「$800k」＝逐字稿的「$800,000」(12-20 .228 英文紀要 9 場因此列出 800、500)；1.5k、80K 也換，兩邊一致。"""
+    assert mna.missing_numbers("- Budget: $800k, hardware $500K", "budget is $800,000, of which $500,000", "en")[1] == []
+    assert mna.missing_numbers("- 1.5k units", "fifteen hundred units", "en")[1] == []
+    assert mna.missing_numbers("- 預算 8萬", "預算 80K", "zh")[1] == []
+    assert mna.missing_numbers("- Budget: $900k", "budget is $800,000", "en")[1] == ["900000"]   # 真的不一樣照樣列
+    assert mna.expand_k("4K 螢幕、10 kg、1,500k、3km") == "4000 螢幕、10 kg、1,500k、3km"     # 單位 kg／km、千分位後面不換
+
+
 def test_audit_and_language_from_fixture(tmp_path):
     _wj(tmp_path / "bt_ko_suite" / "e2e_a.json", {"fixture": "meeting_10min", "summary": "- 預算 500萬", "transcript": "預算兩百萬"})
     _wj(tmp_path / "x" / "e2e_b.json", {"fixture": "meeting_en_short", "summary": "- 30 seats", "transcript": "thirty seats"})

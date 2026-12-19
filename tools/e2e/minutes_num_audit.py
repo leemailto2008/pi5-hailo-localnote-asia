@@ -23,6 +23,7 @@ import json
 import os
 import re
 import sys
+from decimal import Decimal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -40,6 +41,15 @@ _SPLIT = re.compile(r"[，。、,\s/:：；;!?！？()（）\-]+")
 # 紀要 markdown 第一行是程式產生的標題 (meeting_minutes 組的「# 會議紀要 · 12-07 08:40 · 629 秒」)：日期、時間、秒數不是紀要內容，比對前拿掉
 # (12-19 .228 en_long 那場因此列出 07／08／40／629)
 _HEADER = re.compile(r"\A\s*#\s*(?:會議紀要|議事録|Meeting Minutes)\s*·[^\n]*(?:\n|\Z)")
+# 「$800k」「80K」換成千 (12-20：英文紀要常寫 $800k、逐字稿是 $800,000 → 原本列出 800、500；兩邊都換，寫法一致)
+_K = re.compile(r"(?<![\d.,])(\d+(?:\.\d+)?)\s?[kK](?![A-Za-z])")
+
+
+def expand_k(text: str) -> str:
+    def rep(m: "re.Match") -> str:
+        v = Decimal(m.group(1)) * 1000
+        return str(int(v)) if v == v.to_integral_value() else format(v.normalize(), "f")
+    return _K.sub(rep, text)
 
 
 def nums(text: str) -> set:
@@ -54,10 +64,10 @@ def missing_numbers(summary: str, transcript: str, lang: str):
     """→ (紀要數字集合, 逐字稿沒有的數字 (排序))；語系沒有數字統一時回 None。"""
     if lang not in ("zh", "unknown") and lang not in NORM_LANGS:
         return None
-    t = scoring.lang_num_norm(lang)(transcript) if lang in NORM_LANGS else transcript
+    t = scoring.lang_num_norm(lang)(expand_k(transcript)) if lang in NORM_LANGS else expand_k(transcript)
     # 逐字稿夾英文數字詞 (Whisper 阿拉伯文稿「تصل إلى 12 million」)：再做一次 en_num_norm，和紀要那邊一致
     tn = nums(_chunk_norm(scoring.en_num_norm(t)))
-    sn = nums(_chunk_norm(scoring.en_num_norm(_HEADER.sub("", summary, count=1))))
+    sn = nums(_chunk_norm(scoring.en_num_norm(expand_k(_HEADER.sub("", summary, count=1)))))
     return sn, sorted(n for n in sn if n not in tn and not re.fullmatch(r"20\d\d", n))
 
 
