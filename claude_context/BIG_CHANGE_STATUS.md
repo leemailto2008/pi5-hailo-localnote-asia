@@ -466,6 +466,7 @@
    GS3 30：cer_num 0.0338、fact 0.9338、4 人、575 句兩版相同（沒有這種片，不建第二個辨識器）。pytest 681 passed（電腦端 VM）。
    23:08 部署 158a729 到 .228（備份 20261114_230839；live_asr=sensevoice）。✅ #28 完成。
    已知限制：中文會議裡若有人只講一句日文／韓文（前後都是中文），會被改用中文重解。
+   12-19 量化 (.cc_scratch/stage_cer/lid_flip_scan.py)：.228 已存 97 場不同的即時 SenseVoice 切片，會被重解的只有 4 片，全是外語測試裡本來就亂碼的片 (「강 Kingdom.」「.」「シシ this.」)，沒有一片是真的日／韓文句子 → 目前資料看不到這條限制造成的錯，不改；要判斷得另做「中文會議夾一句日／韓文」的測資。
 29. 158a729 部署後 GS3 5 分冒煙（20261114_230947_5min，v5_158a.log）PASS：cer_num 0.0215、fact 0.9851、recap 1.0、topic 1.0、紀要 98.15 s、errors 0；
    自動高精度稿 done、4 人、fact 0.9701、辨識 28.4 s、分說話人 7.4 s。
    23:18 開跑連續 8 場 GS3 5 分（soak8.sh → acoustic_gs3/soak8.log、soak8_mon.csv 每 30 s）：看跨場次 uvicorn RSS／fd／執行緒、sv_worker RSS、
