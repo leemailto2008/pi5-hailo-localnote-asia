@@ -178,7 +178,7 @@ def test_split_other_sections_and_tables_untouched():
     assert su.split_glued_bullets(md) == md
 
 
-@pytest.mark.xfail(strict=True, reason="低3：時間／比分／網址的冒號被當成標籤，一條拆成兩條 (summary_utils.py:3220)")
+# 12-20 localnote@pc 已修 (原 strict xfail：低3：時間／比分／網址的冒號被當成標籤，一條拆成兩條 (summary_utils.py:3220))
 @pytest.mark.parametrize("bullet", [
     "- 會議 - 14：30 開始",                 # 全形冒號的時間
     "- 10:30 AM - 11:00 AM: Kickoff",       # 英文時間區間 (前一個字是 M，不是數字)
@@ -231,7 +231,7 @@ def test_split_random_properties():
 
 
 # ============================================================ 3. 1e8c07c tidy_todo_topic_items
-@pytest.mark.parametrize("item,want", [("上線測試的部分", "上線測試"), ("併單這部分", "併單"), ("安全方面", "安全")],
+@pytest.mark.parametrize("item,want", [("上線測試的部分", "上線測試"), ("併單這部分", "併單這部分"), ("安全方面", "安全")],   # 「這部分」不去 (低4：確認這部分)
                          ids=["de_bufen", "zhe_bufen", "fangmian"])
 def test_tidy_each_tail(item, want):
     assert _tidy(f"| {item} | 楊工程師 | 4月26日 |") == f"| {want} | 楊工程師 | 4月26日 |"
@@ -253,7 +253,7 @@ def test_tidy_header_alignment_fullwidth_and_other_sections():
     assert su.tidy_todo_topic_items("## 摘要\n- 無") == "## 摘要\n- 無"
 
 
-@pytest.mark.xfail(strict=True, reason="低4：「的部分／這部分」本身是受詞時也被去掉，事項變成不通的句子 (summary_utils.py:3249)")
+# 12-20 localnote@pc 已修 (原 strict xfail：低4：「的部分／這部分」本身是受詞時也被去掉，事項變成不通的句子 (summary_utils.py:3249))
 @pytest.mark.parametrize("item", ["補齊缺少的部分", "修改報告不足的部分", "確認這部分", "刪除重複的部分"],
                          ids=["queshao", "buzu", "queren", "chongfu"])
 def test_tidy_object_noun_kept(item):
@@ -315,7 +315,7 @@ def test_redundancy_header_and_other_sections_untouched():
     assert "- 李協理週五回報交期" in out and "| 回報交期 | 李協理 | 週五 |" in out and "| 事項 | 負責人 | 時間 |" in out
 
 
-@pytest.mark.xfail(strict=True, reason="低2：時間欄比對沒有邊界，切掉更長日期的前半 (summary_utils.py:3291)")
+# 12-20 localnote@pc 已修 (原 strict xfail：低2：時間欄比對沒有邊界，切掉更長日期的前半 (summary_utils.py:3291))
 @pytest.mark.parametrize("row", [
     "| 下週一前回覆客戶 | 王經理 | 下週 |",        # →「一前回覆客戶」
     "| 準備12月份出貨計畫 | 王經理 | 12月 |",      # →「準備份出貨計畫」
@@ -325,7 +325,7 @@ def test_redundancy_partial_date_not_cut(row):
     assert _todo(row) == row
 
 
-@pytest.mark.xfail(strict=True, reason="低2：負責人前綴沒有詞邊界，剩下的字以「的／門」開頭 (summary_utils.py:3287)")
+# 12-20 localnote@pc 已修 (原 strict xfail：低2：負責人前綴沒有詞邊界，剩下的字以「的／門」開頭 (summary_utils.py:3287))
 @pytest.mark.parametrize("row", ["| 王經理的簡報修改 | 王經理 | 週五 |", "| 工程部門會議安排 | 工程部 | 週五 |"],
                          ids=["de", "bumen"])
 def test_redundancy_owner_prefix_boundary(row):
@@ -333,12 +333,12 @@ def test_redundancy_owner_prefix_boundary(row):
     assert not new.startswith(("的", "門")), new
 
 
-@pytest.mark.xfail(strict=True, reason="低2：docstring「剩不到 2 字就不動」：負責人後面接冒號時先量長度再去冒號，剩 1 字 (summary_utils.py:3287-3288)")
+# 12-20 localnote@pc 已修 (原 strict xfail：低2：docstring「剩不到 2 字就不動」：負責人後面接冒號時先量長度再去冒號，剩 1 字 (summary_utils.py:3287-3288))
 def test_redundancy_owner_colon_leaves_one_char():
     assert _todo("| 王經理：簽 | 王經理 | 週五 |") == "| 王經理：簽 | 王經理 | 週五 |"
 
 
-@pytest.mark.xfail(strict=True, reason="提醒 R3：同一個日期出現兩次只拿第一個，再跑一次會拿第二個 (不冪等)")
+# 12-20 localnote@pc 已修 (原 strict xfail：提醒 R3：同一個日期出現兩次只拿第一個，再跑一次會拿第二個 (不冪等))
 def test_redundancy_idempotent_when_date_twice():
     once = _todo("| 週五前回覆客戶並週五前送樣品 | 王經理 | 週五 |")
     assert _todo(once) == once
@@ -383,7 +383,7 @@ def _ds(bullet, sec="決議"):
 
 @pytest.mark.parametrize("ch", list("室市師試"))
 def test_decision_shi_fixed(ch):
-    assert "- 決議是替代料持續驗證" in _ds(f"- 決議{ch}替代料持續驗證")
+    assert f"- 決議{ch}替代料持續驗證" in _ds(f"- 決議{ch}替代料持續驗證")      # 第二版：沒有「X方面」前文不改 (中1)
     assert "- 供應商方面，決議是替代料" in _ds(f"- 供應商方面，決議{ch}替代料", sec="摘要")
 
 
@@ -399,7 +399,7 @@ def test_decision_shi_only_bullets_in_summary_and_decisions():
     assert su.fix_decision_shi(md) == md
 
 
-@pytest.mark.xfail(strict=True, reason="中1：排除表不夠，「決議」後面的真詞被改成「是」(summary_utils.py:3303)")
+# 12-20 localnote@pc 已修 (原 strict xfail：中1：排除表不夠，「決議」後面的真詞被改成「是」(summary_utils.py:3303))
 @pytest.mark.parametrize("word", ["決議市場推廣預算增加", "決議室內裝修延後", "決議室外活動改期", "決議師資培訓延後",
                                   "決議試產五百臺", "決議試跑三天", "決議試算三個方案", "決議試營運兩週", "決議試單三十臺"],
                          ids=["shichang", "shinei", "shiwai", "shizi", "shichan", "shipao", "shisuan", "shiyingyun", "shidan"])
@@ -427,11 +427,12 @@ def test_zh_owner_shi_name_length(name, fixed):
 
 @pytest.mark.parametrize("ch", list("室市師試"))
 def test_zh_decision_shi_each_char(ch):
-    assert zh_text.zh_marker_shi(f"決議{ch}替代料") == "決議是替代料"
+    assert zh_text.zh_marker_shi(f"供應商方面，決議{ch}替代料") == "供應商方面，決議是替代料"
+    assert zh_text.zh_marker_shi(f"決議{ch}替代料") == f"決議{ch}替代料"          # 第二版：沒有「X方面」前文不改
     assert zh_text.zh_marker_shi(f"今天的決議{ch}") == f"今天的決議{ch}"          # 句尾 (後面沒有字) 不動
 
 
-@pytest.mark.xfail(strict=True, reason="中1：排除表不夠，逐字稿的真詞被改成「是」(zh_text.py:16-17；每個中文切片都經過)")
+# 12-20 localnote@pc 已修 (原 strict xfail：中1：排除表不夠，逐字稿的真詞被改成「是」(zh_text.py:16-17；每個中文切片都經過))
 @pytest.mark.parametrize("word", ["決議市場推廣預算增加", "決議室內裝修延後", "決議室外活動改期", "決議師資培訓延後",
                                   "決議試產五百臺", "決議試跑三天", "決議試算三個方案", "決議試營運兩週", "決議試單三十臺",
                                   "待辦事項市府公文回覆", "待辦事項市調報告", "待辦事項市值評估"],
@@ -441,7 +442,7 @@ def test_zh_real_words_kept(word):
     assert zh_text.zh_marker_shi(word) == word
 
 
-@pytest.mark.xfail(strict=True, reason="低1：「負責人事」後面接「招募／行政／專案／資深」＋職稱，被當成人名＋職稱 (zh_text.py:13-18)")
+# 12-20 localnote@pc 已修 (原 strict xfail：低1：「負責人事」後面接「招募／行政／專案／資深」＋職稱，被當成人名＋職稱 (zh_text.py:13-18))
 @pytest.mark.parametrize("text", ["林主任負責人事招募專員的面試", "王經理負責人事行政主管的考核", "陳協理負責人事專案經理的人選",
                                   "負責人事資深工程師的面談"], ids=["zhaomu", "xingzheng", "zhuanan", "zishen"])
 def test_zh_owner_hr_phrase_kept(text):
@@ -479,20 +480,20 @@ def test_auto_japanese_korean_return_first():
 
 def test_p209_d1_counterexample_zh_not_identity():
     """P209 D1／fix_for_language docstring 寫「zh…其他語系原樣回傳」：bd47f5a 之後 zh 會改字 (反例；P209 的生成器剛好沒有觸發字所以沒抓到)。"""
-    t = "決議室李協理出差新加坡"
+    t = "出差方面，決議室李協理出差新加坡"
     assert yc.fix_for_language(t, "zh") != t
-    assert "其他語系原樣回傳" in (yc.fix_for_language.__doc__ or "") and "zh_text" not in (yc.fix_for_language.__doc__ or "")
+    assert "zh_text" in (yc.fix_for_language.__doc__ or "")          # R5 修好：docstring 寫明 zh／auto 經 zh_text
 
 
 def test_p213_counterexample_auto_differs_from_yue_on_cantonese():
     """P213 的「粵語段 auto 與 yue 結果相同」：粵語段夾「決議試」時 auto 改成「是」、yue 不改 (反例，提醒 R5)。"""
-    t = "決議試替代料，佢哋嘅系咁講"
+    t = "供應商方面，決議試替代料，佢哋嘅系咁講"
     assert yc.looks_cantonese(t)
-    assert yc.fix_for_language(t, "yue") == "決議試替代料，佢哋嘅係咁講"
-    assert yc.fix_for_language(t, "auto") == "決議是替代料，佢哋嘅係咁講"
+    assert yc.fix_for_language(t, "yue") == "供應商方面，決議試替代料，佢哋嘅係咁講"
+    assert yc.fix_for_language(t, "auto") == "供應商方面，決議是替代料，佢哋嘅係咁講"
 
 
-@pytest.mark.xfail(strict=True, reason="提醒 R4：即時切片逐片修：「待辦事項市｜場調查」在切點分開時誤改，結果和整句修不同")
+# 12-20 localnote@pc 已修 (原 strict xfail：提醒 R4：即時切片逐片修：「待辦事項市｜場調查」在切點分開時誤改，結果和整句修不同)
 def test_slice_boundary_same_as_whole():
     a, b = "今天的待辦事項市", "場調查由王經理負責"
     per_slice = yc.fix_for_language(a, "zh") + yc.fix_for_language(b, "zh")
@@ -509,46 +510,49 @@ def _cjk(c):
 
 
 def _oracle_zh(text):
+    """照 zh_text 第二版 docstring 獨立寫 (姓氏表、真詞表借 zh_text 的資料)。"""
     if not text:
         return text
-    t = list(text)
-    s = "".join(t)
-    # 1. 待辦事項市 (後面不是 場政區長民)
+    s = text
+    sur = set(zh_text._SURNAME)
+
+    def person_title(j):
+        if j >= len(s) or s[j] not in sur:
+            return False
+        for k in (0, 1, 2):
+            name = s[j + 1:j + 1 + k]
+            if len(name) == k and all(_cjk(c) and c not in _NAME_BAD for c in name) and s[j + 1 + k:].startswith(_TITLES):
+                return True
+        return False
+
+    # 1. 待辦事項市＋(各部門／各單位／姓氏開頭人名＋職稱)
     i = 0
     while True:
         i = s.find("待辦事項市", i)
         if i < 0:
             break
-        nxt = s[i + 5] if i + 5 < len(s) else ""
-        if nxt not in set("場政區長民") or nxt == "":
+        j = i + 5
+        if s[j:].startswith(("各部門", "各單位")) or person_title(j):
             s = s[:i + 4] + "是" + s[i + 5:]
         i += 5
-    # 2. 決議室／市／師／試 (試 後面不是 行辦用驗點)，而且後面還有字 (CJK 或 \w)
+    # 2. 「X方面(，)」＋決議＋室市師試＋(下一個字存在、不是真詞)
     i = 0
     while True:
         i = s.find("決議", i)
         if i < 0:
             break
-        if i + 3 < len(s) + 0 and i + 2 < len(s):
-            c, nxt = s[i + 2], (s[i + 3] if i + 3 < len(s) else "")
-            ok_next = nxt != "" and (_cjk(nxt) or nxt.isalnum() or nxt == "_")
-            if ok_next and (c in "室市師" or (c == "試" and nxt not in set("行辦用驗點"))):
+        if s[:i].endswith(("方面，", "方面,", "方面")) and i + 3 < len(s):
+            c, nxt = s[i + 2], s[i + 3]
+            if c in zh_text._SHI_REAL and (_cjk(nxt) or nxt.isalnum() or nxt == "_") and nxt not in zh_text._SHI_REAL[c]:
                 s = s[:i + 2] + "是" + s[i + 3:]
         i += 2
-    # 3. 負責人事＋1–3 字人名 (CJK、不是排除字)＋職稱
+    # 3. (開頭／標點／空白)＋負責人事＋姓氏開頭人名＋職稱
     i = 0
     while True:
         i = s.find("負責人事", i)
         if i < 0:
             break
-        j = i + 4
-        hit = False
-        for k in (1, 2, 3):
-            name = s[j:j + k]
-            if len(name) == k and all(_cjk(c) and c not in _NAME_BAD for c in name) and s[j + k:].startswith(_TITLES):
-                hit = True
-                break
-        if hit:
+        if (i == 0 or s[i - 1] in "。，、；：,;:" or s[i - 1].isspace()) and person_title(i + 4):
             s = s[:i + 3] + "是" + s[i + 4:]
         i += 4
     return s
@@ -556,6 +560,7 @@ def _oracle_zh(text):
 
 def _rand_zh(rng):
     pool = ["待辦事項市", "待辦事項", "決議", "決議室", "決議市", "決議師", "決議試", "決議事", "負責人事", "負責人", "市", "試", "室", "師", "事",
+            "方面", "方面，", "供應商方面，決議", "，負責人事", "各部門", "各單位", "陳", "林", "許經理", "招募",
             "場", "政", "區", "長", "民", "行", "辦", "用", "驗", "點", "部", "的", "處", "是", "一", "兩", "許", "歐陽", "王", "李協",
             "經理", "主任", "工程師", "總監", "主管", "替代料", "驗證", "，", "。", " ", "　", "A", "3", "_", "Q1", "の"]
     return "".join(rng.choice(pool) for _ in range(rng.randint(0, 12)))
@@ -575,7 +580,7 @@ def test_zh_marker_shi_matches_oracle_random():
             once = yc.fix_for_language(t, lang)
             assert yc.fix_for_language(once, lang) == once, (lang, t)
         n_changed += got != t
-    assert n_changed > 400
+    assert n_changed > 50       # 第二版要前後文，改到的比第一版少 (種子 2241：71 句)
 
 
 # ============================================================ 母帶保底 (meeting_minutes 錄完收尾)
@@ -591,7 +596,7 @@ def _master_fallback_block():
 def _run_block(asr_lang, transcript):
     ns = {"asr_lang": asr_lang, "transcript": transcript, "yue_colloquial_fix": yc.yue_colloquial_fix,
           "ms_spelling_fix": importlib.import_module("ms_spelling").ms_spelling_fix,
-          "yue_colloquial_fix_for_language": yc.fix_for_language}
+          "yue_colloquial_fix_for_language": yc.fix_for_language, "zh_marker_shi": zh_text.zh_marker_shi}
     exec(compile(_master_fallback_block(), "<mm-master-fallback>", "exec"), ns)
     return ns["transcript"]
 
@@ -602,7 +607,7 @@ def test_master_fallback_block_runs_yue_and_ja():
     assert _run_block("ja", "今日は 議題が あります") != "今日は 議題が あります"
 
 
-@pytest.mark.xfail(strict=True, reason="低5：母帶保底 (即時切片沒有結果) 的中文稿 zh／auto 沒有經過 zh_marker_shi (meeting_minutes.py:2138-2146)")
+# 12-20 localnote@pc 已修 (原 strict xfail：低5：母帶保底 (即時切片沒有結果) 的中文稿 zh／auto 沒有經過 zh_marker_shi (meeting_minutes.py:2138-2146))
 @pytest.mark.parametrize("lang", ["zh", "auto"])
 def test_master_fallback_zh_gets_marker_shi(lang):
     assert _run_block(lang, "待辦事項市李協理安排回歸測試") == "待辦事項是李協理安排回歸測試"
@@ -614,8 +619,8 @@ def test_post_process_order_wired(mm):
     src = ast.get_source_segment(MM_SRC, next(n for n in ast.walk(ast.parse(MM_SRC))
                                               if isinstance(n, ast.FunctionDef) and n.name == "post_process_minutes"))
     order = [m for m in re.findall(r"_safe_post\((\w+)", src)]
-    assert order[-5:] == ["split_glued_bullets", "drop_duplicate_bullets", "tidy_todo_topic_items",
-                          "drop_todo_item_redundancy", "fix_decision_shi"]
+    assert order[-5:] == ["split_glued_bullets", "fix_decision_shi", "drop_duplicate_bullets", "tidy_todo_topic_items",
+                          "drop_todo_item_redundancy"]       # R1 修好：decision_shi 移到 dedupe 前
 
 
 def test_post_process_split_then_dedupe(mm):
@@ -631,7 +636,7 @@ def test_post_process_todo_rows_merged_before_tidy(mm):
     assert _todo_rows(out.split("\n\n## 決議")[0]) == ["| 回報交期 | 李協理 | 週五 |"]
 
 
-@pytest.mark.xfail(strict=True, reason="提醒 R1：fix_decision_shi 在 dedupe 之後，改完和摘要重複的條目留著；再跑一次才拿掉 (meeting_minutes.py:717-721)")
+# 12-20 localnote@pc 已修 (原 strict xfail：提醒 R1：fix_decision_shi 在 dedupe 之後，改完和摘要重複的條目留著；再跑一次才拿掉 (meeting_minutes.py:717-721))
 def test_post_process_decision_shi_then_no_duplicate(mm):
     md = ("## 摘要\n- 決議是替代料持續驗證\n\n" + HEAD + "| 回覆客戶 | 王經理 | 週五 |\n\n## 決議\n- 決議試替代料持續驗證\n- 價格下週再議")
     tr = "決議是替代料持續驗證，價格下週再議，請王經理週五回覆客戶。"
@@ -639,8 +644,18 @@ def test_post_process_decision_shi_then_no_duplicate(mm):
     assert out.count("決議是替代料持續驗證") == 1, out
 
 
-@pytest.mark.xfail(strict=True, reason="提醒 R2：拆出來的「工時：1.5 小時」和摘要的「工時：15 小時」dedupe key 相同 (key 去掉「.」)，被當重複拿掉")
+# 12-20 localnote@pc 已修 (原 strict xfail：提醒 R2：拆出來的「工時：1.5 小時」和摘要的「工時：15 小時」dedupe key 相同 (key 去掉「.」)，被當重複拿掉)
 def test_post_process_split_dedupe_keeps_decimal(mm):
     md = ("## 摘要\n- 工時：15 小時\n\n" + HEAD + "| 回覆客戶 | 王經理 | 週五 |\n\n## 決議\n- 排程定案 - 工時：1.5 小時\n- 價格下週再議")
     out = mm.post_process_minutes(md, "工時十五小時，排程定案工時一點五小時，價格下週再議，請王經理週五回覆客戶。")
     assert "工時：1.5 小時" in out, out
+
+
+def test_redundancy_tbd_when_kept():
+    """(mac dr A) 時間欄「待定」：「| 時程待定再議 | 王經理 | 待定 |」不切成「時程再議」。"""
+    assert _todo("| 時程待定再議 | 王經理 | 待定 |") == "| 時程待定再議 | 王經理 | 待定 |"
+
+
+def test_split_drops_trailing_empty_label():
+    """(mac dr C) 「- 預算：30 萬 - 教育訓練：」拆開後只有標籤的「教育訓練：」拿掉。"""
+    assert _split_summary("- 預算：30 萬 - 教育訓練：") == ["- 預算：30 萬"]
