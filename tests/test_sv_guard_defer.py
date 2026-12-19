@@ -52,11 +52,25 @@ def test_backfill_after_ready_writes_wtext_to_rec_and_votes(monkeypatch):
     vp.speech_to_text_live(AUDIO, "sensevoice", sv_out=first, lang_guard=guard)
     first["_rec"] = rec                                    # meeting_minutes 掛上切片紀錄
     guard.whisper_ready.set()
-    second = {}
-    vp.speech_to_text_live(AUDIO, "sensevoice", sv_out=second, lang_guard=guard)
-    assert calls == [None, None]                           # 先補第一片、再比對這一片 (自動偵測語言)
-    assert first["wtext"] == DE_WH and rec["wtext"] == DE_WH and second["wtext"] == DE_WH
+    second, third = {}, {}
+    vp.speech_to_text_live(AUDIO, "sensevoice", sv_out=second, lang_guard=guard)   # 第二片也先跳 (每場前 DEFER_MAX 片)
+    assert calls == [] and second.get("probe_deferred")
+    vp.speech_to_text_live(AUDIO, "sensevoice", sv_out=third, lang_guard=guard)
+    assert calls == [None, None, None]                     # 第三片：先補前兩片、再比對這一片 (自動偵測語言)
+    assert first["wtext"] == DE_WH and rec["wtext"] == DE_WH and second["wtext"] == DE_WH and third["wtext"] == DE_WH
     assert guard.take_pending() == []
+
+
+def test_first_slice_never_waits_even_if_whisper_already_loaded(monkeypatch):
+    """12-19 晚：Whisper 在第一片前就載好時，原本第一片照舊當場比對 (載好後第一次推論慢，.228 第一段字 6.0 s)；現在一樣先出 SenseVoice 的字。"""
+    _sv(monkeypatch)
+    calls = []
+    monkeypatch.setattr(stw.stt_worker, "transcribe", lambda a, language=None: calls.append(1) or {"text": DE_WH})
+    guard = g.ForeignLangGuard(clock=lambda: 0.0)
+    guard.whisper_ready.set()
+    out = {}
+    assert vp.speech_to_text_live(AUDIO, "sensevoice", sv_out=out, lang_guard=guard) == DE_SV
+    assert calls == [] and out.get("probe_deferred")
 
 
 def test_foreign_meeting_still_switches_on_third_vote(monkeypatch):

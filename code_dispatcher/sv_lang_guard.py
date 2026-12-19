@@ -122,12 +122,13 @@ class ForeignLangGuard:
         return len(items) >= self._memory.size and all(lg == "ok" for lg in items)
 
     def defer(self, audio: Any, sv_lang: str, sv_text: str, sv_out: Optional[Dict[str, Any]]) -> bool:
-        """Whisper 還沒載好、這場累計跳過不到 DEFER_MAX 片：記下這片 (之後 take_pending 補比對)，回 True＝這片先不比對。
-        已載好、這場已跳滿、已判外語會議 (要當場換成 Whisper 的字)、錄音已結束 (tail_only：之後不會再有比對來補) → False
-        (照原本當場比對；Whisper 沒載好時會同步載入＝原本的行為)。
-        12-19 Mac P221 #1：原本只看 len(_pending)，補完一批又能再跳 → 沒載好時變「跳、跳、當場、跳、跳…」，外語會議第 4、5 片即時稿
-        出 SenseVoice 的亂碼、尾端那片永遠不補 (最終逐字稿也留亂碼)。"""
-        if self.whisper_ready.is_set() or self._deferred_total >= DEFER_MAX or self.tail_only or self.foreign_mode():
+        """這場前 DEFER_MAX 個要比對的片先不比對 (記下來，之後 take_pending 補比對)，回 True＝這片先照用 SenseVoice 的字。
+        前兩票本來就不可能換字 (foreign_mode 要 ≥3 票)，晚一點比對結果完全一樣 (第 3 個要比對的片補比對＋當場比對，外語會議照樣從這片換字)。
+        已跳滿、已判外語會議 (要當場換成 Whisper 的字)、錄音已結束 (tail_only：之後不會再有比對來補) → False (照原本當場比對)。
+        12-19 Mac P221 #1：原本只看 len(_pending)，補完一批又能再跳 → 「跳、跳、當場、跳、跳…」，外語會議第 4、5 片即時稿
+        出 SenseVoice 的亂碼、尾端那片永遠不補。12-19 晚：原本 Whisper 已載好 (whisper_ready) 就不跳，但載好後第一次推論慢，
+        .228 那場第一段字 6.0 s → 改成不論載好沒都跳前兩片 (whisper_ready 留著給預載流程與測試看)。"""
+        if self._deferred_total >= DEFER_MAX or self.tail_only or self.foreign_mode():
             return False
         self._deferred_total += 1
         self._pending.append({"audio": audio, "lang": sv_lang, "text": sv_text, "sv_out": sv_out})
