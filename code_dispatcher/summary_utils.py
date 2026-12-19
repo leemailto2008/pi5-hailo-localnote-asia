@@ -431,6 +431,11 @@ def _dedupe_segments(s: str) -> str:
     return res
 
 
+# 生成迴圈寫滿同一個數字 (11-19 qwen3:1.7b 法文紀要「- : 1. 1000…0」，0 連 114 個)：同一數字連 20 個以上不是真的數字
+# (20 位數＝10^19；千分位寫法有逗號不會連起來)，整條拿掉。.228 已存全部紀要只有這 1 處 (12-20)。
+_DIGIT_LOOP_RE = re.compile(r"(\d)\1{19,}")
+
+
 def collapse_item_loops(s: str) -> str:
     s = _ITEM_LOOP_RE.sub(lambda m: m.group(1) if any(ch.isalpha() for ch in m.group(1)) else m.group(0), s)
     return _dedupe_segments(s)
@@ -462,6 +467,8 @@ def clean_summary_markdown(md: str, max_items: Optional[Dict[str, int]] = None) 
                 s = line = collapsed
         if is_item and re.match(r"^[-*•]\s*no (?:additional|other|further|specific|more)\b", s, re.I):
             continue            # 「- No additional decisions made」：英文紀要的填充句
+        if (is_item or is_row) and _DIGIT_LOOP_RE.search(s):
+            continue            # 生成迴圈寫滿同一個數字的條目／表格列 (_DIGIT_LOOP_RE)
         if is_item and _CLOSING_FILLER_RE.search(s):     # 「…主持面試，今天就到這裡」：結尾客套話不是內容
             s = _CLOSING_FILLER_RE.sub("", s).rstrip("，,、 ")
             line = s
@@ -2566,7 +2573,9 @@ def dense_lines_first(note: str) -> str:
 
 
 def _note_lines(notes: str) -> List[str]:
-    return [l[2:].strip() for l in (notes or "").splitlines() if l.startswith("- ") and l[2:].strip()]
+    # 長會議逐段重點不經過 clean_summary_markdown：生成迴圈寫滿同一個數字的條目在這裡拿掉 (_DIGIT_LOOP_RE，11-19 法文「- : 1. 1000…0」)
+    return [l[2:].strip() for l in (notes or "").splitlines()
+            if l.startswith("- ") and l[2:].strip() and not _DIGIT_LOOP_RE.search(l)]
 
 
 # 「待辦事項十個部門週四前…」：STT 常漏掉「是」，有「事項」兩字時「是」可省略 (11-02 30 分鐘 e2e)
