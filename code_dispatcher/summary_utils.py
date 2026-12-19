@@ -3214,6 +3214,35 @@ def drop_recap_echo_bullets(md: str) -> str:
     return md[:sm.start(2)] + "\n".join(kept) + sm.group(2)[len(body):] + md[sm.end(2):]
 
 
+# 一條裡塞了好幾條「標籤：內容」(「- 萬市活動：45 萬 - 客戶訂單：200 臺 - 教育訓練：20 人」，模型沒換行)：最後定稿時在「 - 標籤：」前換行。
+# 只是換行，不改選哪些條目 (12-20 試過在選條目前拆：拆出來的片段多佔名額、擠掉別的議題，.228 625 場有 1 場變差 → 改成定稿才拆)。
+# 前面是數字的「10 - 20」不拆；只有標籤沒內容的片段 (「- 公安：」) 拿掉。.228 已存紀要 625 場有 14 場這樣。
+_GLUED_ITEM_RE = re.compile(r"(?<!\d)\s+-\s+(?=[^\s|：:\-]{1,12}[：:])")
+_EMPTY_LABEL_RE = re.compile(r"^[^：:]{1,12}[：:]\s*$")
+
+
+def split_glued_bullets(md: str) -> str:
+    """摘要／決議段裡黏在同一行的「- A：x - B：y」拆成兩條 (接在 drop_duplicate_bullets 前，拆出來和別條重複的會被拿掉)。"""
+    out = md or ""
+    for sec in ("摘要", "決議"):
+        m = _minutes_section(out, sec)
+        if not m:
+            continue
+        new_lines, changed = [], False
+        for l in m.group(2).split("\n"):
+            body = l.strip()
+            parts = [x.strip() for x in _GLUED_ITEM_RE.split(body[2:])] if body.startswith("- ") else []
+            if len(parts) < 2:
+                new_lines.append(l)
+                continue
+            keep = [x for x in parts if x and not _EMPTY_LABEL_RE.match(x)]
+            new_lines += [f"- {x}" for x in keep] or [l]
+            changed = True
+        if changed:
+            out = out[:m.start(2)] + "\n".join(new_lines) + out[m.end(2):]
+    return out
+
+
 def drop_duplicate_bullets(md: str) -> str:
     """摘要與決議寫了同一條 (去掉標點空白後相同) 時拿掉後面那條；該段因此變空時保留。
     (c8cf7b6 en_short：「- Safety refresher by August 15, David responsible」摘要、決議各一條，e2e 重複條目 1)"""

@@ -76,7 +76,7 @@ from yue_colloquial import fix_for_language as yue_colloquial_fix_for_language
 from ms_spelling import ms_spelling_fix
 from summary_utils import (assemble_long_minutes, clean_summary_markdown, compact_notes, ensure_sections, fill_decisions_from_transcript,
                            cut_glued_topic_numbers, detect_language, drop_listed_todos_from_summary, drop_meeting_meta_bullets, drop_placeholder_items, drop_recap_echo_bullets,
-                           drop_duplicate_bullets,
+                           drop_duplicate_bullets, split_glued_bullets,
                            drop_unspoken_dates, drop_unspoken_years, expand_en_month_abbr, fill_missing_topics, fix_summary_weekdays,
                            prefer_transcript_terms, strip_topic_name_labels, is_japanese_text,
                            strip_unspoken_example_labels,
@@ -714,6 +714,7 @@ def post_process_minutes(raw_markdown: str, transcript: str) -> str:
     raw_markdown = _safe_post(drop_placeholder_items, raw_markdown)   # 已有條目的段落裡殘留的「- None」
     raw_markdown = _safe_post(drop_meeting_meta_bullets, raw_markdown)   # 英文的「- Meeting held on…」「- Attendees:」
     raw_markdown = _safe_post(drop_recap_echo_bullets, raw_markdown)   # 摘要裡重述決議／待辦的「總結：…」
+    raw_markdown = _safe_post(split_glued_bullets, raw_markdown)   # 黏在同一行的「- A：x - B：y」換行 (12-20)
     return _safe_post(drop_duplicate_bullets, raw_markdown)   # 摘要與決議寫了同一條
 
 
