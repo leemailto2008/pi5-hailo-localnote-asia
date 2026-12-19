@@ -201,11 +201,14 @@ class LanguageMemory:
         self.size, self.forget_sec, self.clock = size, forget_sec, clock
         self._items: List[tuple] = []
 
-    def add(self, lang: Optional[str]) -> None:
+    def add(self, lang: Optional[str], at: Optional[float] = None) -> None:
+        """at：這票的時間 (沒給＝現在)。sv_lang_guard 補比對跳過的片時給那片當時的時間 (12-19 Mac P221 #3)。"""
         now = self.clock()
         self._items = [(t, lg) for t, lg in self._items if now - t <= self.forget_sec]
         if lang:
-            self._items = (self._items + [(now, lang)])[-self.size:]
+            t_vote = now if at is None else at
+            if now - t_vote <= self.forget_sec:
+                self._items = sorted(self._items + [(t_vote, lang)], key=lambda x: x[0])[-self.size:]
 
     def dominant(self) -> Optional[str]:
         """最近 size 片裡佔六成以上、至少 3 片的語言；沒有就 None。"""

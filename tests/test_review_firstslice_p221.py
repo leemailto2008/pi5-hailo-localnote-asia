@@ -262,8 +262,7 @@ def test_defer_cap_is_per_meeting_final_text(m, monkeypatch):
 # 3. 補比對的票記的是補比對當下的時間，不是那片的時間 (LanguageMemory 300 s 遺忘窗) (strict xfail，提醒)
 # =====================================================================================================================
 
-@pytest.mark.xfail(strict=True, reason="P221 #3：補比對的 decide() 用補的當下的時間記票 (LanguageMemory.add 用 clock())，"
-                                      "跳過的片晚了 (載好時間 − 那片時間) 才過期；比對的片相隔 45 s 時第 8 片 foreign_mode 和原本不同")
+# P221 #3：12-19 localnote@pc 已修，strict xfail 拿掉
 def test_backfilled_vote_keeps_slice_time(m, monkeypatch):
     kinds = ["de", "ok", "ok", "ok", "de", "de", "de", "de"]
     new, old = _both(m, monkeypatch, kinds, ready_at=1, step=45.0)

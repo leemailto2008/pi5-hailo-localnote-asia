@@ -889,7 +889,7 @@ def _backfill_deferred_probes(lang_guard: Any) -> int:
             rec = out.get("_rec")
             if isinstance(rec, dict):
                 rec["wtext"] = wtext
-        lang_guard.decide(item["lang"], item["text"], wtext)
+        lang_guard.decide(item["lang"], item["text"], wtext, item.get("t"))   # 票記那片當時的時間 (P221 #3)
         n += 1
     if n:
         print(f"[VoicePipeline] 外語比對：補比對 Whisper 載好前跳過的 {n} 片")

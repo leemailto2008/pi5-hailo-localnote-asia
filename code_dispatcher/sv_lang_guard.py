@@ -131,7 +131,7 @@ class ForeignLangGuard:
         if self._deferred_total >= DEFER_MAX or self.tail_only or self.foreign_mode():
             return False
         self._deferred_total += 1
-        self._pending.append({"audio": audio, "lang": sv_lang, "text": sv_text, "sv_out": sv_out})
+        self._pending.append({"audio": audio, "lang": sv_lang, "text": sv_text, "sv_out": sv_out, "t": self._memory.clock()})
         if sv_out is not None:
             sv_out["probe_deferred"] = True
         return True
@@ -141,10 +141,11 @@ class ForeignLangGuard:
         out, self._pending = self._pending, []
         return out
 
-    def decide(self, sv_lang: str, sv_text: str, whisper_text: str) -> Optional[str]:
-        """記下這片的判斷；回傳 "whisper"（改用 Whisper 的文字）或 None（照用 SenseVoice）。"""
+    def decide(self, sv_lang: str, sv_text: str, whisper_text: str, at: Optional[float] = None) -> Optional[str]:
+        """記下這片的判斷；回傳 "whisper"（改用 Whisper 的文字）或 None（照用 SenseVoice）。
+        at：這片的時間 (補比對跳過的片時給 defer 記下的時間；沒給＝現在)。"""
         verdict = whisper_verdict(sv_lang, sv_text, whisper_text)
-        self._memory.add(verdict)
+        self._memory.add(verdict, at)
         return "whisper" if verdict == "foreign" and self.foreign_mode() else None
 
 
