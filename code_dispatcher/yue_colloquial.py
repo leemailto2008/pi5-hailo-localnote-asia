@@ -161,6 +161,9 @@ def fix_for_language(text: str, language: str, sv_lang: str = "") -> str:
     if text and (language == "ja" or (language in ("", "auto") and _looks_japanese(text))):
         from ja_text import ja_despace       # 日文：字和字之間的空白拿掉 (ja_text，12-14)
         return ja_despace(text)
+    if text and language in ("zh", "", "auto"):
+        from zh_text import zh_marker_shi    # 中文：「待辦事項市／決議試／負責人事許經理」的「是」(zh_text，12-20)
+        text = zh_marker_shi(text)
     if not text or ("系" not in text and "反" not in text):
         return text
     return yue_colloquial_fix(text) if yue_reason(text, language, sv_lang) else text
