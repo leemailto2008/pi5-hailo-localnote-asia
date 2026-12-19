@@ -143,12 +143,12 @@ def quiet_boost_gain_db(audio: "np.ndarray") -> Optional[float]:
     peak = float(np.max(np.abs(audio)))
     if peak <= 0:
         return None
-    # 12-19：VAD 在「放大到峰值 QUIET_TARGET_PEAK 後」的音訊上判斷 (PI5_WHISPER_QUIET_VAD_ON_GAIN=0／false／off／no 改回原始音訊)。
-    # 已知限制 #18 (11-14)：小聲錄音 (母帶平均 −62 dB) 選 Whisper 即時稿時整段沒字 — 102 片在 −70～−55，原始音訊 Silero VAD 只有 1 片
-    # 語音佔 3 成以上 (放大後 29 片)，其餘不放大、被 SILENCE_RMS 擋。.228 重放：那份 有字片 0→44、cer_num 1.0→0.82；
-    # USB／藍牙中文各 2 份、檔案 meeting_10min 逐片輸出不變 (.cc_scratch/verify/vadg_1219.md)。
-    vad_in = audio if env_off("PI5_WHISPER_QUIET_VAD_ON_GAIN") \
-        else np.clip(audio * (QUIET_TARGET_PEAK / peak), -1.0, 0.999999).astype(np.float32)
+    # PI5_WHISPER_QUIET_VAD_ON_GAIN=1／true／on／yes：VAD 在「放大到峰值 QUIET_TARGET_PEAK 後」的音訊上判斷 (預設關＝原始音訊)。
+    # 已知限制 #18 (11-14)：小聲錄音 (母帶平均 −62 dB) 選 Whisper 即時稿時整段沒字 — 原始音訊 Silero VAD 幾乎判不出語音 → 不放大、被擋。
+    # 12-19 開著重放：那份 有字片 0→44、cer_num 1.0→0.82；USB／藍牙／檔案 5 份逐片不變。但合成「零星點擊＋白噪」(−70～−55) 放大後
+    # 4/60 片被判成語音 (原本 0)，送 Whisper 冒幻覺 (「我會在你身上做到的」「I'm sorry…」)；峰值因數等特徵分不乾淨 → 預設關 (P223 重點 5)。
+    on = os.environ.get("PI5_WHISPER_QUIET_VAD_ON_GAIN", "").strip().lower() in ("1", "true", "on", "yes")
+    vad_in = np.clip(audio * (QUIET_TARGET_PEAK / peak), -1.0, 0.999999).astype(np.float32) if on else audio
     sp = speech_seconds(vad_in)
     if not sp:
         return None

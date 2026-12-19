@@ -373,7 +373,8 @@
    藍牙母帶 A/B（refine_ab_bt.log，d128c39 vs c2baebc）：10 分 ×2、30 分 ×1 全部完全相同（補 0 句；cer_num 0.0408／0.0368／0.0374、4／4／5 人）。
    已知限制：網頁改選 Whisper 即時稿時，hailo_whisper 有 -55 dBFS RMS 門檻＋Silero VAD 閘門（防 Whisper 對底噪幻覺），這份小聲錄音會整段被擋；
    預設 SenseVoice 不受影響，不改 Whisper 閘門。
-   12-19 fae64db：小聲放大的 VAD 改看放大後的音訊 → 這份母帶 Whisper 有字片 0→44、cer_num 1.00→0.82 (仍比 SenseVoice 0.40 差)；USB／藍牙／檔案 5 份逐片不變。部分改善，閘門本身沒拿掉。
+   12-19 fae64db：小聲放大的 VAD 改看放大後的音訊 → 這份母帶 Whisper 有字片 0→44、cer_num 1.00→0.82 (仍比 SenseVoice 0.40 差)；USB／藍牙／檔案 5 份逐片不變。
+   但同晚查到合成點擊雜訊放大後會被判成語音、Whisper 冒幻覺 → 改成開關 `PI5_WHISPER_QUIET_VAD_ON_GAIN=1` 預設關；此限制預設下仍在。
 19. 一位與會者離麥克風遠（其他人正常）：測資裡講話第二多的 C 每句 -25 dB（mix_quiet_spk.py，fixtures_mix／data_mix），GS3 聲學 10 分（c2baebc），
    09:47 開跑（vmix_c2ba.log）。看：即時稿與高精度稿有沒有漏 C 的話、C 的話會不會被算到隔壁大聲的人（VAD 漏句補回後的歸屬）。
    結果（20261114_094721_10min）：即時稿 fact 0.907（一般 0.971）、紀要 recap 0.833、topic 1.0、68.6 s；高精度稿 fact 0.921、4 人。

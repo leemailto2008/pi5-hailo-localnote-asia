@@ -1,4 +1,4 @@
-"""12-19：Whisper 小聲放大的 VAD 判斷改在「放大到峰值 QUIET_TARGET_PEAK 後」的音訊上做 (PI5_WHISPER_QUIET_VAD_ON_GAIN=0 改回原始音訊)。
+"""12-19：Whisper 小聲放大的 VAD 判斷可改在「放大到峰值 QUIET_TARGET_PEAK 後」的音訊上做 (PI5_WHISPER_QUIET_VAD_ON_GAIN=1 開；預設關＝原始音訊：開著時合成點擊雜訊會被放大、Whisper 冒幻覺)。
 已知限制 #18：小聲錄音 (母帶平均 −62 dB) 選 Whisper 時，原始音訊上 Silero VAD 幾乎找不到語音 → 不放大、整段被 −55 dBFS 擋掉。"""
 import numpy as np
 import pytest
@@ -30,7 +30,8 @@ def _vad_by_level(threshold_peak):
     return vad, seen
 
 
-def test_vad_sees_boosted_audio_by_default(monkeypatch):
+def test_vad_sees_boosted_audio_when_enabled(monkeypatch):
+    monkeypatch.setenv("PI5_WHISPER_QUIET_VAD_ON_GAIN", "1")
     vad, seen = _vad_by_level(0.1)
     monkeypatch.setattr(eg, "speech_seconds", vad)
     a = _tone(-62)                                       # 峰值約 0.0011：原始音訊 VAD 判不出語音
@@ -38,8 +39,8 @@ def test_vad_sees_boosted_audio_by_default(monkeypatch):
     assert g is not None and abs(seen[-1] - eg.QUIET_TARGET_PEAK) < 1e-3   # VAD 收到的是放大到峰值 0.5 的音訊
 
 
-def test_env_off_keeps_raw_audio_for_vad(monkeypatch):
-    for off in ("0", "false", "off", "no"):
+def test_default_and_off_keep_raw_audio_for_vad(monkeypatch):
+    for off in ("", "0", "false", "off", "no"):
         monkeypatch.setenv("PI5_WHISPER_QUIET_VAD_ON_GAIN", off)
         vad, seen = _vad_by_level(0.1)
         monkeypatch.setattr(eg, "speech_seconds", vad)
