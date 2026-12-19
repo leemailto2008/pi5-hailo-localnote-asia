@@ -341,7 +341,7 @@ def test_early_exit_paths_restore_stt_idle(m):
     outer = next(n for n in fn.body if isinstance(n, ast.Try) and n.finalbody)
     final_src = "\n".join(ast.get_source_segment(src, s) or "" for s in outer.finalbody)
     assert "_switch_hailo_phase(False)" in final_src     # 找對 finally 了
-    assert "hold(" in final_src, final_src
+    assert "hold(" in final_src or "_reset_lang_guard_hold" in final_src, final_src   # P223 起收尾走 _reset_lang_guard_hold
 
 
 def test_guard_is_created_per_job(m):

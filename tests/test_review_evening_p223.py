@@ -166,12 +166,19 @@ def _end_retro_code():
 
 @functools.lru_cache(maxsize=None)
 def _finally_guard_code():
-    """外層 finally 裡 guard 收尾那兩句 (3c8430e：guard_done = getattr(self, "_lang_guard", None) 和 if guard_done is not None)。"""
+    """外層 finally 裡 guard 收尾那個 if (P223 修法：if job_guard is not None: …)。"""
     fn = _pipeline_fn()
     outer = next(n for n in fn.body if isinstance(n, ast.Try) and n.finalbody)
     fb = outer.finalbody
-    i = next(k for k, st in enumerate(fb) if "_lang_guard" in ast.unparse(st))
-    return compile(_seg(fb[i]) + _seg(fb[i + 1]), "<meeting_minutes finally guard>", "exec")
+    i = next(k for k, st in enumerate(fb) if "job_guard" in ast.unparse(st))
+    return compile(_seg(fb[i]), "<meeting_minutes finally guard>", "exec")
+
+
+def _finally_globals(self_obj, threading_mod, job_guard):
+    mm = importlib.import_module("meeting_minutes")
+    g = dict(vars(mm))
+    g.update({"self": self_obj, "threading": threading_mod, "getattr": getattr, "job_guard": job_guard})
+    return g
 
 
 def _run_meeting(m, monkeypatch, kinds, times=None, tail_from=None, original=False, step=8.0, ready_at=None):
@@ -185,8 +192,8 @@ def _run_meeting(m, monkeypatch, kinds, times=None, tail_from=None, original=Fal
     guard = (_no_defer_cls(g) if original else g.ForeignLangGuard)(clock=lambda: now[0])
     retro_calls = []
 
-    def retro(*a):
-        n = g.retro_foreign_segments(*a)
+    def retro(*a, **k):
+        n = g.retro_foreign_segments(*a, **k)
         retro_calls.append(n)
         return n
 
@@ -204,7 +211,8 @@ def _run_meeting(m, monkeypatch, kinds, times=None, tail_from=None, original=Fal
             guard.tail_only = True
         audio = np.zeros(16000, dtype=np.float32)
         audio[0] = i
-        live_rec = {"s": i * 16000, "n": 16000, "src": "other"}
+        live_rec = {"s": int(times[i] * 16000), "n": 16000, "src": "other"}
+        ns["live_rec"] = live_rec
         slices.append(live_rec)
         sv_res = {}
         text = vp.speech_to_text_live(audio, "sensevoice", sv_out=sv_res, lang_guard=guard)
@@ -317,10 +325,10 @@ def test_short_foreign_stretch_retro_reaches_back_whole_meeting(m, monkeypatch):
     kinds = ["de"] + ["ok"] * 10 + ["de"] * 5 + ["ok"] * 10
     new, old = _both(m, monkeypatch, kinds, step=60.0)
     assert not old.fm and not new.fm
-    assert old.segs[0] == DE_SV and new.segs[0] == DE_WH                 # 30 分鐘前那片也換了
+    assert old.segs[0] == DE_SV and new.segs[0] == DE_SV                 # P223 #4 修法：30 分鐘前那片在遺忘窗外，不換
     # 這段外語在第 14 片成立外語模式 (英文記滿 8 票後每 4 片才比對一次)；前 3 片原本一直是亂碼，現在錄音中換掉
     assert old.segs[11:14] == [DE_SV] * 3 and new.segs[11:14] == [DE_WH] * 3 and new.early_at == 14
-    assert new.segs[1:11] == old.segs[1:11] and new.segs[14:] == old.segs[14:] and new.retro_calls == [4, 0]
+    assert new.segs[1:11] == old.segs[1:11] and new.segs[14:] == old.segs[14:] and new.retro_calls == [3, 0]   # 遺忘窗內 3 段
 
 
 def test_gap_over_forget_window_matches_original(m, monkeypatch):
@@ -438,7 +446,8 @@ def test_premap_prefix_breaks_when_early_retro_changes_consumed_text(m, monkeypa
     prefix = m.su.tidy_live_transcript(before)
     final = m.su.tidy_live_transcript(new.final)
     assert new.early_at is not None and new.early_at > 6
-    assert not mm.premap_reusable(["- note"], prefix, "en", final, "en")
+    # P223 #4 修法 (只換遺忘窗內)：中途才成立的外語模式不會回頭改到 7 片前 (預先整理已用掉的前段)，prefix 照樣對得上
+    assert mm.premap_reusable(["- note"], prefix, "en", final, "en")
 
 
 def test_live_translate_gets_sv_text_before_retro():
@@ -551,20 +560,21 @@ class _SyncThreading:
     def __init__(self):
         self.started = []
 
-    def Thread(self, target=None, daemon=None, name=None):
+    def Thread(self, target=None, args=(), daemon=None, name=None):
         outer = self
 
         class T:
             def start(self):
                 outer.started.append(name)
-                target()
+                target(*args)
         return T()
 
 
-def _exec_finally(self_obj, monkeypatch, threading_mod):
+def _exec_finally(self_obj, monkeypatch, threading_mod, job_guard="same"):
     rec = _HoldRec()
     monkeypatch.setitem(sys.modules, "stt_worker", types.SimpleNamespace(stt_worker=rec))
-    exec(_finally_guard_code(), {"self": self_obj, "threading": threading_mod, "getattr": getattr})
+    jg = getattr(self_obj, "_lang_guard", None) if job_guard == "same" else job_guard
+    exec(_finally_guard_code(), _finally_globals(self_obj, threading_mod, jg))
     return rec
 
 
@@ -606,15 +616,14 @@ def test_window_where_next_job_starts_before_finally():
     assert awaits == [], awaits
 
 
-@pytest.mark.xfail(strict=True, reason="P223 #1：外層 finally 讀 self._lang_guard，不是這場自己的 guard；新一場已經設好 self._lang_guard 時，"
-                                      "舊一場的 finally 把新一場的 guard 設成 tail_only → 新一場整場不做外語比對、開錄預載也停手")
+# P223 #1：12-19 localnote@pc 已修，strict xfail 拿掉
 def test_finally_of_old_job_does_not_touch_new_job_guard(m, monkeypatch):
     g = m.g
     ga, gb = g.ForeignLangGuard(), g.ForeignLangGuard()
     me = types.SimpleNamespace(_lang_guard=ga)                          # 舊一場 A 開錄
     ga.tail_only = True                                                 # A 錄完 (1955 行)
     me._lang_guard = gb                                                 # A 還在 await 廣播時，B 開錄 (1531 行，沒有 await)
-    _exec_finally(me, monkeypatch, _SyncThreading())                    # A 的 finally
+    _exec_finally(me, monkeypatch, _SyncThreading(), job_guard=ga)      # A 的 finally
     assert not gb.tail_only and gb.should_probe("<|en|>"), "B 的 guard 被設成 tail_only：整場不再比對外語"
 
 
@@ -639,36 +648,59 @@ class _GatedStt:
         return bool(warm)
 
 
-def _hold_race(m, monkeypatch, order):
-    """A 的 finally 起背景 hold(None) (執行緒 stt-hold-reset)，B 開錄的預載 hold(600, warm=True) (執行緒 warmB) 都在等鎖；
-    order＝放行的先後。回傳最後的閒置設定。"""
+def _hold_threads(m, monkeypatch, reset_first):
+    """A 錄完 finally 起背景收尾 (stt-hold-reset)，B 開錄 (self._lang_guard＝gb) 起預載 (warmB)。P223 修法：兩邊都在 _GUARD_HOLD_LOCK 裡，
+    預載每次加序號；收尾只在序號沒變、而且沒有新一場時才 hold(None)。reset_first：收尾先拿到鎖 (卡在 stt_worker 裡) 再開 B。"""
     mm = importlib.import_module("meeting_minutes")
     stt = _GatedStt()
     monkeypatch.setitem(sys.modules, "stt_worker", types.SimpleNamespace(stt_worker=stt))
     ga, gb = m.g.ForeignLangGuard(), m.g.ForeignLangGuard()
     me = types.SimpleNamespace(_lang_guard=ga)
-    exec(_finally_guard_code(), {"self": me, "threading": threading, "getattr": getattr})
-    assert stt._ev(stt.arrived, "stt-hold-reset").wait(5.0)
-    tb = threading.Thread(target=mm._warm_whisper_for_lang_guard, args=(gb, 1, 0.0), name="warmB", daemon=True)
-    tb.start()
-    assert stt._ev(stt.arrived, "warmB").wait(5.0)
-    for name in order:
-        stt._ev(stt.gates, name).set()
-        assert stt._ev(stt.done, name).wait(5.0)
-    tb.join(5.0)
-    return stt.idle, mm.LANG_GUARD_HOLD_SEC
+    if reset_first:
+        exec(_finally_guard_code(), _finally_globals(me, threading, ga))
+        assert stt._ev(stt.arrived, "stt-hold-reset").wait(5.0)            # 收尾已經在鎖裡、卡在 stt_worker
+        me._lang_guard = gb                                                 # B 開錄
+        tb = threading.Thread(target=mm._warm_whisper_for_lang_guard, args=(gb, 1, 0.0), name="warmB", daemon=True)
+        tb.start()
+        assert not stt._ev(stt.arrived, "warmB").wait(0.3)                  # B 的預載排在鎖後面
+        stt._ev(stt.gates, "stt-hold-reset").set()
+        assert stt._ev(stt.done, "stt-hold-reset").wait(5.0)
+        assert stt._ev(stt.arrived, "warmB").wait(5.0)
+        stt._ev(stt.gates, "warmB").set()
+        tb.join(5.0)
+    else:
+        class _Deferred:                                                    # finally 起的收尾執行緒先不跑 (排隊中)
+            started = []
+
+            def Thread(self, target=None, args=(), daemon=None, name=None):
+                outer = self
+
+                class T:
+                    def start(self):
+                        outer.started.append((target, args))
+                return T()
+        dt = _Deferred()
+        exec(_finally_guard_code(), _finally_globals(me, dt, ga))          # A 的 finally：記下序號、收尾執行緒排隊
+        me._lang_guard = gb                                                 # B 開錄、預載先做 (序號 +1、hold 600)
+        stt._ev(stt.gates, "warmB").set()
+        tb = threading.Thread(target=mm._warm_whisper_for_lang_guard, args=(gb, 1, 0.0), name="warmB", daemon=True)
+        tb.start()
+        tb.join(5.0)
+        stt._ev(stt.gates, threading.current_thread().name).set()
+        for target, args in dt.started:                                     # A 的收尾這時才跑
+            target(*args)
+    return stt, mm.LANG_GUARD_HOLD_SEC
 
 
-def test_hold_none_then_next_warm_keeps_hold(m, monkeypatch):
-    idle, hold_sec = _hold_race(m, monkeypatch, ["stt-hold-reset", "warmB"])
-    assert idle == hold_sec
+def test_reset_holding_lock_then_next_warm_keeps_hold(m, monkeypatch):
+    stt, hold_sec = _hold_threads(m, monkeypatch, reset_first=True)
+    assert stt.idle == hold_sec and [c[0] for c in stt.calls] == ["stt-hold-reset", "warmB"]
 
 
-@pytest.mark.xfail(strict=True, reason="P223 #2：舊一場 finally 的背景 hold(None) 和新一場開錄的 hold(600, warm=True) 沒有先後保證 "
-                                      "(threading.Lock 不是先到先得；取消時舊一場的比對還拿著鎖，兩個都在等)；hold(None) 後做時新一場整場閒置 10 s 就放開 NPU")
-def test_hold_none_after_next_warm_does_not_cancel_hold(m, monkeypatch):
-    idle, hold_sec = _hold_race(m, monkeypatch, ["warmB", "stt-hold-reset"])
-    assert idle == hold_sec
+def test_next_warm_before_old_reset_is_not_cancelled(m, monkeypatch):
+    """P223 #2：B 的預載先做 (序號 +1)，A 的收尾晚到 → 看到序號變了不 hold(None)，B 的 600 留著。"""
+    stt, hold_sec = _hold_threads(m, monkeypatch, reset_first=False)
+    assert stt.idle == hold_sec and [c[0] for c in stt.calls] == ["warmB"]
 
 
 def test_warm_stops_when_tail_only_and_resets_after_late_success(m, monkeypatch):
@@ -840,8 +872,7 @@ def test_fix_percent_protected(tp, monkeypatch):
     assert out == "已經完成百分之八十五" and st["accepted_edits"] == 0
 
 
-@pytest.mark.xfail(strict=True, reason="P223 #3：LLM 同一段裡有 1 字補字 (accept_homophone_edits 收) 時長度不同，"
-                                      "revert_common_word_edits 直接原樣回傳 → 同段的「進行→進形」不退回 (保護整段失效)")
+# P223 #3：12-19 localnote@pc 已修，strict xfail 拿掉
 def test_fix_protection_survives_one_char_insert(tp, monkeypatch):
     src = "我們進行成本分析，大家好"
     llm = "我們進形成本分析，大家都好"                                   # 行→形 (同音、壞) ＋補「都」(1 字、行中間、收)
