@@ -493,18 +493,24 @@ def _alt_npu_mode() -> bool:
     return not shared_group() and llm_backend.HAILO_KEEP_ALIVE > 0
 
 
-def _warm_whisper_for_lang_guard(tries: int = 6, wait_s: float = 3.0) -> bool:
+def _warm_whisper_for_lang_guard(guard: Any = None, tries: int = 6, wait_s: float = 3.0) -> bool:
     """SenseVoice＋語系自動錄音開始：Whisper 閒置不放開 NPU (LANG_GUARD_HOLD_SEC) 並先載好。
     輪流模式的 LLM 是在背景執行緒卸的 (_release_llm_for_recording)，剛開錄時 NPU 可能還被 hailo-ollama 拿著 → 開不了就每 wait_s 秒再試，
-    最多 tries 次；都不行就照舊第一次比對時才載入 (閒置設定照樣生效)。回傳最後是否載好。"""
+    最多 tries 次；都不行就照舊第一次比對時才載入 (閒置設定照樣生效)。回傳最後是否載好。
+    做完 (成功或放棄) 都設 guard.whisper_ready：之前要比對的片先跳過 (ForeignLangGuard.defer)，之後當場比對並補前面跳過的。"""
     from stt_worker import stt_worker
-    for i in range(max(1, tries)):
-        if stt_worker.hold(LANG_GUARD_HOLD_SEC, warm=True):
-            return True
-        if i + 1 < tries:
-            time.sleep(wait_s)
-    print(f"[MeetingMinutes] 開錄先載 Whisper 沒成功 ({tries} 次)，照舊第一次比對時才載入")
-    return False
+    try:
+        for i in range(max(1, tries)):
+            if stt_worker.hold(LANG_GUARD_HOLD_SEC, warm=True):
+                return True
+            if i + 1 < tries:
+                time.sleep(wait_s)
+        print(f"[MeetingMinutes] 開錄先載 Whisper 沒成功 ({tries} 次)，照舊第一次比對時才載入")
+        return False
+    finally:
+        ready = getattr(guard, "whisper_ready", None)
+        if ready is not None:
+            ready.set()
 
 
 def _release_llm_for_recording(metrics: Dict[str, Any]) -> None:
@@ -1635,6 +1641,8 @@ class MeetingJobManager:
                                         live_rec["wtext"] = sv_res["wtext"]
                                         if sv_res.get("use") == "whisper":
                                             live_rec["use"] = "whisper"
+                                    elif sv_res.get("probe_deferred"):   # Whisper 還沒載好先跳過比對：之後補比對時把 Whisper 文字寫回這筆
+                                        sv_res["_rec"] = live_rec
                                 elif sv_res.get("qtext") is not None:
                                     # 即時稿選 Qwen3-ASR：文字跟 Whisper 即時稿一樣放 wtext (高精度稿用同一套 apply_whisper_live)，
                                     # 另記引擎 eng 與模型原始輸出 qraw (高精度稿選同一個模型時整份沿用；分階段 CER 也用)
@@ -1728,7 +1736,7 @@ class MeetingJobManager:
                 # 12-19：SenseVoice＋語系自動只偶爾用 Whisper 比對外語；stt_worker 預設閒置 10 s 就放開 NPU → 每次比對重載 5.5 s
                 # (.228 檔案直送英文 3 分：載入 4 次、第一段字 12.3 s，語系固定 0.5 s)。開錄就先載好、錄音中不閒置釋放
                 # (Hailo LLM 請求前照舊先 release，不會擋到 LLM)；LANG_GUARD_HOLD_SEC 是上限，錄完改回預設。
-                lang_guard_hold_task = asyncio.create_task(asyncio.to_thread(_warm_whisper_for_lang_guard))
+                lang_guard_hold_task = asyncio.create_task(asyncio.to_thread(_warm_whisper_for_lang_guard, lang_guard))
             if (m := _switch_hailo_phase(True)):
                 self.status.metrics["hailo_model_live"] = m
             elif (m := _hailo_live_preloaded()):   # 選項 B 閒置時已換回錄音中模型，不必再換 (12-04)

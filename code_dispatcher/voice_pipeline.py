@@ -872,6 +872,30 @@ import logging
 _log = logging.getLogger(__name__)
 
 
+def _backfill_deferred_probes(lang_guard: Any) -> int:
+    """Whisper 載好前先跳過比對的片 (ForeignLangGuard.defer)：現在補比對 (照錄音順序)。結果只拿來投票、記 Whisper 文字給錄完的
+    retro_foreign_segments 與高精度稿 (寫回那片的 sv_out，以及 meeting_minutes 掛在 sv_out["_rec"] 的切片紀錄)；已出的即時稿不改。
+    回傳補了幾片。"""
+    n = 0
+    take = getattr(lang_guard, "take_pending", None)
+    for item in (take() if take is not None else []):
+        probe = whisper_probe_npu(item["audio"])
+        if probe is None:
+            continue
+        wtext = probe["text"]
+        out = item.get("sv_out")
+        if out is not None:
+            out["wtext"] = wtext
+            rec = out.get("_rec")
+            if isinstance(rec, dict):
+                rec["wtext"] = wtext
+        lang_guard.decide(item["lang"], item["text"], wtext)
+        n += 1
+    if n:
+        print(f"[VoicePipeline] 外語比對：補比對 Whisper 載好前跳過的 {n} 片")
+    return n
+
+
 def whisper_probe_npu(audio_np: np.ndarray) -> Optional[Dict[str, Any]]:
     """SenseVoice 不支援的語言比對用 (sv_lang_guard)：只走 Hailo Whisper (NPU，stt_worker，自動偵測語言)。
     NPU 不能用時回 None，不退到 CPU faster-whisper (錄音中不跑 CPU 推論，CLAUDE.md 重點一)。"""
@@ -975,7 +999,10 @@ def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: 
         else:
             if sv_out is not None:
                 sv_out.update(res)
-            if lang_guard is not None and lang_guard.should_probe(res.get("lang", "")):
+            defer = getattr(lang_guard, "defer", None)   # 只有 ForeignLangGuard 有 (測試的簡化 guard 沒有＝照原本當場比對)
+            if lang_guard is not None and lang_guard.should_probe(res.get("lang", "")) \
+                    and not (defer is not None and defer(audio_np, res.get("lang", ""), res.get("raw_text", ""), sv_out)):
+                _backfill_deferred_probes(lang_guard)
                 probe = whisper_probe_npu(audio_np)
                 if probe is not None:
                     wtext = probe["text"]

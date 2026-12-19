@@ -29,6 +29,7 @@ PI5_SV_FOREIGN_GUARD=0 關閉。
 import os
 import re
 import sys
+import threading
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -39,6 +40,7 @@ from hailo_whisper.engine import LanguageMemory  # noqa: E402
 ENABLED = os.environ.get("PI5_SV_FOREIGN_GUARD", "1").strip() != "0"
 PROBE_LANGS = frozenset({"<|en|>", "<|yue|>"})
 OK_PROBE_EVERY = 4
+DEFER_MAX = 2   # Whisper 還沒載好時最多先跳過幾片比對 (ForeignLangGuard.defer；12-19)
 REFINE_WINDOW = 4
 OVERLAP_OK, OVERLAP_FOREIGN = 0.5, 0.3
 
@@ -84,6 +86,12 @@ class ForeignLangGuard:
     def __init__(self, clock=None) -> None:
         self._memory = LanguageMemory(clock=clock) if clock is not None else LanguageMemory()
         self._skipped = 0
+        # 12-19：Whisper 載好了沒 (meeting_minutes 開錄預載 _warm_whisper_for_lang_guard 做完就 set，成功或放棄都 set)。
+        # 還沒載好時要比對的片先照用 SenseVoice 的字、記進 _pending (最多 DEFER_MAX 片)，載好後下一個要比對的片先補比對這些
+        # (投票＋Whisper 文字給 retro_foreign_segments)。原本第一片同步等 Whisper 載入，英文會議第一段字約 12 s；
+        # 前兩片本來就不可能換字 (foreign_mode 要 ≥3 票)，所以晚一點比對不影響即時稿用哪個字。
+        self.whisper_ready = threading.Event()
+        self._pending: List[Dict[str, Any]] = []
         # 錄音已結束、只剩尾端切片 (meeting_minutes 收尾時設)：還不是外語會議就不再比對。
         # 2026-11-18 21:56 podcast：最後一片底噪「.」標 <|en|> → 送比對，stt_worker 這時才載入 Whisper (5.2 s)，
         # 尾端等待 6.4 s (同一份 podcast 前 12 場 0.9–1.6 s)。最後一兩片少一票不影響即時稿；高精度稿用前後各 4 片判斷。
@@ -111,6 +119,21 @@ class ForeignLangGuard:
     def _memory_full_ok(self) -> bool:
         items = [lg for _, lg in self._memory._items]
         return len(items) >= self._memory.size and all(lg == "ok" for lg in items)
+
+    def defer(self, audio: Any, sv_lang: str, sv_text: str, sv_out: Optional[Dict[str, Any]]) -> bool:
+        """Whisper 還沒載好、待補不到 DEFER_MAX 片：記下這片 (之後 take_pending 補比對)，回 True＝這片先不比對。
+        已載好、或已經記滿 → False (照原本當場比對；記滿後當場比對會同步載入 Whisper＝原本的行為)。"""
+        if self.whisper_ready.is_set() or len(self._pending) >= DEFER_MAX:
+            return False
+        self._pending.append({"audio": audio, "lang": sv_lang, "text": sv_text, "sv_out": sv_out})
+        if sv_out is not None:
+            sv_out["probe_deferred"] = True
+        return True
+
+    def take_pending(self) -> List[Dict[str, Any]]:
+        """取出並清空待補比對的片 (照錄音順序)。"""
+        out, self._pending = self._pending, []
+        return out
 
     def decide(self, sv_lang: str, sv_text: str, whisper_text: str) -> Optional[str]:
         """記下這片的判斷；回傳 "whisper"（改用 Whisper 的文字）或 None（照用 SenseVoice）。"""
