@@ -3267,6 +3267,37 @@ def tidy_todo_topic_items(md: str) -> str:
     return md if not changed else md[:m.start(2)] + "\n".join(out) + md[m.end(2):]
 
 
+_CJK_ANY_RE = re.compile(r"[\u4e00-\u9fff]")
+
+
+def drop_todo_item_redundancy(md: str) -> str:
+    """待辦表 (中文列) 的事項格重複寫了負責人或時間 (「| 李協理週五回報交期 | 李協理 | 週五 |」，模型寫的)：定稿時
+    去掉開頭的負責人、和時間欄相同的日期 (連同前面的「在／於」、後面的「前」)；剩不到 2 字就不動。
+    .228 已存紀要 630 場 3,546 列：開頭重複負責人 36 列 (17 場)、夾著同樣時間 49 列 (30 場)。只改字、不改挑哪幾列 (12-20)。"""
+    m = _minutes_section(md or "", "待辦")
+    if not m:
+        return md
+    out, changed = [], False
+    for l in m.group(2).split("\n"):
+        st = l.strip()
+        cells = st.strip("|").split("|") if st.startswith("|") and not set(st) <= set("|-: ") else []
+        if len(cells) >= 3 and cells[0].strip() not in _TODO_HEADER_ECHO:
+            item, owner, when = cells[0].strip(), cells[1].strip(), cells[2].strip()
+            new = item
+            if _CJK_ANY_RE.search(owner) and new.startswith(owner) and len(new) - len(owner) >= 2:
+                new = new[len(owner):].lstrip("：:，, ")
+            base = re.sub(r"(?:之前|以前|前)$", "", when)
+            if _CJK_ANY_RE.search(new) and len(base) >= 2 and base not in ("-", "—", "無", "待定"):
+                cut = re.sub(r"(?:在|於)?\s*" + re.escape(base) + r"\s*(?:之前|以前|前)?", "", new, count=1).strip("：:，, ")
+                if len(cut) >= 2:
+                    new = cut
+            if new != item:
+                cells[0] = f" {new} "
+                l, changed = "|" + "|".join(cells) + "|", True
+        out.append(l)
+    return md if not changed else md[:m.start(2)] + "\n".join(out) + md[m.end(2):]
+
+
 def drop_duplicate_bullets(md: str) -> str:
     """摘要與決議寫了同一條 (去掉標點空白後相同) 時拿掉後面那條；該段因此變空時保留。
     (c8cf7b6 en_short：「- Safety refresher by August 15, David responsible」摘要、決議各一條，e2e 重複條目 1)"""
