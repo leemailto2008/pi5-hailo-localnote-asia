@@ -37,17 +37,19 @@ import scoring  # noqa: E402
 
 NUM = re.compile(r"(?<![\d.])\d+(?:\.\d+)?(?![\d.])")
 NORM_LANGS = ("ja", "ko", "yue", "en", "fr", "es", "ms", "ar")
-_SPLIT = re.compile(r"[，。、,\s/:：；;!?！？()（）\-]+")
+# 範圍符號 –—~〜～ 也切 (12-20：英文紀要「250–300M」原本黏成 250300M＝250300000000，.228 法文 7 場這樣列出)
+_SPLIT = re.compile(r"[，。、,\s/:：；;!?！？()（）\-–—~〜～]+")
 # 紀要 markdown 第一行是程式產生的標題 (meeting_minutes 組的「# 會議紀要 · 12-07 08:40 · 629 秒」)：日期、時間、秒數不是紀要內容，比對前拿掉
 # (12-19 .228 en_long 那場因此列出 07／08／40／629)
 _HEADER = re.compile(r"\A\s*#\s*(?:會議紀要|議事録|Meeting Minutes)\s*·[^\n]*(?:\n|\Z)")
 # 「$800k」「80K」換成千 (12-20：英文紀要常寫 $800k、逐字稿是 $800,000 → 原本列出 800、500；兩邊都換，寫法一致)
-_K = re.compile(r"(?<![\d.,])(\d+(?:\.\d+)?)\s?[kK](?![A-Za-z])")
+# 「200M」(大寫 M＝百萬) 也換 (12-20：法文會議的英文紀要「200M in June」，逐字稿「200 millions」)
+_K = re.compile(r"(?<![\d.,])(\d+(?:\.\d+)?)\s?([kKM])(?![A-Za-z])")
 
 
 def expand_k(text: str) -> str:
     def rep(m: "re.Match") -> str:
-        v = Decimal(m.group(1)) * 1000
+        v = Decimal(m.group(1)) * (1000000 if m.group(2) == "M" else 1000)
         return str(int(v)) if v == v.to_integral_value() else format(v.normalize(), "f")
     return _K.sub(rep, text)
 

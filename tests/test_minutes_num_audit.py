@@ -59,6 +59,14 @@ def test_thousands_before_cjk_and_unit_gap():
     assert mna.prenorm("6，4 日前、3 人、1,5000") == "6，4 日前、3 人、1,5000"                    # 不是千分位、不是萬千百不動
 
 
+def test_range_dash_splits_numbers():
+    """「250–300M」(en dash) 原本黏成 250300M (12-20 .228 法文 7 場)；~、〜、— 同樣是範圍。"""
+    tr = "200 millions en juin, maintenant 250 à 300 millions en juillet"
+    assert mna.missing_numbers("- 200M in June, now 250–300M in July", tr, "fr")[1] == []
+    assert mna.missing_numbers("- 預算 30~40 萬", "預算三十到四十萬", "zh")[1] == []
+    assert mna.expand_k("200M、5 MB、3m") == "200000000、5 MB、3m"          # 大寫 M＝百萬；MB、小寫 m 不換
+
+
 def test_audit_and_language_from_fixture(tmp_path):
     _wj(tmp_path / "bt_ko_suite" / "e2e_a.json", {"fixture": "meeting_10min", "summary": "- 預算 500萬", "transcript": "預算兩百萬"})
     _wj(tmp_path / "x" / "e2e_b.json", {"fixture": "meeting_en_short", "summary": "- 30 seats", "transcript": "thirty seats"})
