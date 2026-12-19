@@ -67,6 +67,13 @@ def test_range_dash_splits_numbers():
     assert mna.expand_k("200M、5 MB、3m") == "200000000、5 MB、3m"          # 大寫 M＝百萬；MB、小寫 m 不換
 
 
+def test_wan_followed_by_digits():
+    """「5萬3135」＝53135 (12-20 .228 日文會議的中文紀要原本算成 500003135)。"""
+    assert mna.missing_numbers("- 家賃平均5萬3135日圓", "家賃の平均は5万3135円です", "ja")[1] == []
+    assert mna.missing_numbers("- 月薪 53,133日圓", "平均は5万3133円", "ja")[1] == []
+    assert mna.prenorm("5萬300、5萬3千、2萬 人") == "50300、5萬3千、2萬 人"          # 後面接千／萬不換
+
+
 def test_audit_and_language_from_fixture(tmp_path):
     _wj(tmp_path / "bt_ko_suite" / "e2e_a.json", {"fixture": "meeting_10min", "summary": "- 預算 500萬", "transcript": "預算兩百萬"})
     _wj(tmp_path / "x" / "e2e_b.json", {"fixture": "meeting_en_short", "summary": "- 30 seats", "transcript": "thirty seats"})

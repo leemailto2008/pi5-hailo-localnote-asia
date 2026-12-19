@@ -61,8 +61,13 @@ _THOUSANDS = re.compile(r"(?<=\d)[,，](?=\d{3}(?!\d))")
 _UNIT_GAP = re.compile(r"(?<=\d)[ \t\u00a0\u3000]+(?=[萬万億亿千百])")
 
 
+# (3)「5萬3135」(萬後面直接接阿拉伯數字) scoring 換成 500003135；先算成 53135 (12-20 .228 日文會議的中文紀要 2 場)
+_WAN_DIGITS = re.compile(r"(?<![\d.])(\d+)[萬万](\d{1,4})(?![\d.萬万億亿千百])")
+
+
 def prenorm(text: str) -> str:
-    return _UNIT_GAP.sub("", _THOUSANDS.sub("", text))
+    t = _UNIT_GAP.sub("", _THOUSANDS.sub("", text))
+    return _WAN_DIGITS.sub(lambda m: str(int(m.group(1)) * 10000 + int(m.group(2))), t)
 
 
 def nums(text: str) -> set:
