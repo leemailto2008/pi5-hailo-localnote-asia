@@ -6,7 +6,7 @@
 這條路徑沒有用到 OpenCC (yue_colloquial 只在說明裡提到 s2twp)，所以沒有 importorskip。
 
 性質與出處 (D# ＝ docstring)：
-- D1 yue_colloquial 模組說明：語系 yue 一律換；zh、ja、ko、en 等其他語系原樣回傳；auto 看粵語專用字夠不夠多。
+- D1 yue_colloquial 模組說明：語系 yue 一律換；ja、ko、en 等其他語系原樣回傳 (12-20 起 zh／auto 會經 zh_text 修「待辦事項市／X方面，決議試」的「是」，Mac P224 R5)；auto 看粵語專用字夠不夠多。
   「只換『系』一個字，其他字一律不動；做兩次結果相同」。例外詞 KEEP_WORDS 的「系」照留；KEEP_UNLESS_BEFORE 的詞
   前一個字是表裡的字時不算例外。P172c：剩反、傾反、總結反 (後面不是 思省饋應映對覆而)、講反聲 換回「返」；
   「擺反」和單獨的「講反」(講反咗) 不收。

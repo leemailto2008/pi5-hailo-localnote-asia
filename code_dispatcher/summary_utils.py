@@ -3217,7 +3217,7 @@ def drop_recap_echo_bullets(md: str) -> str:
 # 一條裡塞了好幾條「標籤：內容」(「- 萬市活動：45 萬 - 客戶訂單：200 臺 - 教育訓練：20 人」，模型沒換行)：最後定稿時在「 - 標籤：」前換行。
 # 只是換行，不改選哪些條目 (12-20 試過在選條目前拆：拆出來的片段多佔名額、擠掉別的議題，.228 625 場有 1 場變差 → 改成定稿才拆)。
 # 前面是數字的「10 - 20」不拆；只有標籤沒內容的片段 (「- 公安：」) 拿掉。.228 已存紀要 625 場有 14 場這樣。
-_GLUED_ITEM_RE = re.compile(r"(?<!\d)\s+-\s+(?=[^\s|：:\-]{1,12}[：:])")
+_GLUED_ITEM_RE = re.compile(r"(?<!\d)\s+-\s+(?=(?![\d０-９])[^\s|：:\-]{1,12}[：:](?!//))")   # 標籤不是時間／比分 (數字開頭)、不是網址 (Mac P224 低3)
 _EMPTY_LABEL_RE = re.compile(r"^[^：:]{1,12}[：:]\s*$")
 
 
@@ -3246,7 +3246,9 @@ def split_glued_bullets(md: str) -> str:
 # 待辦事項欄只寫到話題的「上線測試的部分」(逐字稿「…上線測試的部分請楊工程師安排」，事項取了前半句)：定稿時去掉「的部分／這部分／方面」。
 # 只改最後的字，不改挑哪幾列 (12-20 試過在抽待辦時就改寫，事項文字影響後面挑列，630 場有 35 場別的待辦列被換掉 → 改成定稿才改)。
 # .228 已存紀要 630 場有 34 場 39 格 (37 格「上線測試的部分」)。
-_TODO_TOPIC_TAIL_RE = re.compile(r"^(.{2,}?)(?:的部分|這部分|方面)$")
+_TODO_TOPIC_TAIL_RE = re.compile(r"^(.{2,}?)(?:的部分|方面)$")
+# 「補齊缺少的部分」「修改報告不足的部分」「刪除重複的部分」：「的部分」是受詞，不去 (Mac P224 低4；「確認這部分」也是，所以「這部分」不去)
+_TODO_OBJECT_TAIL = "少足複下餘漏誤改增他出缺完好錯多夠到"
 
 
 def tidy_todo_topic_items(md: str) -> str:
@@ -3260,6 +3262,8 @@ def tidy_todo_topic_items(md: str) -> str:
         if st.startswith("|") and not set(st) <= set("|-: "):
             cells = st.strip("|").split("|")
             mt = _TODO_TOPIC_TAIL_RE.match(cells[0].strip()) if cells else None
+            if mt and cells[0].strip().endswith("的部分") and mt.group(1)[-1] in _TODO_OBJECT_TAIL:
+                mt = None
             if mt and cells[0].strip() not in _TODO_HEADER_ECHO:
                 cells[0] = f" {mt.group(1)} "
                 l, changed = "|" + "|".join(cells) + "|", True
@@ -3284,11 +3288,20 @@ def drop_todo_item_redundancy(md: str) -> str:
         if len(cells) >= 3 and cells[0].strip() not in _TODO_HEADER_ECHO:
             item, owner, when = cells[0].strip(), cells[1].strip(), cells[2].strip()
             new = item
-            if _CJK_ANY_RE.search(owner) and new.startswith(owner) and len(new) - len(owner) >= 2:
-                new = new[len(owner):].lstrip("：:，, ")
+            rest = new[len(owner):] if owner else ""
+            # 負責人後面接「的／門／之／們」是詞的一部分 (王經理的簡報、工程部門)；剩幾個字在去掉冒號之後才算 (Mac P224 低2)
+            if _CJK_ANY_RE.search(owner) and new.startswith(owner) and rest[:1] not in ("的", "門", "之", "們") \
+                    and len(rest.lstrip("：:，, ")) >= 2:
+                new = rest.lstrip("：:，, ")
+            if len(new.lstrip("：:，, ")) >= 2:      # 事項開頭的標點 (「：是訂單調貨」) 去掉
+                new = new.lstrip("：:，, ")
             base = re.sub(r"(?:之前|以前|前)$", "", when)
-            if _CJK_ANY_RE.search(new) and len(base) >= 2 and base not in ("-", "—", "無", "待定"):
-                cut = re.sub(r"(?:在|於)?\s*" + re.escape(base) + r"\s*(?:之前|以前|前)?", "", new, count=1).strip("：:，, ")
+            # 時間要有邊界：前面不是數字／斜線，後面不是日期的延續 (下週「一」、12月「份」、10/1「5」)；出現兩次以上不動 (不冪等，P224 R3)
+            when_rx = re.compile(r"(?:在|於)?\s*(?<![\d/])" + re.escape(base)
+                                 + r"(?![\d０-９一二三四五六日天月號份底初中旬年/\-~～.])\s*(?:之前|以前|前)?")
+            if _CJK_ANY_RE.search(new) and len(base) >= 2 and base not in ("-", "—", "無", "待定") \
+                    and len(when_rx.findall(new)) == 1:
+                cut = when_rx.sub("", new, count=1).strip("：:，, ")
                 if len(cut) >= 2:
                     new = cut
             if new != item:
@@ -3328,7 +3341,8 @@ def drop_duplicate_bullets(md: str) -> str:
             continue
         lines = m.group(2).split("\n")
         items = [l for l in lines if l.strip().startswith("- ")]
-        key = lambda l: re.sub(r"[\s，,。.、：:；;]", "", l.strip()[2:]).lower()
+        # 數字之間的「.」留著 (Mac P224 R2：「工時：1.5 小時」和「工時：15 小時」原本 key 相同、被當重複拿掉)
+        key = lambda l: re.sub(r"[\s，,。、：:；;]|(?<!\d)\.|\.(?!\d)", "", l.strip()[2:]).lower()
         # 依位置判斷：同一個 key 第一次出現的留下，後面的 (含前面段落已經寫過的) 拿掉。
         # S18 fuzz：原本記「已刪過的行文字」，同一條重複 3 次只刪 1 次，而且刪的是第一條
         drop, local = set(), set()

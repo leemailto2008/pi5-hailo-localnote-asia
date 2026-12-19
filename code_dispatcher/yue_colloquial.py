@@ -151,6 +151,7 @@ def fix_for_language(text: str, language: str, sv_lang: str = "") -> str:
     """language＝語音語系設定 (asr_language)：yue 一律修；auto 只修判成粵語的段 (auto_reason)；
     ms 把印尼文拼法改回馬來西亞拼法 (ms_spelling，12-14)；ja (auto 時看得出是日文的段) 拿掉字之間的空白 (ja_text，12-14)；
     ko (auto 時有諺文的段) 標點後面補空白 (ko_text，12-14)；
+    zh／auto (不是日韓文的段) 修「待辦事項市／X方面，決議試／，負責人事許經理」的「是」(zh_text，12-20)；
     其他語系原樣回傳。"""
     if language == "ms":
         from ms_spelling import ms_spelling_fix
