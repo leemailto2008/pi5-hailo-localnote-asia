@@ -493,6 +493,22 @@ def _alt_npu_mode() -> bool:
     return not shared_group() and llm_backend.HAILO_KEEP_ALIVE > 0
 
 
+# P223 #2：開錄預載的 hold(600, warm) 和上一場收尾的 hold(None) 誰先做沒有保證 (stt_worker._lock 不是先到先得)。
+# 兩邊都在這把鎖裡做、預載每次加序號；收尾只在序號沒變 (之後沒有新的預載) 而且沒有新一場時才 hold(None)。
+_GUARD_HOLD_LOCK = threading.Lock()
+_GUARD_HOLD_SEQ = [0]
+
+
+def _reset_lang_guard_hold(owner: Any, seq: int) -> bool:
+    """上一場收尾：之後沒有新的開錄預載 (序號沒變)、owner 也沒有新一場的 guard 時，stt_worker 閒置改回預設。回傳有沒有做。"""
+    from stt_worker import stt_worker
+    with _GUARD_HOLD_LOCK:
+        if _GUARD_HOLD_SEQ[0] != seq or getattr(owner, "_lang_guard", None) is not None:
+            return False
+        stt_worker.hold(None)
+        return True
+
+
 def _warm_whisper_for_lang_guard(guard: Any = None, tries: int = 6, wait_s: float = 3.0) -> bool:
     """SenseVoice＋語系自動錄音開始：Whisper 閒置不放開 NPU (LANG_GUARD_HOLD_SEC) 並先載好。
     輪流模式的 LLM 是在背景執行緒卸的 (_release_llm_for_recording)，剛開錄時 NPU 可能還被 hailo-ollama 拿著 → 開不了就每 wait_s 秒再試，
@@ -504,9 +520,12 @@ def _warm_whisper_for_lang_guard(guard: Any = None, tries: int = 6, wait_s: floa
             if getattr(guard, "tail_only", False):   # P221 #4：錄音已結束 (錄完已 hold(None))，別再用 hold(600) 蓋回去
                 print("[MeetingMinutes] 錄音已結束，不再重試先載 Whisper")
                 return False
-            if stt_worker.hold(LANG_GUARD_HOLD_SEC, warm=True):
-                if getattr(guard, "tail_only", False):   # 載好的同時錄音剛結束：閒置改回預設
+            with _GUARD_HOLD_LOCK:
+                _GUARD_HOLD_SEQ[0] += 1
+                ok = stt_worker.hold(LANG_GUARD_HOLD_SEC, warm=True)
+                if ok and getattr(guard, "tail_only", False):   # 載好的同時錄音剛結束：閒置改回預設
                     stt_worker.hold(None)
+            if ok:
                 return True
             if i + 1 < tries:
                 time.sleep(wait_s)
@@ -1453,6 +1472,7 @@ class MeetingJobManager:
         """Sequential pipeline: Record (CPU exclusive) -> Transcribe (Whisper 4t) -> Summarize (Ollama)."""
         raw_ogg = os.path.join(AUDIO_CACHE_DIR, f"{job_id}.ogg")
         start_dt = datetime.now()
+        job_guard = None   # 這場自己的外語比對 guard (外層 finally 只收這個，P223 #1)
 
         try:
             # --- PHASE 1: Recording ---
@@ -1528,7 +1548,7 @@ class MeetingJobManager:
             live_expected = live_engine_for(live_asr_pref, asr_lang)
             # 外語比對 (SenseVoice 不支援的語言改用 Whisper 文字) 只在語系自動＋即時稿 SenseVoice 時做；Qwen3-ASR、Whisper 自己會判斷語言
             lang_guard = ForeignLangGuard() if asr_lang == "auto" and live_expected == "sensevoice" else None
-            self._lang_guard = lang_guard   # 外層 finally 用：早退路徑也要把 stt_worker 閒置改回預設 (P221 #5)
+            self._lang_guard = job_guard = lang_guard   # 外層 finally 用：早退路徑也要把 stt_worker 閒置改回預設 (P221 #5)
             foreign_retro_done = [False]    # 錄音中外語會議一成立就補換一次 (切片迴圈裡)
             # 輪流 NPU 模式 (switch.sh npu alt)：這場會用到 Whisper (即時稿 Whisper，或 auto 的外語比對) 才在錄音開始卸 LLM；
             # 即時稿在 CPU 上 (SenseVoice 固定語系、Qwen3-ASR) 時常駐的 4B 留著，錄完直接寫紀要 (省約 70 s 載入)。共用模式 release 不做事。
@@ -1701,7 +1721,9 @@ class MeetingJobManager:
                                         # (含每場前兩片先出 SenseVoice 字的那兩片) 換成 Whisper 的字；原本要錄完才換 (下面的 retro)，網頁前兩段一直是亂碼。
                                         # 錄完的 retro 照跑 (同一份文字，結果一樣)；開頭外語、後面改講中文的會議錄完時已不是外語模式，原本前兩段會一直留著。
                                         foreign_retro_done[0] = True
-                                        n_early = retro_foreign_segments(lang_guard, live_segments, live_seg_recs, clean_live_segment)
+                                        # P223 #4：只換外語模式成立前遺忘窗 (300 s) 內的段落；更早的單片誤判不跟著換 (錄完的 retro 照原本規則)
+                                        win_s = int(live_rec.get("s", 0) or 0) - int(lang_guard.window_sec() * 16000)
+                                        n_early = retro_foreign_segments(lang_guard, live_segments, live_seg_recs, clean_live_segment, min_s=win_s)
                                         if n_early:
                                             curr_preview = live_segments[0]
                                             for k in range(1, len(live_segments)):
@@ -2379,12 +2401,14 @@ class MeetingJobManager:
                 self._live_tr.resume()   # 沒走到紀要的路徑 (不出紀要、例外)：別讓即時翻譯一直停著
             # P221 #5：取消／找不到麥克風／例外這些早退路徑走不到錄完的 hold(None)，stt_worker 閒置會停在 LANG_GUARD_HOLD_SEC。
             # 這裡一律改回預設 (正常路徑多做一次無妨)；tail_only 讓還在重試的開錄預載停手 (見 _warm_whisper_for_lang_guard)。
-            guard_done = getattr(self, "_lang_guard", None)
-            if guard_done is not None:
-                guard_done.tail_only = True
-                self._lang_guard = None
-                from stt_worker import stt_worker as _stt
-                threading.Thread(target=lambda: _stt.hold(None), daemon=True, name="stt-hold-reset").start()
+            # P223 #1：只收這場自己的 guard (job_guard)；舊一場的 finally 晚到時，self._lang_guard 可能已經是新一場的，不能動它。
+            # P223 #2：背景 hold(None) 執行時再看一次，新一場已經開錄 (self._lang_guard 有值) 就不做，免得蓋掉新一場的 hold(600)。
+            if job_guard is not None:
+                job_guard.tail_only = True
+                if getattr(self, "_lang_guard", None) is job_guard:
+                    self._lang_guard = None
+                    seq = _GUARD_HOLD_SEQ[0]
+                    threading.Thread(target=_reset_lang_guard_hold, args=(self, seq), daemon=True, name="stt-hold-reset").start()
 
     async def regenerate(self, owner: Optional[Dict[str, Any]] = None) -> str:
         """Regenerate meeting summary from existing transcript without recording again."""

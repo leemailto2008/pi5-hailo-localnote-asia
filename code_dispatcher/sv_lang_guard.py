@@ -101,6 +101,10 @@ class ForeignLangGuard:
     def foreign_mode(self) -> bool:
         return self._memory.dominant() == "foreign"
 
+    def window_sec(self) -> float:
+        """投票的遺忘窗 (秒)：外語模式只看這段時間內的票 (LanguageMemory.forget_sec)。"""
+        return float(self._memory.forget_sec)
+
     def should_probe(self, sv_lang: str) -> bool:
         if not ENABLED:
             return False
@@ -150,7 +154,7 @@ class ForeignLangGuard:
 
 
 def retro_foreign_segments(guard: Optional["ForeignLangGuard"], segments: List[str], recs: Sequence[Dict[str, Any]],
-                           clean: Callable[[str], str]) -> int:
+                           clean: Callable[[str], str], min_s: Optional[int] = None) -> int:
     """錄音結束時這場是外語會議 (guard.foreign_mode())：前面比對過 (rec 有 wtext)、判成外語、但當時還不夠多數沒換的段落，
     就地換成 Whisper 的文字 (clean 是即時稿用的清理)。回傳換了幾段；不是外語會議或沒有這種段落時不動。
     segments 與 recs 一一對應 (meeting_minutes 的 live_segments／live_seg_recs)。"""
@@ -160,6 +164,8 @@ def retro_foreign_segments(guard: Optional["ForeignLangGuard"], segments: List[s
     for k, rec in enumerate(recs):
         w = rec.get("wtext")
         if k >= len(segments) or not w or rec.get("src") != "sv" or rec.get("use") == "whisper":
+            continue
+        if min_s is not None and int(rec.get("s", 0) or 0) < min_s:   # 錄音中補換只看遺忘窗內的段落 (P223 #4)
             continue
         if whisper_verdict(rec.get("lang", ""), rec.get("text", ""), w) != "foreign":
             continue

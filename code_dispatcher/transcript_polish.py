@@ -359,6 +359,34 @@ def revert_common_word_edits(src: str, dst: str, freq: Callable[[str], int],
     return "".join(out), n
 
 
+def revert_common_word_edits_aligned(src: str, dst: str, freq: Callable[[str], int],
+                                     common: int = CSC_COMMON_FREQ) -> Tuple[str, int]:
+    """revert_common_word_edits 的「長度可以不同」版 (LLM 修同音字會收 ≤1 字補字，P223 #3)：等長照原函式；不等長時照 edit_opcodes
+    對齊，只看等長的替換塊，逐字用原文的鄰字組 2 字詞判斷 (原詞是常用詞、新的 2 字 (新字＋修改後的鄰字) 不是詞 → 退回這個字)。"""
+    if len(src) == len(dst) or src == dst:
+        return revert_common_word_edits(src, dst, freq, common)
+    out, n = list(dst), 0
+    for tag, i1, i2, j1, j2 in edit_opcodes(src, dst):
+        if tag != "replace" or (i2 - i1) != (j2 - j1):
+            continue
+        for off in range(i2 - i1):
+            i, j = i1 + off, j1 + off
+            a, c = src[i], dst[j]
+            if a == c or not _HAN_RE.match(a):
+                continue
+            for lo, nb_j in ((i - 1, j - 1), (i, j + 1)):
+                if lo < 0 or lo + 2 > len(src) or nb_j < 0 or nb_j >= len(dst):
+                    continue
+                old_w = src[lo:lo + 2]
+                new_w = (dst[nb_j] + c) if lo == i - 1 else (c + dst[nb_j])
+                if not (_HAN_RE.match(old_w[0]) and _HAN_RE.match(old_w[1])):
+                    continue
+                if freq(old_w) >= common and freq(new_w) <= 0:
+                    out[j], n = a, n + 1
+                    break
+    return "".join(out), n
+
+
 def accept_homophone_edits(src: str, dst: str,
                            protected: Sequence[Tuple[int, int]] = (), positional: bool = False) -> Tuple[str, Dict[str, int]]:
     """把模型的校對全文 dst 對齊原文 src（difflib），只收「修同音字與漏字」，其餘位置保留原文：
@@ -545,7 +573,7 @@ async def _run_fix(chunk: str, stats: Dict[str, Any], should_stop: Optional[Call
     # 12-19：MacBERT 那條 (12-04) 的常用詞保護也套到 LLM 修同音字 — BIG_CHANGE_STATUS 已知限制「行成」被改成「形成」(同音但不合語意，
     # accept_homophone_edits 只看同音收)。改掉的字和鄰字組成的原詞是常用詞、新的 2 字不是詞 → 退回；「百分之＋數字」也不動。
     if CSC_PROTECT_WORDS == "jieba" and (freq := _word_freq()) is not None:
-        new_chunk, reverted = revert_common_word_edits(chunk, new_chunk, freq)
+        new_chunk, reverted = revert_common_word_edits_aligned(chunk, new_chunk, freq)   # 有 1 字補字也檢查 (P223 #3)
         stats["accepted_edits"] -= reverted
         stats["rejected_edits"] += reverted
     return new_chunk
