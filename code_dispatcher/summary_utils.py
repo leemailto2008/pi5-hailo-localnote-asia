@@ -3243,6 +3243,30 @@ def split_glued_bullets(md: str) -> str:
     return out
 
 
+# 待辦事項欄只寫到話題的「上線測試的部分」(逐字稿「…上線測試的部分請楊工程師安排」，事項取了前半句)：定稿時去掉「的部分／這部分／方面」。
+# 只改最後的字，不改挑哪幾列 (12-20 試過在抽待辦時就改寫，事項文字影響後面挑列，630 場有 35 場別的待辦列被換掉 → 改成定稿才改)。
+# .228 已存紀要 630 場有 34 場 39 格 (37 格「上線測試的部分」)。
+_TODO_TOPIC_TAIL_RE = re.compile(r"^(.{2,}?)(?:的部分|這部分|方面)$")
+
+
+def tidy_todo_topic_items(md: str) -> str:
+    """待辦表的事項格「X的部分／X方面」→「X」(X 至少 2 字)；表頭、分隔列、其他段不動。"""
+    m = _minutes_section(md or "", "待辦")
+    if not m:
+        return md
+    out, changed = [], False
+    for l in m.group(2).split("\n"):
+        st = l.strip()
+        if st.startswith("|") and not set(st) <= set("|-: "):
+            cells = st.strip("|").split("|")
+            mt = _TODO_TOPIC_TAIL_RE.match(cells[0].strip()) if cells else None
+            if mt and cells[0].strip() not in _TODO_HEADER_ECHO:
+                cells[0] = f" {mt.group(1)} "
+                l, changed = "|" + "|".join(cells) + "|", True
+        out.append(l)
+    return md if not changed else md[:m.start(2)] + "\n".join(out) + md[m.end(2):]
+
+
 def drop_duplicate_bullets(md: str) -> str:
     """摘要與決議寫了同一條 (去掉標點空白後相同) 時拿掉後面那條；該段因此變空時保留。
     (c8cf7b6 en_short：「- Safety refresher by August 15, David responsible」摘要、決議各一條，e2e 重複條目 1)"""
