@@ -140,15 +140,21 @@ def quiet_boost_gain_db(audio: "np.ndarray") -> Optional[float]:
     hi = 10 ** (hi_db / 20) if hi_db is not None else SILENCE_RMS
     if not (QUIET_FLOOR_RMS <= rms < hi):
         return None
-    sp = speech_seconds(audio)
+    peak = float(np.max(np.abs(audio)))
+    if peak <= 0:
+        return None
+    # 12-19：VAD 在「放大到峰值 QUIET_TARGET_PEAK 後」的音訊上判斷 (PI5_WHISPER_QUIET_VAD_ON_GAIN=0／false／off／no 改回原始音訊)。
+    # 已知限制 #18 (11-14)：小聲錄音 (母帶平均 −62 dB) 選 Whisper 即時稿時整段沒字 — 102 片在 −70～−55，原始音訊 Silero VAD 只有 1 片
+    # 語音佔 3 成以上 (放大後 29 片)，其餘不放大、被 SILENCE_RMS 擋。.228 重放：那份 有字片 0→44、cer_num 1.0→0.82；
+    # USB／藍牙中文各 2 份、檔案 meeting_10min 逐片輸出不變 (.cc_scratch/verify/vadg_1219.md)。
+    vad_in = audio if env_off("PI5_WHISPER_QUIET_VAD_ON_GAIN") \
+        else np.clip(audio * (QUIET_TARGET_PEAK / peak), -1.0, 0.999999).astype(np.float32)
+    sp = speech_seconds(vad_in)
     if not sp:
         return None
     ratio = 0.0 if env_off("PI5_WHISPER_QUIET_MIN_SPEECH_RATIO") else _env_float("PI5_WHISPER_QUIET_MIN_SPEECH_RATIO")
     ratio = QUIET_MIN_SPEECH_RATIO if ratio is None else ratio
     if ratio > 0 and sp / (audio.size / 16000) < ratio:
-        return None
-    peak = float(np.max(np.abs(audio)))
-    if peak <= 0:
         return None
     gain_db = 20 * np.log10(QUIET_TARGET_PEAK / peak)
     cap = _env_float("PI5_WHISPER_QUIET_MAX_GAIN_DB")
