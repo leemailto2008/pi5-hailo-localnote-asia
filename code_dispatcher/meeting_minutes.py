@@ -1529,6 +1529,7 @@ class MeetingJobManager:
             # 外語比對 (SenseVoice 不支援的語言改用 Whisper 文字) 只在語系自動＋即時稿 SenseVoice 時做；Qwen3-ASR、Whisper 自己會判斷語言
             lang_guard = ForeignLangGuard() if asr_lang == "auto" and live_expected == "sensevoice" else None
             self._lang_guard = lang_guard   # 外層 finally 用：早退路徑也要把 stt_worker 閒置改回預設 (P221 #5)
+            foreign_retro_done = [False]    # 錄音中外語會議一成立就補換一次 (切片迴圈裡)
             # 輪流 NPU 模式 (switch.sh npu alt)：這場會用到 Whisper (即時稿 Whisper，或 auto 的外語比對) 才在錄音開始卸 LLM；
             # 即時稿在 CPU 上 (SenseVoice 固定語系、Qwen3-ASR) 時常駐的 4B 留著，錄完直接寫紀要 (省約 70 s 載入)。共用模式 release 不做事。
             llm_released = [False]
@@ -1695,6 +1696,17 @@ class MeetingJobManager:
                                         curr_preview = clean_t
                                     else:
                                         curr_preview = curr_preview + live_join_sep(live_segments[-2], clean_t, asr_lang) + clean_t
+                                    if lang_guard is not None and not foreign_retro_done[0] and lang_guard.foreign_mode():
+                                        # 12-19：外語會議一成立 (通常是第 3 個要比對的片) 就把前面比對過、判成外語但當時還沒換的段落
+                                        # (含每場前兩片先出 SenseVoice 字的那兩片) 換成 Whisper 的字；原本要錄完才換 (下面的 retro)，網頁前兩段一直是亂碼。
+                                        # 錄完的 retro 照跑 (同一份文字，結果一樣)；開頭外語、後面改講中文的會議錄完時已不是外語模式，原本前兩段會一直留著。
+                                        foreign_retro_done[0] = True
+                                        n_early = retro_foreign_segments(lang_guard, live_segments, live_seg_recs, clean_live_segment)
+                                        if n_early:
+                                            curr_preview = live_segments[0]
+                                            for k in range(1, len(live_segments)):
+                                                curr_preview += live_join_sep(live_segments[k - 1], live_segments[k], asr_lang) + live_segments[k]
+                                            print(f"[MeetingMinutes] 外語會議成立：前面 {n_early} 段改用 Whisper 的文字 (錄音中)")
                                     self.status.transcript = curr_preview
                                     self.status.transcript_live = curr_preview
                                     self.status.metrics["stt_chars"] = len(curr_preview.replace("\n", "").strip())
