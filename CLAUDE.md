@@ -108,6 +108,10 @@
   - 錄音進行中（`is_recording == True`），**絕對禁止**在背景啟動 faster-whisper 或 CTranslate2 等 CPU/矩陣計算密集模型。OpenMP 多核心運算會引起記憶體匯流排與 CPU 爭搶，導致 `wireplumber` 錯過 7.5ms 時間窗口，噴發大量 `spa.bluez5.source.sco: decode failed: -3` 造成嚴重視訊碎裂與斷流。
   - **解決方案:** 錄音期間將 CPU 0/1 與記憶體頻寬 100% 獨占保留給音訊守護行程；待錄音結束退出 ffmpeg 後，再釋放全 4 核心（`cpu_threads=4`）進行高精度全軌 STT。
   - **2026-11-13 例外（實測）：** 即時稿 SenseVoice（`sv_worker`，綁 CPU 2、3、nice 10、2 執行緒）錄音中跑，藍牙 CVSD 10 分封包到達 99.9%、補靜音 0.1%（Whisper 100.0%／0.0%），沒變差，所以放行。**12-07 起 Qwen3-ASR 即時稿 (qwen_worker，同樣綁 CPU 2、3、nice 10、2 執行緒) 也是錄音中的 CPU 推論**：0.6B 藍牙 10 分封包到達 99.9%、decode failed 0 (`tools/qwen_asr/README.md`)；1.7B 當即時稿在藍牙 12-17 量過一次 (中文 10 分)：封包到達 99.9%、補靜音 0.1%、cer_num 潤稿後 1.21%，1 分平均負載最高 2.7、61 °C，但錄完還要等 1000 s 才轉完即時稿 (約 1.7 倍時長) → 不傷藍牙，只是太慢；沒有像 `PI5_LIVE_SV_ON_BT` 的開關 (12-10 P145 文件 #5)。其他 CPU 推論（faster-whisper、高精度稿、MacBERT、評估）錄音中仍禁止。
+  - **SenseVoice＋語系自動的外語比對 (sv_lang_guard) 不讓第一段字等 Whisper (12-19，1ac4234／319fffb／3c8430e)**：SenseVoice 標 <|en|>／<|yue|> 的片要用 Whisper 比對，
+    原本同步等 → 英文會議第一段字約 12 s。現在每場前 2 個要比對的片先出 SenseVoice 的字 (前兩票本來不可能換字，foreign_mode 要 ≥3 票)，第 3 個要比對的片再補比對＋當場比對；
+    已判外語、錄音尾端不跳 (Mac P221 #1)。開錄先載 Whisper、錄音中閒置不放開 NPU (`stt_worker.hold`，`PI5_LANG_GUARD_HOLD_SEC`＝600；錄完／早退改回預設 10 s)，原本一場重載 4 次。
+    .228 檔案直送 SV＋auto：en_short 第一段字 12.4→0.5 s、英法中逐字稿不變 (法文錄完照樣補換開頭 2 段)。
   - **即時稿 SenseVoice／Qwen3-ASR 某片失敗時不退到 CPU (12-15，`voice_pipeline._live_npu_fallback`)**：原本那片走 `speech_to_text`，NPU 不能用就退到 CPU faster-whisper small；
     輪流模式下即時稿是 SenseVoice／Qwen3-ASR 時 LLM 整場占著 NPU，一定退到 CPU (.229 12-14 阿拉伯文藍牙 30 分 qwen06 有 8 片，同事回報「有 whisper-small、語系混英文」)。
     現在只試 Hailo Whisper，不能用就這片不出字 (ASR 欄「略過（…錄音中不改用 CPU 辨識）」)。.228 驗證：錄音中砍 qwen_asr_serve 兩次 → Qwen 25 段、略過 2 段、沒有 CPU。
@@ -276,6 +280,8 @@
   `PI5_WHISPER_QUIET_MAX_RMS_DB` 設放大上限 (沒設＝−55，原本行為)；−35 幾乎只動到 USB (外語母帶每 5 秒窗：USB 526／533 在 −55～−35，藍牙 260／262、檔案 270／271 在 −30 以上；中文 10 分藍牙重放逐字相同)。
   USB 中文 10 分兩份單場 −0.40／−0.86，但外語 9 份 × 原音＋4 擾動 (`.cc_scratch/verify/matrix_1217.md`) 粵語兩份方向相反 (yue_talk 4／5 變差)、韓法西英持平 → **預設不改**，開關留給之後實驗。
   前處理 (afftdn 降噪、帶通 300–3400、濾 1k／2k) 藍牙＋USB 4 份都沒有一致變好 (降噪平均 +3.07 點)，不用。
+  **小聲放大的 VAD 看放大後的音訊 (12-19，fae64db)**：原本 VAD 看原始音訊，小聲錄音 (母帶平均 −62 dB) 幾乎判不出語音 → 不放大 → 選 Whisper 時整段沒字；
+  改成看放大到峰值 0.5 後 (放大量不變)：那份 有字片 0→44、cer 1.00→0.82；USB／藍牙中文各 2 份、檔案 10 分逐片不變。`PI5_WHISPER_QUIET_VAD_ON_GAIN=0` 改回。
 - **改 STT 後處理先掃 .228 全部原始輸出**：`tools/risk_options_replay.py` 或 `.cc_scratch/hailo550/postproc_diff.py`，根目錄
   /home/pi/hailo550、/home/pi/ln_e2e、/home/pi/fleurs (約 3,665 片；只讀 *.live_whisper.json 的 wraw 會漏掉 raws／raw 欄位的實錄片)。
   別把 pytest 暫存放在這些目錄底下 (會混進測試資料)。
