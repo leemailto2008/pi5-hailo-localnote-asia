@@ -241,8 +241,7 @@ def test_backfill_happens_in_one_slice(m, monkeypatch):
 # 2. DEFER_MAX 是「每一批」不是「每一場」：Whisper 還沒載好時，補完一批又重新開始跳過 (strict xfail)
 # =====================================================================================================================
 
-@pytest.mark.xfail(strict=True, reason="P221 #1：defer() 只看 len(_pending)，take_pending() 清空後又能跳過 → 沒載好時每 3 片只有 1 片當場比對；"
-                                      "已判外語會議 (foreign_mode) 的第 4、5 片即時稿出 SenseVoice 的亂碼，原本是 Whisper 的字 (錄完 retro 才補回)")
+# P221 #1：12-19 localnote@pc 已修，strict xfail 拿掉
 def test_defer_cap_is_per_meeting_live_text(m, monkeypatch):
     new, old = _both(m, monkeypatch, ["de"] * 6, ready_at=None)
     assert old.live == [DE_SV, DE_SV, DE_WH, DE_WH, DE_WH, DE_WH]
@@ -251,8 +250,7 @@ def test_defer_cap_is_per_meeting_live_text(m, monkeypatch):
     assert new.live == old.live                         # 實際 [DE_SV, DE_SV, DE_WH, DE_SV, DE_SV, DE_WH]
 
 
-@pytest.mark.xfail(strict=True, reason="P221 #1：外語會議尾端 (tail_only) Whisper 還沒載好時，最後一片照樣 defer，之後不會再有比對 → "
-                                      "永遠不補、切片紀錄沒有 wtext，retro_foreign_segments 也換不了 → 最終逐字稿留 SenseVoice 的亂碼 (原本是 Whisper 的字)")
+# P221 #1：12-19 localnote@pc 已修，strict xfail 拿掉
 def test_defer_cap_is_per_meeting_final_text(m, monkeypatch):
     new, old = _both(m, monkeypatch, ["de"] * 4, ready_at=None, tail_from=3)
     assert old.final[3] == DE_WH
@@ -308,8 +306,7 @@ def test_warm_sets_ready_even_on_unexpected_exception(m, mm, monkeypatch):
     assert mm._warm_whisper_for_lang_guard.__defaults__[:1] == (None,)   # guard 可省略 (舊呼叫法)
 
 
-@pytest.mark.xfail(strict=True, reason="P221 #4：錄完的 hold(None) (meeting_minutes 1939 行) 沒等開錄預載做完；預載還在重試時 "
-                                      "(短錄音、輪流模式 NPU 還被 LLM 拿著)，下一次重試的 hold(LANG_GUARD_HOLD_SEC, warm=True) 蓋掉 → 錄完閒置仍是 600 s，還可能錄完才載入 Whisper")
+# P221 #4：12-19 localnote@pc 已修，strict xfail 拿掉
 def test_hold_none_at_end_is_not_overtaken_by_warm_retry(m, mm, monkeypatch):
     state = {"idle": "default", "calls": []}
 
@@ -339,8 +336,7 @@ def _pipeline_worker_src():
     return src, fn
 
 
-@pytest.mark.xfail(strict=True, reason="P221 #5：取消 (1914–1919 行 return)、找不到麥克風 (1923–1928 行 return)、例外這幾條早退路徑不會走到 "
-                                      "1939 行的 hold(None)，外層 finally (2353 行起) 也沒有 → stt_worker 閒置停在 600 s，直到下一場 SV＋auto 錄完")
+# P221 #5：12-19 localnote@pc 已修，strict xfail 拿掉
 def test_early_exit_paths_restore_stt_idle(m):
     src, fn = _pipeline_worker_src()
     outer = next(n for n in fn.body if isinstance(n, ast.Try) and n.finalbody)
@@ -539,8 +535,7 @@ def test_child_hold_bad_idle_falls_back_to_default(child, payload):
 
 
 @needs_child
-@pytest.mark.xfail(strict=True, reason="P221 #7 (提醒)：子行程 hold 用 isinstance(sec, (int, float)) 判斷，bool 是 int → idle_sec=True 變成閒置 1 s；"
-                                      "warm 用 truthy 判斷，字串 \"false\" 也會先載入 Whisper (主行程目前只送 float／None 與 bool，沒踩到)")
+# P221 #7：12-19 localnote@pc 已修，strict xfail 拿掉
 @pytest.mark.parametrize("payload,want_idle,want_open", [({"idle_sec": True}, DEFAULT_IDLE, False),
                                                          ({"idle_sec": None, "warm": "false"}, DEFAULT_IDLE, False)],
                          ids=["idle_bool", "warm_str_false"])
@@ -550,9 +545,7 @@ def test_child_hold_rejects_non_number_idle_and_non_bool_warm(child, payload, wa
 
 
 @needs_child
-@pytest.mark.xfail(strict=True, raises=RuntimeError,
-                   reason="P221 #8 (低)：PI5_LANG_GUARD_HOLD_SEC=inf (想要「錄音中永不釋放」) → 子行程下一輪 select(timeout=inf) "
-                          "(Windows 路徑是 queue.get(timeout=inf)) OverflowError 沒接 → 子行程結束，剛載好的 Whisper 跟著沒了，下一次比對 RuntimeError (之後才重啟)")
+# P221 #8：12-19 localnote@pc 已修，strict xfail 拿掉
 @pytest.mark.parametrize("pipes", ["", "0"], ids=["select", "thread"])
 def test_child_survives_infinite_hold(child, pipes):
     w = child(pipes=pipes)
