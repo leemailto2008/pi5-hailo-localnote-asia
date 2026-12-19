@@ -76,7 +76,7 @@ from yue_colloquial import fix_for_language as yue_colloquial_fix_for_language
 from ms_spelling import ms_spelling_fix
 from summary_utils import (assemble_long_minutes, clean_summary_markdown, compact_notes, ensure_sections, fill_decisions_from_transcript,
                            cut_glued_topic_numbers, detect_language, drop_listed_todos_from_summary, drop_meeting_meta_bullets, drop_placeholder_items, drop_recap_echo_bullets,
-                           drop_duplicate_bullets, split_glued_bullets, tidy_todo_topic_items, drop_todo_item_redundancy,
+                           drop_duplicate_bullets, split_glued_bullets, tidy_todo_topic_items, drop_todo_item_redundancy, fix_decision_shi,
                            drop_unspoken_dates, drop_unspoken_years, expand_en_month_abbr, fill_missing_topics, fix_summary_weekdays,
                            prefer_transcript_terms, strip_topic_name_labels, is_japanese_text,
                            strip_unspoken_example_labels,
@@ -717,7 +717,8 @@ def post_process_minutes(raw_markdown: str, transcript: str) -> str:
     raw_markdown = _safe_post(split_glued_bullets, raw_markdown)   # 黏在同一行的「- A：x - B：y」換行 (12-20)
     raw_markdown = _safe_post(drop_duplicate_bullets, raw_markdown)   # 摘要與決議寫了同一條
     raw_markdown = _safe_post(tidy_todo_topic_items, raw_markdown)   # 待辦事項「上線測試的部分」→「上線測試」(12-20，挑完列才改字)
-    return _safe_post(drop_todo_item_redundancy, raw_markdown)   # 事項格重複的負責人／時間 (「李協理週五回報交期｜李協理｜週五」)
+    raw_markdown = _safe_post(drop_todo_item_redundancy, raw_markdown)   # 事項格重複的負責人／時間 (「李協理週五回報交期｜李協理｜週五」)
+    return _safe_post(fix_decision_shi, raw_markdown)   # 「決議試／室／市／師」→「決議是」(STT 同音字抄進紀要)
 
 
 def _safe_post(fn, md: str, *args, **kwargs) -> str:

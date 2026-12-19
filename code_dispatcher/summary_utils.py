@@ -3298,6 +3298,25 @@ def drop_todo_item_redundancy(md: str) -> str:
     return md if not changed else md[:m.start(2)] + "\n".join(out) + md[m.end(2):]
 
 
+# 「決議是」的「是」被聽成同音字 (「決議試替代料持續驗證」「決議室李協理出差新加坡」「決議市…」「決議師…」)，抄進紀要。
+# 「決議室／市／師」不成詞；「決議試」排除「試行／試辦／試用／試驗／試點」(決議試行三個月是對的)。.228 已存紀要 630 場 13 處 (12-20)。
+_DECISION_SHI_RE = re.compile(r"決議(?:[室市師]|試(?![行辦用驗點]))(?=[\u4e00-\u9fff\w])")
+
+
+def fix_decision_shi(md: str) -> str:
+    """摘要／決議段的條目裡「決議試／室／市／師X」→「決議是X」(定稿才改字)。"""
+    out = md or ""
+    for sec in ("摘要", "決議"):
+        m = _minutes_section(out, sec)
+        if not m:
+            continue
+        body = m.group(2)
+        new = "\n".join(_DECISION_SHI_RE.sub("決議是", l) if l.strip().startswith("- ") else l for l in body.split("\n"))
+        if new != body:
+            out = out[:m.start(2)] + new + out[m.end(2):]
+    return out
+
+
 def drop_duplicate_bullets(md: str) -> str:
     """摘要與決議寫了同一條 (去掉標點空白後相同) 時拿掉後面那條；該段因此變空時保留。
     (c8cf7b6 en_short：「- Safety refresher by August 15, David responsible」摘要、決議各一條，e2e 重複條目 1)"""
