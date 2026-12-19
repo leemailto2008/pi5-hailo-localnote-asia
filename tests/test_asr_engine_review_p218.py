@@ -43,7 +43,7 @@ DOC_TABLE = {   # 收音 → 欄位 → 語系
     "usb": {"3-7": {"zh", "auto", "en", "es"}, "split": {"yue", "ja", "ko", "fr", "ms", "ar"}, "nosplit": set()},
     "bt": {"3-7": {"zh", "auto", "yue", "ja", "ko", "ar"}, "split": set(), "nosplit": {"en", "fr", "es", "ms"}},
 }
-SV_LANGS_DOC = {"auto", "zh", "yue", "en", "ja", "ko"}   # 重點十二：SenseVoice＋fr／es／ms／ar 改用 Whisper
+SV_LANGS_DOC = {"auto", "zh", "yue", "en", "ja", "ko"}   # 重點十二：SenseVoice 不支援 fr／es／ms／ar (提案分支：法西阿依語系預設改 Qwen0.6B、ms 改 Whisper)
 
 
 def doc_column(kind, lang):
@@ -164,7 +164,7 @@ def test_doc_rows_still_in_claude_md():
     missing = [r for r in DOC_ROWS if r not in text]
     assert not missing, missing
     assert "SenseVoice、Qwen3-ASR 即時稿一律 4–9.5 s" in text
-    assert "SenseVoice＋fr／es／ms／ar" in text
+    assert "SenseVoice＋ms" in text   # 依語系預設 (提案分支)：法西阿改 Qwen0.6B，只剩馬來是「不支援改 Whisper」(P222 B-2)
 
 
 def test_doc_table_covers_every_language_once():

@@ -357,9 +357,7 @@ def test_b_ui_npu_resident_matches_backend(b, monkeypatch, tmp_path):
     assert not bad, f"{len(bad)} 組，例 {bad[:5]}"
 
 
-@pytest.mark.xfail(strict=True, reason="P222 B-1：選 SenseVoice＋法西阿、這台沒裝 Qwen3-ASR-0.6B 時，網頁提示寫「這個語音語系用 Hailo Whisper "
-                                       "辨識較準（實測），錄音改用它」；提案表上法西阿 Whisper 每種收音都比 Qwen0.6B 差，Whisper 只是退路 "
-                                       "(ui.html renderLiveAsr：langPick 時一律用 usedName 套「較準」，沒分出 pickOpt.unavailable)")
+# P222 B-1：12-19 localnote@pc 已修，strict xfail 拿掉
 def test_b_ui_note_does_not_call_fallback_better(b, monkeypatch, tmp_path):
     main = _main(monkeypatch, b)
     cases = [{"cfg": make_cfg(b, monkeypatch, main, "sensevoice", True, False, q17, True), "lang": lang}

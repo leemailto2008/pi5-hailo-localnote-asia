@@ -1950,7 +1950,8 @@ function renderLiveAsr(cfg) {
   const usedOpt = asrEngineOpt(cfg, used);
   const usedName = asrEngineName(cfg, used);
   let note = '';
-  if (langPick) note = `這個語音語系用 ${usedName} 辨識較準（實測），錄音改用它`;
+  if (langPick && used === langPick) note = `這個語音語系用 ${usedName} 辨識較準（實測），錄音改用它`;
+  else if (langPick) note = `這個語音語系建議用 ${asrEngineName(cfg, langPick)}，但這台不能用，錄音改用 ${usedName}`;   // P222 B-1：退路不寫「較準」
   else if (opt && opt.unavailable) note = `這台不能用 ${asrEngineName(cfg, liveAsr)}，錄音改用 ${usedName}`;
   else if (!langOk) note = `${asrEngineName(cfg, liveAsr)} 不支援這個語音語系，錄音改用 ${usedName}`;
   else if (opt && opt.slow) note = '⚠️ 比即時慢約 2 倍：即時稿會越錄越落後，錄完還要等它轉完（30 分鐘會議約多等 25 分鐘）';
