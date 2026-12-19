@@ -112,6 +112,7 @@
     原本同步等 → 英文會議第一段字約 12 s。現在每場前 2 個要比對的片先出 SenseVoice 的字 (前兩票本來不可能換字，foreign_mode 要 ≥3 票)，第 3 個要比對的片再補比對＋當場比對；
     已判外語、錄音尾端不跳 (Mac P221 #1)。開錄先載 Whisper、錄音中閒置不放開 NPU (`stt_worker.hold`，`PI5_LANG_GUARD_HOLD_SEC`＝600；錄完／早退改回預設 10 s)，原本一場重載 4 次。
     .228 檔案直送 SV＋auto：en_short 第一段字 12.4→0.5 s、英法中逐字稿不變 (法文錄完照樣補換開頭 2 段)。
+    外語模式一成立 (通常第 3 個要比對的片) 就在即時稿補換前面判外語的段落 (baa2a14；原本錄完才換，開頭外語後面中文的會議前兩段永遠不換)；補比對的票記那片當時的時間 (7108b2a)。
   - **即時稿 SenseVoice／Qwen3-ASR 某片失敗時不退到 CPU (12-15，`voice_pipeline._live_npu_fallback`)**：原本那片走 `speech_to_text`，NPU 不能用就退到 CPU faster-whisper small；
     輪流模式下即時稿是 SenseVoice／Qwen3-ASR 時 LLM 整場占著 NPU，一定退到 CPU (.229 12-14 阿拉伯文藍牙 30 分 qwen06 有 8 片，同事回報「有 whisper-small、語系混英文」)。
     現在只試 Hailo Whisper，不能用就這片不出字 (ASR 欄「略過（…錄音中不改用 CPU 辨識）」)。.228 驗證：錄音中砍 qwen_asr_serve 兩次 → Qwen 25 段、略過 2 段、沒有 CPU。
