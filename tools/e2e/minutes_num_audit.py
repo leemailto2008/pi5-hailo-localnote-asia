@@ -37,6 +37,9 @@ import scoring  # noqa: E402
 NUM = re.compile(r"(?<![\d.])\d+(?:\.\d+)?(?![\d.])")
 NORM_LANGS = ("ja", "ko", "yue", "en", "fr", "es", "ms", "ar")
 _SPLIT = re.compile(r"[，。、,\s/:：；;!?！？()（）\-]+")
+# 紀要 markdown 第一行是程式產生的標題 (meeting_minutes 組的「# 會議紀要 · 12-07 08:40 · 629 秒」)：日期、時間、秒數不是紀要內容，比對前拿掉
+# (12-19 .228 en_long 那場因此列出 07／08／40／629)
+_HEADER = re.compile(r"\A\s*#\s*(?:會議紀要|議事録|Meeting Minutes)\s*·[^\n]*(?:\n|\Z)")
 
 
 def nums(text: str) -> set:
@@ -54,7 +57,7 @@ def missing_numbers(summary: str, transcript: str, lang: str):
     t = scoring.lang_num_norm(lang)(transcript) if lang in NORM_LANGS else transcript
     # 逐字稿夾英文數字詞 (Whisper 阿拉伯文稿「تصل إلى 12 million」)：再做一次 en_num_norm，和紀要那邊一致
     tn = nums(_chunk_norm(scoring.en_num_norm(t)))
-    sn = nums(_chunk_norm(scoring.en_num_norm(summary)))
+    sn = nums(_chunk_norm(scoring.en_num_norm(_HEADER.sub("", summary, count=1))))
     return sn, sorted(n for n in sn if n not in tn and not re.fullmatch(r"20\d\d", n))
 
 

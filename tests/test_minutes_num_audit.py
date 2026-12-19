@@ -31,6 +31,17 @@ def test_year_ignored_and_unsupported_lang():
     assert mna.missing_numbers("- 5 Punkte", "fünf Punkte", "de") is None
 
 
+def test_generated_header_numbers_ignored():
+    """紀要第一行是程式產生的標題 (日期、時間、秒數)，不算紀要數字 (12-19 .228 en_long 列出 07／08／40／629)。"""
+    for head in ("# 會議紀要 · 12-07 08:40 · 629 秒", "# Meeting Minutes · 12-07 08:40 · 629 s", "# 議事録 · 12-07 08:40 · 629 秒"):
+        sn, miss = mna.missing_numbers(head + "\n\n## 摘要\n- 30 人參加", "三十人參加", "zh")
+        assert miss == [] and sn == {"30"}
+    _sn, miss = mna.missing_numbers("# 會議紀要 · 12-07 08:40 · 629 秒\n- 預算 500萬", "預算兩百萬", "zh")
+    assert miss == ["5000000"]                             # 標題下面的內容照樣檢查
+    _sn, miss = mna.missing_numbers("## 摘要\n# 會議紀要 · 629 秒", "", "zh")
+    assert miss == ["629"]                                 # 只拿開頭那一行
+
+
 def test_audit_and_language_from_fixture(tmp_path):
     _wj(tmp_path / "bt_ko_suite" / "e2e_a.json", {"fixture": "meeting_10min", "summary": "- 預算 500萬", "transcript": "預算兩百萬"})
     _wj(tmp_path / "x" / "e2e_b.json", {"fixture": "meeting_en_short", "summary": "- 30 seats", "transcript": "thirty seats"})
