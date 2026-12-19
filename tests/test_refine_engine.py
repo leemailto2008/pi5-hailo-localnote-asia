@@ -391,11 +391,12 @@ def test_refine_uses_own_language_and_drops_live_results(tmp_path, monkeypatch):
     monkeypatch.setenv(rt.REFINE_LANG_ENV, "zh")
     out = rt.refine("x.ogg")
     assert seen["engine"] == "sensevoice" and "不同" in out["asr_engine_note"]
-    # 5. 另外指定 SenseVoice 不支援的語系 (fr)＋SenseVoice：即時稿文字留著當文字來源 (apply_whisper_live force)
+    # 5. 另外指定 SenseVoice 不支援的語系 (fr)＋SenseVoice：P145 方案 b (P222 D-1) 高精度稿語系改回錄音時的 (auto)，即時稿文字照用
     monkeypatch.setenv(rt.REFINE_ASR_ENV, "sensevoice")
     monkeypatch.setenv(rt.REFINE_LANG_ENV, "fr")
     out = rt.refine("x.ogg")
-    assert seen["engine"] == "sensevoice" and seen["language"] == "fr" and seen["whisper_live"] is not None
+    assert seen["engine"] == "sensevoice" and seen["language"] == "auto" and seen["whisper_live"] is not None
+    assert out["asr_language"] == "auto" and "改回錄音時的語系" in out["asr_engine_note"]
 
 
 def test_refine_can_be_switched_off(monkeypatch, tmp_path):

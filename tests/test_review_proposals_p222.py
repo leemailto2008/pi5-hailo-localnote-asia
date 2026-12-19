@@ -580,10 +580,10 @@ def test_d_blocks_explicit_language_equal_to_recording(api, monkeypatch):
 
 
 def test_d_invalid_language_message(api):
-    """提醒：語系打錯 (不在選項裡) 時先被 refine_combo_problem 擋，訊息是「SenseVoice 不支援xx」而不是「language 必須是 …」。"""
+    """語系打錯 (不在選項裡)：12-19 起組合檢查在存檔裡、先驗語系 → 訊息是「language 必須是 …」(原本先被 refine_combo_problem 擋成「SenseVoice 不支援xx」)。"""
     assert api.post(engine="sensevoice")[0] == 200
     code, detail = api.post(language="xx")
-    assert code == 400 and "SenseVoice 不支援" in detail
+    assert code == 400 and "language 必須是" in detail
 
 
 def _legacy(api, engine, language, enabled=True):
@@ -592,8 +592,7 @@ def _legacy(api, engine, language, enabled=True):
         json.dump({"engine": engine, "language": language, "enabled": enabled}, f)
 
 
-@pytest.mark.xfail(strict=True, reason="P222 D-1 (存檔繞過)：b 只在 POST /api/config/refine_asr 時檢查；部署前已存的 refine_asr.json "
-                                       "(sensevoice／whisper＋fr／es／ms／ar) 照樣生效，refine() 沒有對應的檢查 → SenseVoice 照樣辨識不支援的語系")
+# P222 D-1：12-19 localnote@pc 已修，strict xfail 拿掉
 @pytest.mark.parametrize("engine,language,live", [("sensevoice", "fr", "whisper"), ("whisper", "es", "whisper"), ("sensevoice", "ar", "sensevoice")],
                          ids=["sv_fr", "whisper_es", "sv_ar_livesv"])
 def test_d_legacy_saved_combo_still_runs(api, monkeypatch, engine, language, live):
@@ -603,37 +602,32 @@ def test_d_legacy_saved_combo_still_runs(api, monkeypatch, engine, language, liv
     assert not garbage(s), (s["engine"], s["language"])
 
 
-@pytest.mark.xfail(strict=True, reason="P222 D-2 (存檔繞過)：存的是 Qwen3-ASR＋fr 時放行 (docstring：這台不能用的在選引擎時已擋)，"
-                                       "之後模型不能用 (被移走、更新到一半) 時 refine() 的 resolve_refine_engine 回 sensevoice → 同 P145 亂碼；"
-                                       "P145 原本的問題敘述就包含「選了 Qwen 但這台不能用」")
+# P222 D-2：12-19 localnote@pc 已修，strict xfail 拿掉
 def test_d_qwen_saved_then_unavailable(api, monkeypatch):
     assert api.post(engine="qwen06")[0] == 200 and api.post(language="fr")[0] == 200
     s = _run_refine(api.m, monkeypatch, "zh", "whisper", None, None, False, False, use_env=False)
     assert not garbage(s), (s["engine"], s["language"])
 
 
-@pytest.mark.xfail(strict=True, reason="P222 D-3：檢查在 _REFINE_PREF_LOCK 外面 (讀設定 → 檢查 → 存檔不是一體)；"
-                                       "{engine: sensevoice} 檢查完、存檔前，另一個 {language: fr} 照舊設定 (qwen06) 檢查通過並存檔 → "
-                                       "最後存成 sensevoice＋fr (P127 修過同一種交錯，只修了存檔本身)")
+# P222 D-3：12-19 localnote@pc 已修，strict xfail 拿掉
 def test_d_interleaved_requests_store_blocked_combo(api, monkeypatch):
     assert api.post(engine="qwen06")[0] == 200
     real_save = api.rt.save_refine_asr_preference
     other = []
 
-    def save_after_other(engine=None, language=None):
-        if engine == "sensevoice" and not other:          # 請求 A 檢查完、還沒存：請求 B 整個跑完 (在 A 的工作執行緒裡另開 loop)
+    def save_after_other(engine=None, language=None, check=False):
+        if engine == "sensevoice" and not other:          # 請求 A 進存檔前：請求 B 整個跑完 (在 A 的工作執行緒裡另開 loop)
             other.append(api.post(language="fr"))
-        return real_save(engine, language)
+        return real_save(engine, language, check)
 
     monkeypatch.setattr(api.rt, "save_refine_asr_preference", save_after_other)
     code_a, _ = api.post(engine="sensevoice")
-    assert code_a == 200 and other and other[0][0] == 200
+    assert other and other[0][0] == 200 and code_a == 400   # 12-19：檢查在存檔的鎖裡，A 合併後是 sensevoice＋fr → 400、不存
     eng, lang, enabled = api.stored()
     assert not (enabled and api.rt.refine_combo_problem(eng, lang)), (eng, lang)
 
 
-@pytest.mark.xfail(strict=True, reason="P222 D-4：Qwen3-ASR＋fr 存好後關閉，再把 Qwen 移走 → 網頁只剩 SenseVoice／Whisper 可選 (都 400)，"
-                                       "而關閉時語系選單是 disabled (ui.html renderLiveAsr)，網頁上沒有任何操作能把高精度稿打開")
+# P222 D-4：12-19 localnote@pc 已修，strict xfail 拿掉
 def test_d_off_then_qwen_gone_cannot_reenable_from_ui(api, monkeypatch, tmp_path):
     assert api.post(engine="qwen06")[0] == 200 and api.post(language="fr")[0] == 200 and api.post(engine="off")[0] == 200
     api.unavailable.update(qwen06="沒裝", qwen17="沒裝")

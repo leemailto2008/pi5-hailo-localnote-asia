@@ -1934,7 +1934,7 @@ function renderLiveAsr(cfg) {
   if (rsel) fillAsrEngineSelect(rsel, cfg, refineAsr, REFINE_OFF_OPTION);
   const rlsel = $('refineLangSel');
   if (rlsel && document.activeElement !== rlsel) rlsel.value = refineLang;
-  if (rlsel) rlsel.disabled = refineAsr === REFINE_OFF;   // 關閉時語系用不到
+  if (rlsel) rlsel.disabled = false;   // 關閉時也能改語系 (P222 D-4：存著 Qwen＋法文、Qwen 之後不能用時，要先把語系改回「同錄音時」才開得回來)
   const lang = asrLangSetting;
   // 高精度逐字稿實際用的語系；跟即時稿不同＝另外指定 → 錄完從頭重新辨識，不沿用即時稿的辨識結果
   const rlang = refineLang === 'follow' ? lang : refineLang;

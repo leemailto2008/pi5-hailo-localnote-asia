@@ -371,9 +371,10 @@ def load_refine_asr_language() -> str:
 _REFINE_PREF_LOCK = threading.Lock()
 
 
-def save_refine_asr_preference(engine: Optional[str] = None, language: Optional[str] = None) -> str:
+def save_refine_asr_preference(engine: Optional[str] = None, language: Optional[str] = None, check: bool = False) -> str:
     """存高精度稿的引擎／語系 (給哪個改哪個，另一個照舊)。engine 給 "off"＝關閉高精度逐字稿 (引擎留著上次選的)；
-    給引擎＝打開並改用它；只改語系時開關照舊。回傳存檔後選單的值 (關閉時 "off"，否則引擎)。"""
+    給引擎＝打開並改用它；只改語系時開關照舊。回傳存檔後選單的值 (關閉時 "off"，否則引擎)。
+    check=True (API 用)：合併後的組合會辨識成亂碼 (refine_combo_problem) 就 raise ValueError、不存。"""
     if engine is not None and engine != REFINE_ASR_OFF and engine not in REFINE_ASR_CHOICES:
         raise ValueError(f"engine 必須是 {'/'.join(REFINE_ASR_CHOICES + (REFINE_ASR_OFF,))}")
     if language is not None and language not in REFINE_LANG_CHOICES:
@@ -395,6 +396,12 @@ def save_refine_asr_preference(engine: Optional[str] = None, language: Optional[
                 "language": language if language is not None else (cur.get("language") if cur.get("language") in REFINE_LANG_CHOICES
                                                                    else REFINE_LANG_FOLLOW),
                 "enabled": (engine != REFINE_ASR_OFF) if engine is not None else cur.get("enabled", True) is not False}
+        # P145 b (P222 D-3)：檢查放在同一把鎖裡、對「合併後要存的組合」做 (原本在 API 鎖外檢查，兩個請求交錯會存成要擋的組合)。
+        # 關閉時不檢查 (之後要開回來時才檢查)。
+        if check and data["enabled"]:
+            problem = refine_combo_problem(data["engine"], data["language"])
+            if problem:
+                raise ValueError(problem)
         write_atomic(path, lambda f: json.dump(data, f))
     return data["engine"] if data["enabled"] else REFINE_ASR_OFF
 
@@ -1661,6 +1668,7 @@ def refine(path: str, should_stop: StopFn = None,
     lang_changed = asr_lang != rec_lang                      # 高精度稿另外指定了語系
     out["asr_language"] = asr_lang
     out["asr_language_recorded"] = rec_lang
+    live_orig, whisper_live_orig = live, whisper_live   # P222 D-1／D-2：語系改回錄音時要用回來
     if lang_changed:
         # 即時稿的辨識結果是照錄音時的語系出的：SenseVoice 的不沿用 (從母帶重新辨識)；即時稿文字 (Whisper／Qwen3-ASR) 只留給
         # 「SenseVoice 不支援這個語系」時當文字來源 (apply_whisper_live force)，其他情況不用
@@ -1676,6 +1684,14 @@ def refine(path: str, should_stop: StopFn = None,
     engine, note = resolve_refine_engine(pref, None if lang_changed else whisper_live, qwen_reason)
     if lang_changed and pref == "whisper":
         note = f"高精度稿指定的語系 ({asr_lang}) 跟錄音時 ({rec_lang}) 不同，Whisper 即時稿文字不能用，改用 SenseVoice"
+    if lang_changed and engine == "sensevoice" and refine_combo_problem("sensevoice", asr_lang):
+        # P145 b (P222 D-1／D-2)：設定時才擋 (POST /api/config/refine_asr) 不夠 — 部署前已存的組合、或存的是 Qwen3-ASR 但之後不能用，
+        # 都會落到「SenseVoice＋它不支援的語系」→ 亂碼。這時高精度稿語系改回錄音時的 (同提案 a 沒有 Qwen 時的退路)。
+        note = f"SenseVoice 不支援高精度稿指定的語系 ({asr_lang})，改回錄音時的語系 ({rec_lang})"
+        asr_lang, lang_changed = rec_lang, False
+        live, whisper_live = live_orig, whisper_live_orig
+        engine, _ = resolve_refine_engine(pref, whisper_live, qwen_reason)
+        out["asr_language"] = asr_lang
     live_eng = "" if lang_changed else live_text_engine(whisper_live)
     live_name = {"qwen06": "Qwen3-ASR-0.6B", "qwen17": "Qwen3-ASR-1.7B", "whisper": "Hailo Whisper"}.get(live_eng, "Hailo Whisper")
     out["asr_engine"] = engine
