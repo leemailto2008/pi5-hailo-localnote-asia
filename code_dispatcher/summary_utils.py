@@ -3300,7 +3300,8 @@ def drop_todo_item_redundancy(md: str) -> str:
 
 # 「決議是」的「是」被聽成同音字 (「決議試替代料持續驗證」「決議室李協理出差新加坡」「決議市…」「決議師…」)，抄進紀要。
 # 「決議室／市／師」不成詞；「決議試」排除「試行／試辦／試用／試驗／試點」(決議試行三個月是對的)。.228 已存紀要 630 場 13 處 (12-20)。
-_DECISION_SHI_RE = re.compile(r"決議(?:[室市師]|試(?![行辦用驗點]))(?=[\u4e00-\u9fff\w])")
+# 12-20 第二版：和逐字稿共用 zh_text.DECISION_SHI_RE (前面要是「X方面，」、後面排除常見真詞；第一版會把「決議試算／試營運／市場」改錯)
+from zh_text import DECISION_SHI_RE as _DECISION_SHI_RE  # noqa: E402
 
 
 def fix_decision_shi(md: str) -> str:
