@@ -125,7 +125,12 @@ def audit(roots, fixtures=None):
         # unknown 照中文統一會把德文稿當中文算，所以 metrics 明寫了別的語系、又猜不到時，照 12-14 原意當「沒有數字統一的語系」跳過。
         m = data.get("metrics")
         raw = punct_audit.norm_lang(m.get("asr_language")) if isinstance(m, dict) else None
+        fcode = re.fullmatch(r"e2e_([a-z]{2})\.json", os.path.basename(rel))
         if lang == "unknown" and src.startswith("metrics?") and raw != "auto":     # auto-detect 等同 auto，照舊當中文
+            res = None
+        elif lang == "unknown" and fcode and fcode.group(1) not in ("zh",) + NORM_LANGS:
+            # 12-20：檔名寫明是別的語系 (e2e_vi／de／th／id.json，detect_lang 不認得 → unknown) 原本照中文統一，
+            # 越南文「1.000」等被列成多編 (.228 vi 2 場 8 個、de 1 場 2 個)；當成沒有數字統一的語系跳過
             res = None
         else:
             res = missing_numbers(s, t, "zh" if lang == "unknown" else lang)

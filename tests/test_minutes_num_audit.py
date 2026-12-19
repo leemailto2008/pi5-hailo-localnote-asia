@@ -77,6 +77,17 @@ def test_audit_and_language_from_fixture(tmp_path):
     assert mna.main([str(tmp_path)]) == 0
 
 
+def test_unsupported_language_filename_skipped(tmp_path):
+    """e2e_vi.json／e2e_de.json：檔名寫明是沒有數字統一的語系，不照中文算 (12-20 .228 越南文「1.000」被列成多編)；
+    e2e_mix9.json 這類不是語系碼的照舊當中文。"""
+    _wj(tmp_path / "foreign" / "vi" / "e2e_vi.json", {"summary": "- Ngân sách 1.000 triệu", "transcript": "ngân sách một nghìn triệu"})
+    _wj(tmp_path / "foreign" / "de" / "e2e_de.json", {"summary": "- 1000 Euro", "transcript": "tausend Euro"})
+    _wj(tmp_path / "acoustic" / "e2e_mix9.json", {"summary": "- 預算 500萬", "transcript": "預算兩百萬"})
+    res = mna.audit([str(tmp_path)])
+    assert res["skipped_reasons"].get("no_num_norm_lang") == 2
+    assert res["by_lang"]["unknown"]["missing"] == 1
+
+
 def test_english_number_words_inside_foreign_transcript():
     # Whisper 阿拉伯文稿夾英文：「تصل إلى 12 million」對紀要「12 million」
     assert mna.missing_numbers("- Goal: 12 million dollars", "قد تصل إلى 12 million دولار", "ar")[1] == []
