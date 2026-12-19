@@ -114,6 +114,8 @@ SUMMARY_MAP_KEEP_ALIVE_MAX = 1800
 SUMMARY_PREMAP = os.environ.get("PI5_SUMMARY_PREMAP", "1") == "1"
 SUMMARY_PREMAP_LAG = int(os.environ.get("PI5_SUMMARY_PREMAP_LAG", "1000"))     # 尾端保留不預先整理的字數
 SUMMARY_PREMAP_POLL_S = 10.0
+# SenseVoice＋語系自動 (sv_lang_guard) 錄音中 Whisper 閒置多久才放開 NPU (stt_worker.hold；12-19：預設 10 s 會每次比對重載 5.5 s)
+LANG_GUARD_HOLD_SEC = float(os.environ.get("PI5_LANG_GUARD_HOLD_SEC", "600"))
 # 輪流 NPU 模式也預先整理 (只在這場用不到 Whisper、LLM 還常駐、中文時)；PI5_SUMMARY_PREMAP_ALT=0／false／off／no 關。
 # 12-05 .228 30 分 SenseVoice 同一份逐字稿離線 A/B 各 3 輪 (premap_offline_ab，f010d74：寫壞重寫＋CPU 太少交回之後)：
 # 不預先整理 facts 109／104／109、錄完 221–246 s；預先整理 126–129、91.5 s (實錄只來得及 4 段，約 150–190 s)；recap／topic 都 1.0。
@@ -489,6 +491,20 @@ def _alt_npu_mode() -> bool:
     import llm_backend
     from npu_share import shared_group
     return not shared_group() and llm_backend.HAILO_KEEP_ALIVE > 0
+
+
+def _warm_whisper_for_lang_guard(tries: int = 6, wait_s: float = 3.0) -> bool:
+    """SenseVoice＋語系自動錄音開始：Whisper 閒置不放開 NPU (LANG_GUARD_HOLD_SEC) 並先載好。
+    輪流模式的 LLM 是在背景執行緒卸的 (_release_llm_for_recording)，剛開錄時 NPU 可能還被 hailo-ollama 拿著 → 開不了就每 wait_s 秒再試，
+    最多 tries 次；都不行就照舊第一次比對時才載入 (閒置設定照樣生效)。回傳最後是否載好。"""
+    from stt_worker import stt_worker
+    for i in range(max(1, tries)):
+        if stt_worker.hold(LANG_GUARD_HOLD_SEC, warm=True):
+            return True
+        if i + 1 < tries:
+            time.sleep(wait_s)
+    print(f"[MeetingMinutes] 開錄先載 Whisper 沒成功 ({tries} 次)，照舊第一次比對時才載入")
+    return False
 
 
 def _release_llm_for_recording(metrics: Dict[str, Any]) -> None:
@@ -1708,6 +1724,11 @@ class MeetingJobManager:
 
             if lang_guard is not None or live_uses_npu(live_expected):
                 _ensure_npu_for_whisper()
+            if lang_guard is not None:
+                # 12-19：SenseVoice＋語系自動只偶爾用 Whisper 比對外語；stt_worker 預設閒置 10 s 就放開 NPU → 每次比對重載 5.5 s
+                # (.228 檔案直送英文 3 分：載入 4 次、第一段字 12.3 s，語系固定 0.5 s)。開錄就先載好、錄音中不閒置釋放
+                # (Hailo LLM 請求前照舊先 release，不會擋到 LLM)；LANG_GUARD_HOLD_SEC 是上限，錄完改回預設。
+                lang_guard_hold_task = asyncio.create_task(asyncio.to_thread(_warm_whisper_for_lang_guard))
             if (m := _switch_hailo_phase(True)):
                 self.status.metrics["hailo_model_live"] = m
             elif (m := _hailo_live_preloaded()):   # 選項 B 閒置時已換回錄音中模型，不必再換 (12-04)
@@ -1906,6 +1927,8 @@ class MeetingJobManager:
                 self.status.metrics["hailo_model_post"] = m
             if lang_guard is not None:
                 lang_guard.tail_only = True   # 尾端切片：還不是外語會議就不再載入 Whisper 比對 (見 sv_lang_guard.ForeignLangGuard)
+                from stt_worker import stt_worker as _stt
+                lang_guard_hold_task = asyncio.create_task(asyncio.to_thread(_stt.hold, None))   # 錄完：閒置釋放改回預設
             actual_record_sec = max(1.0, round(rec_finish_time - t0, 1))
             duration_sec = int(round(actual_record_sec))
             self.status.total = float(duration_sec)

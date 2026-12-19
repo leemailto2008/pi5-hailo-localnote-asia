@@ -179,14 +179,31 @@ def _child_main() -> None:
         engine, engine_group = None, None
         print("[SttWorker] Hailo NPU released", flush=True)
 
+    def open_engine() -> Optional[str]:
+        """還沒開就開 NPU、載入 Whisper；開不了回錯誤字串。"""
+        nonlocal engine, engine_group
+        if engine is not None:
+            return None
+        t0 = time.perf_counter()
+        group = shared_group(force_refresh=True)
+        engine = HailoWhisperEngine(group_id=group)
+        engine_group = group
+        if not engine.is_hardware_accelerated():
+            release()
+            return "hailo_unavailable"
+        mode = f"shared group {group}" if group else "exclusive"
+        print(f"[SttWorker] Hailo NPU opened ({mode}), Whisper loaded ({(time.perf_counter() - t0) * 1000:.0f} ms)", flush=True)
+        return None
+
+    idle_sec = IDLE_RELEASE_SEC   # hold 指令可改 (錄音中 SenseVoice＋語系自動要隨時比對外語，見 SttWorker.hold)
     inbox = _FrameInbox(in_fd)
     print(f"[SttWorker] ready (pid {os.getpid()})", flush=True)
     while True:
-        timeout = IDLE_RELEASE_SEC if engine is not None and engine_group is None else None   # 共用模式不做閒置釋放
+        timeout = idle_sec if engine is not None and engine_group is None else None   # 共用模式不做閒置釋放
         try:
             cmd, payload = inbox.get(timeout)
         except TimeoutError:
-            if engine is not None and time.monotonic() - last_use >= IDLE_RELEASE_SEC:
+            if engine is not None and time.monotonic() - last_use >= idle_sec:
                 release()
             continue
         except EOFError:
@@ -204,22 +221,30 @@ def _child_main() -> None:
         if cmd == "ping":
             _write_frame(proto_out, {"ok": True, "engine_open": engine is not None, "shared_group": engine_group})
             continue
+        if cmd == "hold":
+            req = payload or {}
+            sec = req.get("idle_sec")
+            idle_sec = float(sec) if isinstance(sec, (int, float)) and sec > 0 else IDLE_RELEASE_SEC
+            err = None
+            if req.get("warm"):
+                try:
+                    err = open_engine()
+                except Exception as e:
+                    release()
+                    err = f"{type(e).__name__}: {e}"
+                last_use = time.monotonic()
+            _write_frame(proto_out, {"ok": err is None, "error": err, "engine_open": engine is not None,
+                                     "shared_group": engine_group, "idle_sec": idle_sec})
+            continue
         if cmd == "transcribe":
             audio, language = payload[0], payload[1]
             split_sec = payload[2] if len(payload) > 2 else None   # 12-03：藍牙外語不切 (舊請求只有兩項)
             task = payload[3] if len(payload) > 3 and payload[3] else "transcribe"   # 12-04：Whisper 翻譯 (demo 即時翻譯)
             try:
-                if engine is None:
-                    t0 = time.perf_counter()
-                    group = shared_group(force_refresh=True)
-                    engine = HailoWhisperEngine(group_id=group)
-                    engine_group = group
-                    if not engine.is_hardware_accelerated():
-                        release()
-                        _write_frame(proto_out, {"ok": False, "error": "hailo_unavailable"})
-                        continue
-                    mode = f"shared group {group}" if group else "exclusive"
-                    print(f"[SttWorker] Hailo NPU opened ({mode}), Whisper loaded ({(time.perf_counter() - t0) * 1000:.0f} ms)", flush=True)
+                err = open_engine()
+                if err:
+                    _write_frame(proto_out, {"ok": False, "error": err})
+                    continue
                 res = engine.transcribe(audio, language=language, initial_prompt=None, temperature=0.0, split_sec=split_sec, task=task)
                 _write_frame(proto_out, {"ok": True, "result": res, "shared_group": engine_group})
             except Exception as e:
@@ -300,6 +325,25 @@ class SttWorker:
             raise RuntimeError(reply.get("error") or "stt worker error")
         self._engine_group = reply.get("shared_group")
         return reply["result"]
+
+    def hold(self, idle_sec: Optional[float], warm: bool = False, timeout: float = 90.0) -> bool:
+        """閒置多久才釋放 NPU (None＝回到預設 IDLE_RELEASE_SEC)；warm=True 時順便先開 NPU、載入 Whisper (約 5.5 s)。
+        12-19：錄音中 SenseVoice＋語系自動 (sv_lang_guard 比對外語) 只偶爾用 Whisper，預設閒置 10 s 就釋放 →
+        每次比對重載 5.5 s (.228 英文 3 分一場載入 4 次)、第一段字晚 12 s。Hailo LLM 請求前一律先 release() (llm_backend._free_npu_for_llm)，
+        所以拉長閒置時間不會擋到 LLM。回傳 Whisper 現在是否開著；失敗不丟例外 (只是之後照舊第一次用時才載入)。"""
+        with self._lock:
+            try:
+                reply = self._call("hold", {"idle_sec": idle_sec, "warm": warm}, timeout)
+            except RuntimeError as e:
+                print(f"[SttWorker] hold: {e}")
+                return False
+        if reply.get("engine_open"):
+            self._engine_group = reply.get("shared_group")
+        else:
+            self._engine_group = None
+        if reply.get("error"):
+            print(f"[SttWorker] hold warm failed: {reply['error']}")
+        return bool(reply.get("engine_open"))
 
     def release(self, timeout: float = 15.0, exclusive_only: bool = False) -> None:
         """釋放 NPU (子行程保留待命)。沒有子行程時什麼都不做。
