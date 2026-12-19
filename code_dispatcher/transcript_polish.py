@@ -539,9 +539,15 @@ async def _run_fix(chunk: str, stats: Dict[str, Any], should_stop: Optional[Call
     if raw is None:
         return None
     out = to_taiwan_traditional(_strip_echoed_header((raw or "").strip()))
-    new_chunk, edits = accept_homophone_edits(chunk, out, protected_spans(chunk))
+    new_chunk, edits = accept_homophone_edits(chunk, out, protected_spans(chunk) + percent_spans(chunk))
     stats["accepted_edits"] += edits["accepted"]
     stats["rejected_edits"] += edits["rejected"]
+    # 12-19：MacBERT 那條 (12-04) 的常用詞保護也套到 LLM 修同音字 — BIG_CHANGE_STATUS 已知限制「行成」被改成「形成」(同音但不合語意，
+    # accept_homophone_edits 只看同音收)。改掉的字和鄰字組成的原詞是常用詞、新的 2 字不是詞 → 退回；「百分之＋數字」也不動。
+    if CSC_PROTECT_WORDS == "jieba" and (freq := _word_freq()) is not None:
+        new_chunk, reverted = revert_common_word_edits(chunk, new_chunk, freq)
+        stats["accepted_edits"] -= reverted
+        stats["rejected_edits"] += reverted
     return new_chunk
 
 
