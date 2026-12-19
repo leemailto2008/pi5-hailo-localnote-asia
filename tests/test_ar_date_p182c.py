@@ -33,6 +33,7 @@ def test_non_dates_unchanged(text, want):
 
 
 def test_wer_num_equal_after_norm():
+    pytest.importorskip("rapidfuzz")   # stage_cer.wer_num 用 rapidfuzz；Mac venv 沒裝 (12-19 Mac 基準唯一的 F)
     import stage_cer
     ref = "هناك دورة في مهارات العرض يوم 2 سبتمبر"
     hyp = "هناك دورة في مهارات العرض يوم الثاني من سبتمبر"
