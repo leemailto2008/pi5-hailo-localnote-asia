@@ -501,7 +501,12 @@ def _warm_whisper_for_lang_guard(guard: Any = None, tries: int = 6, wait_s: floa
     from stt_worker import stt_worker
     try:
         for i in range(max(1, tries)):
+            if getattr(guard, "tail_only", False):   # P221 #4：錄音已結束 (錄完已 hold(None))，別再用 hold(600) 蓋回去
+                print("[MeetingMinutes] 錄音已結束，不再重試先載 Whisper")
+                return False
             if stt_worker.hold(LANG_GUARD_HOLD_SEC, warm=True):
+                if getattr(guard, "tail_only", False):   # 載好的同時錄音剛結束：閒置改回預設
+                    stt_worker.hold(None)
                 return True
             if i + 1 < tries:
                 time.sleep(wait_s)
@@ -1523,6 +1528,7 @@ class MeetingJobManager:
             live_expected = live_engine_for(live_asr_pref, asr_lang)
             # 外語比對 (SenseVoice 不支援的語言改用 Whisper 文字) 只在語系自動＋即時稿 SenseVoice 時做；Qwen3-ASR、Whisper 自己會判斷語言
             lang_guard = ForeignLangGuard() if asr_lang == "auto" and live_expected == "sensevoice" else None
+            self._lang_guard = lang_guard   # 外層 finally 用：早退路徑也要把 stt_worker 閒置改回預設 (P221 #5)
             # 輪流 NPU 模式 (switch.sh npu alt)：這場會用到 Whisper (即時稿 Whisper，或 auto 的外語比對) 才在錄音開始卸 LLM；
             # 即時稿在 CPU 上 (SenseVoice 固定語系、Qwen3-ASR) 時常駐的 4B 留著，錄完直接寫紀要 (省約 70 s 載入)。共用模式 release 不做事。
             llm_released = [False]
@@ -2359,6 +2365,14 @@ class MeetingJobManager:
             self._premap_task = None
             if self._live_tr is not None:
                 self._live_tr.resume()   # 沒走到紀要的路徑 (不出紀要、例外)：別讓即時翻譯一直停著
+            # P221 #5：取消／找不到麥克風／例外這些早退路徑走不到錄完的 hold(None)，stt_worker 閒置會停在 LANG_GUARD_HOLD_SEC。
+            # 這裡一律改回預設 (正常路徑多做一次無妨)；tail_only 讓還在重試的開錄預載停手 (見 _warm_whisper_for_lang_guard)。
+            guard_done = getattr(self, "_lang_guard", None)
+            if guard_done is not None:
+                guard_done.tail_only = True
+                self._lang_guard = None
+                from stt_worker import stt_worker as _stt
+                threading.Thread(target=lambda: _stt.hold(None), daemon=True, name="stt-hold-reset").start()
 
     async def regenerate(self, owner: Optional[Dict[str, Any]] = None) -> str:
         """Regenerate meeting summary from existing transcript without recording again."""

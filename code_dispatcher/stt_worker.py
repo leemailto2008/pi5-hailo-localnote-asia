@@ -224,9 +224,11 @@ def _child_main() -> None:
         if cmd == "hold":
             req = payload or {}
             sec = req.get("idle_sec")
-            idle_sec = float(sec) if isinstance(sec, (int, float)) and sec > 0 else IDLE_RELEASE_SEC
+            # P221 #7／#8：bool 不算數字 (True 不是 1 s)；inf／超過一天改成一天 (select／queue.get 的 timeout=inf 會 OverflowError)
+            ok = isinstance(sec, (int, float)) and not isinstance(sec, bool) and sec > 0 and sec == sec
+            idle_sec = min(float(sec), 86400.0) if ok else IDLE_RELEASE_SEC
             err = None
-            if req.get("warm"):
+            if req.get("warm") is True:   # 只認真的 True (字串 "false" 不算)
                 try:
                     err = open_engine()
                 except Exception as e:
