@@ -20,6 +20,7 @@
   阿拉伯文日期維持已知限制 (或改一次整理，見上一條取捨)。
 - 藍牙健康檢查 (12-20 03:00，c338956)：中文 10 分到達 100%、cer_num 1.11%、紀要重點／議題 1.0；英文 en_short 99.7%、0.53%、1.0。
 - 藍牙健康檢查 (12-20 晚，38c2581＝12-20 全部產品改動，GS3→耳麥，有紀要)：SenseVoice 中文 10 分 到達 99.9%、cer_num 1.31%、紀要 73 s；en_short 0.18%、96 s；Qwen3-ASR-0.6B 中文 10 分 2.82% (前 5 場 1.31–1.81%：逐字比對全是聽錯、和「是」無關；離線把 SV 場與 Qwen 場母帶都餵 Qwen 重放 S0 3.12 vs 4.38% → 是那次錄音較難)、紀要 100 s，en_short 0.00%；Whisper-Medium 中文 10 分 5.09% (藍牙 Whisper 本來就差)、紀要 224 s (錄完重載 4B)，en_short 0.00%。六場重點／議題全 1.0、紀要多編數字 0、engine_audit 4 份正常 (370cc57 起 e2e 結果才有 stt_engine)。
+- **SV＋語系自動：法／西文會議第一段亂碼換不掉 (12-21 凌晨，8ddcef1，已部署 .228)**：藍牙 SV＋auto 日韓粵西檢查時發現 es_short 開頭「上の エペセモスラル を…」，查已存結果 fr_short 9 場開頭都是「본, 그 소라 해.」——第一片 SenseVoice 標 <|ko|>／<|ja|>，外語比對只看標 en／yue 的片，這片沒有 Whisper 文字，外語會議成立後也換不掉。改成開頭 DEFER_MAX 片標日／韓的也先記下來、之後一起補比對 (sv_lang_guard.wants_early_defer)。.228 檔案直送 (同機改前／改後)：fr_short cer_num 8.86→3.34%、es_short 9.31→4.77%、開頭亂碼 0；ja／ko／en 逐字稿一字不差；全套 19,734 passed；punct／engine audit 全正常。
 
 ## 11-26（#61）：語音語系加馬來文 (ms)、阿拉伯文 (ar)（Andrew demo 後要求；.228 數位直送，不出聲）
 - 測資：YouTube 新聞／訪談／podcast 各取 3 分，`.cc_scratch/foreign_audio/fetch_ar_ms.py`、`fetch_ms2.py` → `wav16k/ar__*`（4 段）、`ms__*`（7 段），來源在 `sources.jsonl`。
