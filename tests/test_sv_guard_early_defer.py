@@ -105,3 +105,13 @@ def test_should_probe_called_once_per_slice(monkeypatch):
     monkeypatch.setattr(guard, "should_probe", lambda lang: n.append(lang) or real(lang))
     vp.speech_to_text_live(AUDIO, "sensevoice", sv_out={}, lang_guard=guard)
     assert n == ["<|en|>"]
+
+
+def test_refine_choices_include_early_korean_junk_slice():
+    """高精度稿 (refine_whisper_choices) 也用得到：開頭標 ko 的亂碼片補比對後有 Whisper 文字，和後面判外語的片一起換。"""
+    first = {"sv_lang": "<|ko|>", "sv_text": KO_JUNK, "wtext": ES_WH}
+    slices = [first] + [{"sv_lang": "<|en|>", "sv_text": EN_JUNK, "wtext": ES_WH} for _ in range(4)]
+    assert g.refine_whisper_choices(slices) == [0, 1, 2, 3, 4]
+    # 8ddcef1 之前：第一片沒有 Whisper 文字 → 不會被選
+    assert 0 not in g.refine_whisper_choices([{"sv_lang": "<|ko|>", "sv_text": KO_JUNK}] + slices[1:])
+
