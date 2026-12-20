@@ -333,7 +333,8 @@ RECAP_ANY = {"R訓練-負責人": ["Mary", "Marie", "瑪麗", "瑪莉", "麥莉"
 
 # 議題關鍵字的其他寫法 (和 topic_keywords 同順序)：外語會議的紀要是英文 (es／fr／ms／ar) 或中文 (ja)，只比原文關鍵字時
 # es_short 的英文紀要議題覆蓋率永遠 0.25 (12-04 smoke：只有 firmware 同形)
-TOPIC_ANY = [["training", "訓練", "研修"], ["safety", "security", "安全", "公安"], ["firmware", "韌體"], ["order", "訂單"]]
+# 12-20：韌體議題補「程式更新／軟體更新／固件」——阿拉伯文會議的中文紀要 10 份有 8 份寫「程式更新」沒寫「韌體」，議題覆蓋率一直少算 0.25
+TOPIC_ANY = [["training", "訓練", "研修"], ["safety", "security", "安全", "公安"], ["firmware", "韌體", "程式更新", "軟體更新", "固件"], ["order", "訂單"]]
 
 
 def build(lang):
