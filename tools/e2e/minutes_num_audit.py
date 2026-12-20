@@ -70,6 +70,28 @@ def prenorm(text: str) -> str:
     return _WAN_DIGITS.sub(lambda m: str(int(m.group(1)) * 10000 + int(m.group(2))), t)
 
 
+# (4) 逐字稿寫月份名稱、紀要寫數字 (12-20：阿拉伯文會議的中文紀要「9月2日」，逐字稿是「الثاني من سبتمبر」→ 9 被列成多編；
+# .228 ar 36 場 21 個裡大多是月份)。逐字稿出現的月份名稱，把月份數字算進逐字稿那邊。只收整個字的月份名稱；
+# 英文不收 (May／March 也是一般字，會把真的多編的 5、3 蓋掉；英文會議出英文紀要，月份照寫名稱)。
+_MONTHS = {
+    "ar": ["يناير", "فبراير", "مارس", "أبريل|ابريل|إبريل", "مايو", "يونيو|يونيه", "يوليو|يوليه", "أغسطس|اغسطس",
+           "سبتمبر", "أكتوبر|اكتوبر", "نوفمبر", "ديسمبر"],
+    "es": ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre|setiembre", "octubre",
+           "noviembre", "diciembre"],
+    "fr": ["janvier", "février|fevrier", "mars", "avril", "mai", "juin", "juillet", "août|aout", "septembre", "octobre",
+           "novembre", "décembre|decembre"],
+    "ms": ["januari", "februari", "mac", "april", "mei", "jun", "julai", "ogos", "september", "oktober", "november",
+           "disember"],
+}
+_MONTH_RE = {lg: [re.compile(r"(?<![^\W\d_])(?:" + alts + r")(?![^\W\d_])", re.I) for alts in names]
+             for lg, names in _MONTHS.items()}
+
+
+def month_numbers(transcript: str, lang: str) -> set:
+    """逐字稿裡出現的月份名稱 → 月份數字字串集合 (沒有對照表的語系回空集合)。"""
+    return {str(i + 1) for i, rx in enumerate(_MONTH_RE.get(lang, ())) if rx.search(transcript)}
+
+
 def nums(text: str) -> set:
     return set(NUM.findall(re.sub(r"(?<=\d)[,，](?=\d{3}\b)", "", text)))
 
@@ -85,7 +107,7 @@ def missing_numbers(summary: str, transcript: str, lang: str):
     t = expand_k(prenorm(transcript))
     t = scoring.lang_num_norm(lang)(t) if lang in NORM_LANGS else t
     # 逐字稿夾英文數字詞 (Whisper 阿拉伯文稿「تصل إلى 12 million」)：再做一次 en_num_norm，和紀要那邊一致
-    tn = nums(_chunk_norm(scoring.en_num_norm(t)))
+    tn = nums(_chunk_norm(scoring.en_num_norm(t))) | month_numbers(transcript, lang)
     sn = nums(_chunk_norm(scoring.en_num_norm(expand_k(prenorm(_HEADER.sub("", summary, count=1))))))
     return sn, sorted(n for n in sn if n not in tn and not re.fullmatch(r"20\d\d", n))
 

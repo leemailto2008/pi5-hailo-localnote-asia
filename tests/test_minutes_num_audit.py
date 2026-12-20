@@ -98,3 +98,22 @@ def test_unsupported_language_filename_skipped(tmp_path):
 def test_english_number_words_inside_foreign_transcript():
     # Whisper 阿拉伯文稿夾英文：「تصل إلى 12 million」對紀要「12 million」
     assert mna.missing_numbers("- Goal: 12 million dollars", "قد تصل إلى 12 million دولار", "ar")[1] == []
+
+
+def test_month_names_in_foreign_transcript():
+    # 12-20：阿拉伯文會議的中文紀要寫「9月2日」，逐字稿是「الثاني من سبتمبر」→ 9 不該列成多編
+    tr = "هناك دورة في الثاني من سبتمبر، يرجى إرسال الأسماء قبل يوم الخميس. التحديث في 15 مارس"
+    assert mna.missing_numbers("- 教育訓練：9月2日開課\n- 韌體：3月15日上線", tr, "ar")[1] == []
+    # 「週四前」被推算成「4月1日前」：4、1 逐字稿沒有，照樣列出
+    assert mna.missing_numbers("- 名單 4月1日前寄", tr, "ar")[1] == ["1", "4"]
+    assert mna.missing_numbers("- 培訓 9月2日", "curso el 2 de septiembre", "es")[1] == []
+    assert mna.missing_numbers("- 培訓 9月2日", "formation le 2 septembre", "fr")[1] == []
+    assert mna.missing_numbers("- latihan 2/9", "latihan pada 2 September", "ms")[1] == []
+
+
+def test_month_names_whole_word_only():
+    assert mna.month_numbers("Il est à mars", "fr") == {"3"}
+    assert mna.month_numbers("marsupial", "fr") == set()          # 字的一部分不算
+    assert mna.month_numbers("komputer Macbook", "ms") == set()
+    assert mna.month_numbers("in May we meet", "en") == set()     # 英文不收 (May／March 是一般字)
+    assert mna.month_numbers("سبتمبر", "zh") == set()             # 沒有對照表的語系
