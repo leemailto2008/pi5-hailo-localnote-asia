@@ -34,5 +34,15 @@ def test_section_not_emptied():
 
 
 def test_placeholder_never_dropped():
+    """佔位「無」不會讓段落變空：每段至少留一條 (12-20 起同一段裡重複的「無」收成一條)。"""
     md = _md(["- 無"], ["- 無", "- 無"])
-    assert su.drop_duplicate_bullets(md) == md
+    assert su.drop_duplicate_bullets(md) == _md(["- 無"], ["- 無"])
+
+
+def test_repeated_placeholder_in_same_section_collapsed():
+    """同一段裡重複的「- 無」只留一條 (12-20 ko_short 決議段三條)；跨段各自的「無」照舊保留。"""
+    import summary_utils as su2
+    md = "## 摘要\n- 教育：22人\n\n## 決議\n- 無\n- 無\n- 無"
+    assert su2.drop_duplicate_bullets(md) == "## 摘要\n- 教育：22人\n\n## 決議\n- 無"
+    md2 = "## 摘要\n- 無\n\n## 決議\n- 無"
+    assert su2.drop_duplicate_bullets(md2) == md2

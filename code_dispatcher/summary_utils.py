@@ -3352,7 +3352,9 @@ def drop_duplicate_bullets(md: str) -> str:
             if not l.strip().startswith("- "):
                 continue
             k = key(l)
-            if (k in seen or k in local) and l.strip()[2:].strip() not in ("無", SECTION_MISSING_NOTE):
+            ph = l.strip()[2:].strip() in ("無", SECTION_MISSING_NOTE)
+            # 佔位「無」每段留一條 (跨段不算重複)；同一段裡重複的「無」也拿掉 (12-20 ko_short 決議段「- 無」三條)
+            if (not ph and (k in seen or k in local)) or (ph and k in local):
                 drop.add(i)
             local.add(k)
         seen |= local
