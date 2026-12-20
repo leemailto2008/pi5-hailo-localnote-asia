@@ -382,6 +382,10 @@
   （`systemctl show pi5-dispatcher-api -p Environment` 看現行值）。沒帶會用預設的 qwen3:1.7b：量到的不是 4B，還會把 NPU 上的 4B 換掉，
   下一場錄音第一個 LLM 請求要重載 40–70 s。量完用 `journalctl -u hailo-ollama | grep "Got model"` 確認模型。
   連續測試之間也要等上一場的 LLM 工作做完（紀要後還會續翻尾端的即時翻譯）：12-07 一場英→中被前一場留下的請求占住 LLM 210 s，數字全部作廢。
+  **改提示詞的 A/B，範例不要用測資裡真的日期／數字**（12-20）：分段筆記提示詞舉例「9月2日」剛好是測資的訓練日期，4B 會照抄 (工安事故日也寫成 9月2日)，「訓練日期 3/3 寫對」不能當證據；
+  範例改「X月X日」這種佔位。量日期要同時數寫對、日月顛倒、編出來的日期、星期有沒有被推算成日期 (`.cc_scratch/stage_cer/ar_notes_audit.py`、`map_zh_cmp.py`)。
+  離線腳本的輸出要 `print(..., flush=True)`：import 的模組若重設 `sys.stdout` (`.cc_scratch/ltr/replay_diff.py` 12-20 前會)，`PYTHONUNBUFFERED` 沒效，被 timeout 砍掉時結果全丟。
+  在 Pi 上用 `pkill -f "<字串>"` 停自己的腳本會連 ssh 自己的 `bash -c` 命令列一起命中 (那條命令列也含這個字串)：用 `pgrep` 拿 PID 再 `kill`。
 - **輪流模式量紀要時間，開錄前 LLM 要已經在 NPU 上**（12-10）：測試腳本把即時引擎從 Whisper 切成 Qwen3-ASR／SenseVoice＋固定語系後馬上開錄，
   閒置保溫（`main._alt_llm_keep_warm_loop`，60 s 看一次、載入 4B 約 70 s）來不及 → 整場 LLM 不在 NPU、錄音中不預先整理（設計上不在錄音中載入 4B）、
   錄完才載（journal「輪流模式要重新載入 LLM」）：.228 30 分 qwen06 紀要 610 s，開錄前 LLM 已在 NPU 上時 134.6 s（錄音中預先整理 5 段；12-07 133.4 s）。切完引擎先等 150 s 再開錄（`.cc_scratch/qwenasr/qwen_e2e.sh` 的 `WARM_WAIT`）。
