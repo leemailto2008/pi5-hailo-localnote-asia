@@ -1000,7 +1000,13 @@ def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: 
             if sv_out is not None:
                 sv_out.update(res)
             defer = getattr(lang_guard, "defer", None)   # 只有 ForeignLangGuard 有 (測試的簡化 guard 沒有＝照原本當場比對)
-            if lang_guard is not None and lang_guard.should_probe(res.get("lang", "")) \
+            early = getattr(lang_guard, "wants_early_defer", None)
+            # should_probe 有計數的副作用 (英文會議每 OK_PROBE_EVERY 片比對一次)，每片只呼叫一次
+            probe_now = lang_guard is not None and lang_guard.should_probe(res.get("lang", ""))
+            if not probe_now and defer is not None and early is not None and early(res.get("lang", "")):
+                # 12-21：開頭標日／韓的片先記下來 (不叫 Whisper)，之後有要比對的片時一起補比對 (sv_lang_guard.EARLY_DEFER_LANGS)
+                defer(audio_np, res.get("lang", ""), res.get("raw_text", ""), sv_out)
+            elif probe_now \
                     and not (defer is not None and defer(audio_np, res.get("lang", ""), res.get("raw_text", ""), sv_out)):
                 _backfill_deferred_probes(lang_guard)
                 probe = whisper_probe_npu(audio_np)

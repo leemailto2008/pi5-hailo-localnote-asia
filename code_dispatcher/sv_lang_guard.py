@@ -39,6 +39,11 @@ from hailo_whisper.engine import LanguageMemory  # noqa: E402
 
 ENABLED = os.environ.get("PI5_SV_FOREIGN_GUARD", "1").strip() != "0"
 PROBE_LANGS = frozenset({"<|en|>", "<|yue|>"})
+# 12-21：開頭 DEFER_MAX 片標日／韓的也先記下來 (只 defer，不當場比對；之後有要比對的片時一起補比對)。
+# 法／西文會議的第一片 SenseVoice 常標 <|ko|>／<|ja|> 寫出韓文／假名亂碼 (.228 SV＋語系自動 fr_short 9 場開頭都是「본, 그 소라 해.」、
+# 藍牙 es_short「上の エペセモスラル を…」)，原本這片從沒比對過 (沒有 Whisper 文字)，外語會議成立後也換不掉。
+# 真的日／韓文會議：後面的片不會觸發比對，記下來的兩片不會叫 Whisper (不多花 NPU)。
+EARLY_DEFER_LANGS = frozenset({"<|ja|>", "<|ko|>"})
 OK_PROBE_EVERY = 4
 DEFER_MAX = 2   # Whisper 還沒載好時最多先跳過幾片比對 (ForeignLangGuard.defer；12-19)
 REFINE_WINDOW = 4
@@ -120,6 +125,12 @@ class ForeignLangGuard:
                 return False
         self._skipped = 0
         return True
+
+    def wants_early_defer(self, sv_lang: str) -> bool:
+        """這片標日／韓、還在這場開頭 (DEFER_MAX 個跳過名額還沒用完)、還不是外語會議 → 先記下來 (defer)，之後一起補比對。
+        不當場比對 (不叫 Whisper)；should_probe 為 True 的片照原本流程。"""
+        return (ENABLED and sv_lang in EARLY_DEFER_LANGS and not self.tail_only and not self.foreign_mode()
+                and self._deferred_total < DEFER_MAX)
 
     def _memory_full_ok(self) -> bool:
         items = [lg for _, lg in self._memory._items]
