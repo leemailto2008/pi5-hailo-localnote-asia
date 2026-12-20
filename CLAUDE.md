@@ -120,6 +120,7 @@
     現在只試 Hailo Whisper，不能用就這片不出字 (ASR 欄「略過（…錄音中不改用 CPU 辨識）」)。.228 驗證：錄音中砍 qwen_asr_serve 兩次 → Qwen 25 段、略過 2 段、沒有 CPU。
     .229 那 8 片為什麼失敗沒查到 (.229 journal 重開就沒)：.228 同設定阿拉伯文 30 分 (輪流模式 qwen06) 檔案直送／藍牙／藍牙＋即時翻譯 zh 三場都 0 失敗 (落後 38／119／32 s，.229 那場 660 s)，Qwen 每片中位 6.7–7.1 s。
     稽核已存結果用 `tools/e2e/engine_audit.py <根目錄…> --strict` (P188，Mac)：拆 metrics.stt_engine 各引擎段數，即時稿 SenseVoice／Qwen 出現 CPU 辨識判「錯」、有略過「提醒」；改引擎標籤或 `LIVE_SKIP_LABEL` (要以「略過」開頭) 時要同步這支工具。
+    e2e_*.json 的 metrics 12-20 (370cc57) 起才存 stt_engine／asr_language，之前的 e2e 結果稽核會全部「no_stt_engine」跳過 (status*.json 照常)；舊結果頂層的 stt_cpu_chunks 是 speech_to_text 的 log 計數，不只即時切片，不能拿來補判。
 - **嚴格禁忌 2 (禁止錄音中執行 HCI 指令):**
   - 錄音期間**絕對禁止**呼叫 `hcitool lq`、`hcitool rssi` 或高頻 `bluetoothctl info` 輪詢。HCI 控制指令會直接阻塞 UART 佇列，導致 SCO 封包丟失引發斷流與 DC 偏移跳變暴音 (Transient Click Artifact)。
   - **解決方案:** 在 `voice_streaming.py` 實裝 `is_any_recording_active()` 全域守衛；API 端點若處於錄音中直接回傳記憶體快取。
