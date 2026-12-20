@@ -280,7 +280,10 @@ def run_case(wav, fixture_path, label, bypass_summary=False, out_dir="/tmp", pla
                                           # (12-05 輪流模式預先整理的藍牙驗證要看；原本只在 /api/status)
                                           "live_asr", "record_source", "link_arrival_pct", "link_dropout_pct", "link_inserted_s",
                                           # 輪流模式 Whisper 錄音中改用 CPU 預先整理 (12-07 e75a3cc，PI5_SUMMARY_PREMAP_WHISPER_CPU)
-                                          "summary_premap_alt", "summary_premap_cpu", "summary_premap_chunks")},
+                                          "summary_premap_alt", "summary_premap_cpu", "summary_premap_chunks",
+                                          # 即時稿實際跑了哪些引擎、各幾段＋這場語系 (12-20：engine_audit.py 讀這兩個欄位，
+                                          # 原本只在 /api/status，e2e_*.json 沒存 → 稽核全部「no_stt_engine」跳過)
+                                          "stt_engine", "asr_language")},
         "stt_npu_chunks": log.count("Hailo-10H 轉錄完成"), "stt_cpu_chunks": log.count("Zero-Disk Transcribed text"),
         "stt_sv_chunks": log.count("SenseVoice 即時切片："),   # 即時稿選 SenseVoice 時 (11-13)
         "stt_qwen_chunks": len(re.findall(r"Qwen3-ASR-\S+ 即時切片：", log)),   # 即時稿選 Qwen3-ASR 時 (12-07)
