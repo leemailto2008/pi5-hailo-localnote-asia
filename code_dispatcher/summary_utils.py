@@ -3272,6 +3272,8 @@ def tidy_todo_topic_items(md: str) -> str:
 
 
 _CJK_ANY_RE = re.compile(r"[\u4e00-\u9fff]")
+# 日文 (含假名) 的事項不動：「木曜日までに…」「金曜日に報告」拿掉日期會剩「までに…」「に報告」(12-20，助詞接在日期後面，不像中文的「前／之前」)
+_KANA_RE = re.compile(r"[\u3040-\u30ff]")
 
 
 def drop_todo_item_redundancy(md: str) -> str:
@@ -3285,7 +3287,7 @@ def drop_todo_item_redundancy(md: str) -> str:
     for l in m.group(2).split("\n"):
         st = l.strip()
         cells = st.strip("|").split("|") if st.startswith("|") and not set(st) <= set("|-: ") else []
-        if len(cells) >= 3 and cells[0].strip() not in _TODO_HEADER_ECHO:
+        if len(cells) >= 3 and cells[0].strip() not in _TODO_HEADER_ECHO and not _KANA_RE.search(cells[0]):
             item, owner, when = cells[0].strip(), cells[1].strip(), cells[2].strip()
             new = item
             rest = new[len(owner):] if owner else ""

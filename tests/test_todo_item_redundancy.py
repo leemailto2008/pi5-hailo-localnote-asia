@@ -39,3 +39,10 @@ def test_runs_last_in_post_process():
     md = "## 摘要\n- 供應商：替代料驗證\n\n" + HEAD + "| 李協理週五回報交期 | 李協理 | 週五 |\n\n## 決議\n- 無"
     out = mm.post_process_minutes(md, "替代料持續驗證，請李協理週五回報交期。")
     assert "| 回報交期 | 李協理 | 週五 |" in out
+
+
+def test_japanese_rows_untouched():
+    """日文事項 (含假名) 不動：拿掉日期會剩「までに…」「に報告」(12-20)。"""
+    md = HEAD + ("| 木曜日までにメアリーさんに名前を送る | メアリー | 木曜日 |\n| 金曜日に報告 | 李協理 | 金曜日 |\n"
+                 "| 3月15日までに修正版をリリース | ケビン | 3月15日 |")
+    assert su.drop_todo_item_redundancy(md) == md
