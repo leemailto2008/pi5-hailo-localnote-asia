@@ -465,14 +465,19 @@ def prewarm_hailo(wait_ready_sec: float = 30.0, timeout: float = 120.0) -> bool:
             return False
         time.sleep(1.0)
     payload = HAILO_BACKEND.build_chat_payload(build_messages("Hello", "Reply with one word."), stream=False, num_predict=1)
+    # 12-21 .228：和其他 Hailo 請求一樣先請 STT 子行程放開 NPU。錄完 Whisper 還 hold 著 (閒置 10 s 才放) 時閒置保溫就送了，
+    # 載入 4B 失敗 (HAILO_OUT_OF_PHYSICAL_DEVICES)，之後 hailo-ollama 每個請求都回「LLM not loaded」，要等下一場開錄重啟才好。
+    _free_npu_for_llm()
     try:
         with _hailo_activity(True):
             resp = requests.post(HAILO_BACKEND.chat_url, json=payload, timeout=timeout)
         if resp.status_code != 200:
             # 12-21：.228 閒置保溫偶爾 0.0 s 就失敗、hailo-ollama 也沒留錯誤訊息；把回應碼與內容記下來才查得到原因
-            body = (getattr(resp, "text", "") or "")[:200].replace("\n", " ")
+            text = getattr(resp, "text", "") or ""
+            body = text[:200].replace("\n", " ")
             logger.warning(f"[LLM] Hailo prewarm HTTP {resp.status_code}: {body}")
             print(f"[LLM] Hailo prewarm HTTP {resp.status_code}: {body}", flush=True)
+            _http_error(HAILO_BACKEND, resp.status_code, text)   # 「LLM not loaded」→ 背景重置 (npu_share.heal_not_loaded，有間隔限制)
         return resp.status_code == 200
     except requests.RequestException as e:
         logger.warning(f"[LLM] Hailo prewarm failed: {e}")
