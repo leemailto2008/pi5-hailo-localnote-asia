@@ -1014,8 +1014,13 @@ def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: 
                 defer(audio_np, res.get("lang", ""), res.get("raw_text", ""), sv_out, early=True)
             elif probe_now \
                     and not (defer is not None and defer(audio_np, res.get("lang", ""), res.get("raw_text", ""), sv_out)):
-                _backfill_deferred_probes(lang_guard)
+                # 12-21 提案：先比對這片；不是判外語 (支援／看不出來／Whisper 不能用) 就丟掉多記的日／韓片 (drop_extra_early)，
+                # 再補比對其餘記下的片 (投票順序照舊：補的片先投、這片最後投)
                 probe = whisper_probe_npu(audio_np)
+                trim = getattr(lang_guard, "drop_extra_early", None)
+                if trim is not None:
+                    trim(res.get("lang", ""), res.get("raw_text", ""), probe["text"] if probe is not None else None)
+                _backfill_deferred_probes(lang_guard)
                 if probe is not None:
                     wtext = probe["text"]
                     if sv_out is not None:

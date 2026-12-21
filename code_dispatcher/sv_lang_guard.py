@@ -46,6 +46,15 @@ PROBE_LANGS = frozenset({"<|en|>", "<|yue|>"})
 EARLY_DEFER_LANGS = frozenset({"<|ja|>", "<|ko|>"})
 OK_PROBE_EVERY = 4
 DEFER_MAX = 2   # Whisper 還沒載好時最多先跳過幾片比對 (ForeignLangGuard.defer；12-19)
+# 12-21 提案：外語會議成立前標日／韓的片最多記 EARLY_DEFER_MAX 片 (8ddcef1 只記 DEFER_MAX 片)。藍牙馬來文前 6 片都標 ko 時，
+# 只記 2 片的話第 3～6 片的亂碼留著。前 DEFER_MAX 片以外是「多記的」：觸發比對的片判外語才補 (判支援／看不出來／Whisper 不能用就丟，
+# Whisper 次數＝8ddcef1)，記下超過 EARLY_DEFER_TTL 秒也丟 (日／韓文會議很久以後才判外語時不用一次補一堆)。
+# PI5_SV_EARLY_DEFER_MAX 覆寫 (設 2＝8ddcef1 的行為)。
+try:
+    EARLY_DEFER_MAX = max(DEFER_MAX, int(os.environ.get("PI5_SV_EARLY_DEFER_MAX", "6")))
+except ValueError:
+    EARLY_DEFER_MAX = 6
+EARLY_DEFER_TTL = 90.0
 REFINE_WINDOW = 4
 OVERLAP_OK, OVERLAP_FOREIGN = 0.5, 0.3
 
@@ -55,6 +64,11 @@ _CJK_SCRIPT_RE = re.compile(r"[぀-ヿㇰ-ㇿ㐀-䶿一-鿿豈-﫿ᄀ-ᇿ가-힯
 _LATIN_RE = re.compile(r"[A-Za-zÀ-ɏḀ-ỿ]")
 _LATIN_WORD_RE = re.compile(r"[A-Za-zÀ-ɏḀ-ỿ']+")
 _ASCII_WORD_RE = re.compile(r"[a-z']+")
+
+
+def _is_extra(item: Dict[str, Any]) -> bool:
+    """多記的日／韓片：early 且是這場第 DEFER_MAX 個以後記下的 (8ddcef1 不會記)。"""
+    return bool(item.get("early")) and int(item.get("seq", 0)) >= DEFER_MAX
 
 
 def whisper_verdict(sv_lang: str, sv_text: str, whisper_text: str) -> Optional[str]:
@@ -130,7 +144,7 @@ class ForeignLangGuard:
         """這片標日／韓、還在這場開頭 (DEFER_MAX 個跳過名額還沒用完)、還不是外語會議 → 先記下來 (defer)，之後一起補比對。
         不當場比對 (不叫 Whisper)；should_probe 為 True 的片照原本流程。"""
         return (ENABLED and sv_lang in EARLY_DEFER_LANGS and not self.tail_only and not self.foreign_mode()
-                and self._deferred_total < DEFER_MAX)
+                and self._deferred_total < EARLY_DEFER_MAX)
 
     def _memory_full_ok(self) -> bool:
         items = [lg for _, lg in self._memory._items]
@@ -143,19 +157,36 @@ class ForeignLangGuard:
         12-19 Mac P221 #1：原本只看 len(_pending)，補完一批又能再跳 → 「跳、跳、當場、跳、跳…」，外語會議第 4、5 片即時稿
         出 SenseVoice 的亂碼、尾端那片永遠不補。12-19 晚：原本 Whisper 已載好 (whisper_ready) 就不跳，但載好後第一次推論慢，
         .228 那場第一段字 6.0 s → 改成不論載好沒都跳前兩片 (whisper_ready 留著給預載流程與測試看)。"""
-        if self._deferred_total >= DEFER_MAX or self.tail_only or self.foreign_mode():
+        if self._deferred_total >= (EARLY_DEFER_MAX if early else DEFER_MAX) or self.tail_only or self.foreign_mode():
             return False
+        seq = self._deferred_total   # 這場第幾個記下的片 (0 起)；early 且 ≥ DEFER_MAX＝多記的 (_is_extra)
         self._deferred_total += 1
         self._pending.append({"audio": audio, "lang": sv_lang, "text": sv_text, "sv_out": sv_out, "t": self._memory.clock(),
-                              "early": bool(early)})   # early＝開頭標日／韓先記下的片 (wants_early_defer)；補比對判外語才投票、留 Whisper 文字
+                              "early": bool(early), "seq": seq})   # early＝開頭標日／韓先記下的片 (wants_early_defer)；補比對判外語才投票、留 Whisper 文字
         if sv_out is not None:
             sv_out["probe_deferred"] = True
         return True
 
+    def drop_extra_early(self, sv_lang: str, sv_text: str, whisper_text: Optional[str]) -> int:
+        """觸發比對的這片不是判外語 (判支援、看不出來、Whisper 不能用＝whisper_text 為 None) → 丟掉多記的日／韓片
+        (這場第 DEFER_MAX 個以後記下的 early 片) 不補比對，回傳丟了幾片；前 DEFER_MAX 個記下的片 (含一般 defer) 照補，
+        Whisper 次數和 8ddcef1 相同。判外語 (外語會議) 才全部補，讓外語模式早點成立、開頭的亂碼換得掉。
+        12-21 Mac P228 中1：原本只在判「支援」時丟，看不出來 (一兩個英文字、底噪片) 時 6 片全補＝同步 7 次 Whisper。
+        低4：原本只數 early 片，中間夾一般 defer 的片會多補 1 片；現在照這場記下的順序 (seq) 算。"""
+        if whisper_text is not None and whisper_verdict(sv_lang, sv_text, whisper_text) == "foreign":
+            return 0
+        keep = [it for it in self._pending if not _is_extra(it)]
+        n = len(self._pending) - len(keep)
+        self._pending = keep
+        return n
+
     def take_pending(self) -> List[Dict[str, Any]]:
-        """取出並清空待補比對的片 (照錄音順序)。"""
+        """取出並清空待補比對的片 (照錄音順序)。多記的 early 片記下超過 EARLY_DEFER_TTL 秒就不補；
+        前 DEFER_MAX 個記下的片不看時間 (＝8ddcef1；Mac P228 低5：原本連第一片都丟，外語會議第一片標 en 的片晚出現時開頭換不掉)。"""
         out, self._pending = self._pending, []
-        return out
+        now = self._memory.clock()
+        return [it for it in out
+                if not (_is_extra(it) and it.get("t") is not None and now - float(it["t"]) > EARLY_DEFER_TTL)]
 
     def decide(self, sv_lang: str, sv_text: str, whisper_text: str, at: Optional[float] = None) -> Optional[str]:
         """記下這片的判斷；回傳 "whisper"（改用 Whisper 的文字）或 None（照用 SenseVoice）。
