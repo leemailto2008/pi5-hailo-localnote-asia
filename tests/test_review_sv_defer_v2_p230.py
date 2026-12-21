@@ -531,12 +531,14 @@ def test_p3_vote_time_and_forget_window_share_the_clock(m, monkeypatch, lang):
     """decide(at=t) 的 t 是 defer 當時的 guard 時鐘，遺忘窗 (300 s) 也用同一個 clock (LanguageMemory.clock is guard 的 clock)。
     前 DEFER_MAX 個記下的片不看 TTL：記下 > 300 s 才補時照樣叫 Whisper、寫 Whisper 文字，但票已在遺忘窗外不算 (＝8ddcef1)。"""
     head = JUNK[lang]
+    near = _drive(m, monkeypatch, [head] * 2 + ["zh_es"] * 5 + ["en_es"], [i * 8.0 for i in range(8)])
+    assert [t for t, _ in near.guard._memory._items] == pytest.approx([0.0, 8.0, 56.0 + 3 * 2.7])   # 票＝記下的時間 (同一個 clock)；觸發片＝3 次 Whisper 之後決定的當下
     kinds = [head] * 2 + ["zh_es"] * 40 + ["en_es"]
     arrive = [i * 8.0 for i in range(len(kinds))]
     run = _drive(m, monkeypatch, kinds, arrive)
     guard = run.guard
-    assert guard._memory.clock() == guard._memory.clock() and run.per[-1] == 3        # 兩片照補 (Whisper 有叫)
-    assert all(t >= arrive[-1] for t, _ in guard._memory._items)                       # 只剩觸發片的票
+    assert run.per[-1] == 3                                                             # 兩片照補 (Whisper 有叫)
+    assert all(t >= arrive[-1] for t, _ in guard._memory._items)                       # 那兩票在遺忘窗外，只剩觸發片的票
     ref = _drive(m, monkeypatch, kinds, arrive, early_max=m.g.DEFER_MAX)
     assert ref.per == run.per and len(ref.guard._memory._items) == len(guard._memory._items)
 
