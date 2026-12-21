@@ -304,7 +304,7 @@ def test_i1_plain_english_meeting_unchanged(m, monkeypatch):
 
 @pytest.mark.parametrize("lang", ["ja", "ko"])
 def test_i1_ja_ko_meeting_first_english_slice_costs_three_whisper_calls(m, monkeypatch, lang):
-    """低：真的日／韓文會議，第 3 片出現一片標 en (真英文)：8ddcef1 在這片同步叫 3 次 Whisper (補前兩片＋這片，
+    """提醒：真的日／韓文會議，第 3 片出現一片標 en (真英文)：8ddcef1 在這片同步叫 3 次 Whisper (補前兩片＋這片，
     結果全判支援、字一個都不換)；8ddcef1 以前這片先跳 (0 次)。之後沒有別的標 en 的片時，8ddcef1 以前整場 0 次。"""
     new, pre = _both(m, monkeypatch, [lang, lang, "en"] + [lang] * 5)
     assert new.per_slice[2] == 3 and sum(new.per_slice) == 3
