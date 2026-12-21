@@ -547,8 +547,8 @@ def test_p5_use_readers_treat_whisper_as_wtext(m, monkeypatch):
 # 請看 6：清理 (全形空白、零寬字元、日文標點)
 # =====================================================================================================================
 
-PUNCT_ONLY = ["。", "...", "-", " ", "　", "​", "、", "。。。", "　　", "​​​​",
-              "、、、、", "。、。、", "- - -", "​ 　 ​"]
+PUNCT_ONLY = ["。", "...", "-", " ", "\u3000", "\u200b", "、", "。。。", "\u3000\u3000", "\u200b\u200b\u200b\u200b",
+              "、、、、", "。、。、", "- - -", "\u200b \u3000 \u200b"]
 
 
 @pytest.mark.parametrize("lang", L3)
@@ -571,11 +571,11 @@ def test_p6_letters_with_zero_width_and_ideographic_space(m, monkeypatch, lang):
     g, su = m.g, m.su
     guard = g.ForeignLangGuard(clock=lambda: 0.0)
     guard.foreign_mode = lambda: True
-    w = "　Hola​ amigos de la oficina　"
+    w = "\u3000Hola\u200b amigos de la oficina\u3000"
     segs, recs = [], []
     rec = {"src": "sv", "text": NOISE_SV[lang][1], "lang": NOISE_SV[lang][0], "wtext": w}
     assert g.insert_foreign_gaps(guard, segs, recs, [(0, rec)], su.clean_live_segment) == 1
-    assert segs == ["Hola​ amigos de la oficina"]
+    assert segs == ["Hola\u200b amigos de la oficina"]
     for jw in ("それでは、今週の会議を始めます。", "이번 주, 회의를 시작하겠습니다。"):
         rec = {"src": "sv", "text": NOISE_SV[lang][1], "lang": NOISE_SV[lang][0], "wtext": jw}
         assert g.insert_foreign_gaps(guard, [], [], [(0, rec)], su.clean_live_segment) == 0
@@ -586,7 +586,7 @@ def test_p6_punct_check_unreachable_with_real_clean(m):
     → insert_foreign_gaps 的「只剩標點不插」在產品 (clean＝clean_live_segment) 走不到 (只有自訂 clean 會用到；提醒，不影響結果)。"""
     g, su = m.g, m.su
     rng = random.Random(SEED_CLEAN)
-    alphabet = list("abcdeHolaxyz ") + ["　", "​", "。", "、", ".", ",", "-", "!", "?", "あ", "본", "...", "é", "ñ"]
+    alphabet = list("abcdeHolaxyz ") + ["\u3000", "\u200b", "。", "、", ".", ",", "-", "!", "?", "あ", "본", "...", "é", "ñ"]
     n_foreign = 0
     for _ in range(2000):
         w = "".join(rng.choice(alphabet) for _ in range(rng.randint(1, 30)))
