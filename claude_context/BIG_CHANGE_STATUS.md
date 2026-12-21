@@ -28,6 +28,19 @@
   碰到 LLM not loaded → 背景重置 (重啟 hailo-ollama＋載 4B) 84.5 s 完成，/api/ps 有 qwen3:4b。全套 19844 passed；中文 3 分 cer_num 1.62%、紀要 181.5 s (＝v23)。
   外部 VDevice 要在服務停掉時開：服務在跑時 NPU 可能被 stt 子行程或 hailo-ollama 佔著 (v27 第一次就是這樣沒做出卡住狀態)。
 
+- **12-21 晚上：一起採用的分支 `proposal/sv-foreign-start`＝21702a9** (沒合併；main 25ae59b＋v3b 系列＋底噪插回，cherry-pick 沒衝突)：
+  記片／丟片／取出待補片包在同一把鎖 (232645f，Mac P231 R4／P230 R2)。Mac P232 交叉審 (中 0／低 2／提醒 9) 收兩個測試 commit 並修：
+  低1 插回只看錄完時的 foreign_mode()，前半日韓英、後半外語的會議會把前半底噪片的 Whisper 翻譯／幻覺插進去 → `insert_foreign_gaps` 插之前看那個位置的前後段
+  (`_foreignish`：用了 Whisper 的字、或有 Whisper 文字且判外語)，都不是外語段就不插 (藍牙馬來文第 1 片、西文亂碼開頭照插)；
+  低2 save_live_asr 在插回之前、存檔少了 use=whisper → 插回搬到存檔之前，P223／P228 harness 改成插回兩句＋補換兩句分開抽。
+  已知限制：英文會議被標 ko、開頭又有兩片底噪幻覺時鄰段規則分不出來 (最常見的「Thank you for watching.」strip_outro 先清掉)。
+  PC 完整 20371 passed；隨機測試換 12 組種子 (P232 插回位置 3600 場、P228 切片序列 3600 組) 48 passed；PC 本機 19 場切片紀錄補量：英文為主的多語場次判外語的底噪片 24 片也都是真句子。
+  .228 還沒驗 (PC Wi-Fi 16:59 起斷線)；驗證腳本 `.cc_scratch/stage_cer/v35_fstart3.sh` (全套→暫時部署→檔案直送 7 語言比舊版＋藍牙 ms＋punct／engine 稽核)。
+- **等 Andrew 決定的提案一起採用 (PC 檢查)**：①依語系預設引擎 0630a07、②P145 a c636445／b a091a0e、③台／臺、⑦ 21702a9 各自併進 main 都沒衝突，各自再加 ⑦ 也沒衝突；
+  ①＋② 同時選只有 tests/test_review_proposals_p222.py 衝突 (兩邊都新增、差在各自修好的 strict xfail)。量測分支 main＋①＋②a＋⑦ 20441 passed、①＋②b (取 ②b 版、拿掉 B-1 xfail) 20094 passed。
+  ③ 加進去在 PC 多 6 個失敗＝PC 沒 OpenCC (台灣用字修正只在有 OpenCC 時套用)，③ 單獨套 main 也一樣 → tai-proposal2 加 d14e61b (測試期望改看有沒有 OpenCC)。
+  ①② 動的檔案從分支點 aaaf8fc 到 25ae59b main 都沒改過；③ 改的 _TW_FIXES，稽核／評分工具都把臺統一成台，不會誤報。
+
 ## 12-20（週末夜間）：紀要「定稿才改字」＋中文逐字稿「是」的同音字 (main 7701094，.228 服務 8e50c23)
 - 紀要後處理新增的最後幾步，都只改字、不改挑哪幾條／哪幾列：生成迴圈寫滿同一數字的條目拿掉 (e273b0d)、摘要／決議黏在同一行的「- A：x - B：y」換行 (c338956)、
   待辦「上線測試的部分」→「上線測試」(1e8c07c)、待辦事項重複的負責人／時間拿掉 (4e360d9)、「X方面，決議試／室／市／師」→「決議是」(1921924)。
