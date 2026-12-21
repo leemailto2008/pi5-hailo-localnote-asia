@@ -125,13 +125,13 @@ def test_p1_basic_two_conditions(m, monkeypatch, lang):
 
 @pytest.mark.parametrize("lang", LANGS)
 def test_p1_regular_defer_en_first_two_whisper_spanish_opens(m, monkeypatch, lang):
-    """前 2 片是一般 defer 的 en 片、Whisper 寫西文 (判外語) → 旗標打開，多記的 4 片照補 (＝v2)。"""
+    """前 2 片是一般 defer 的 en 片、Whisper 寫西文 (判外語) → 2 片判外語旗標打開 (12-21 低1 修法：1 片不夠)，多記的 4 片照補 (＝v2)。"""
     kinds = ["en_es"] * 2 + [ES_JK[lang]] * 4 + ["en_es"]
     log, patch = _notes()
     new = T._run_meeting(m, monkeypatch, kinds, patch=patch)
     v2e = T._run_meeting(m, monkeypatch, kinds, patch=_v2patch())
     assert new.per_slice[6] == 7 and _same(new, v2e)
-    assert log[0] == ("foreign", True) and len(log) == 6
+    assert log[:2] == [("foreign", False), ("foreign", True)] and len(log) == 6
     assert new.early_at == 6 and new.live_segs[2:6] == [T.ES_WH] * 4
 
 
@@ -164,8 +164,7 @@ def test_p1_prior_trigger_foreign_vote_is_not_evidence(m, monkeypatch, lang):
     assert any(lg == "foreign" for _t, lg in new.guard._memory._items) and not new.guard.extra_backfill_allowed()
 
 
-@pytest.mark.xfail(strict=True, reason="P231 低1：佐證旗標可由開頭一片判外語的片打開 (底噪片 Whisper 幻覺短句、Whisper 把真日／韓文翻成英文)，"
-                                       "之後日／韓文會議遇到判外語的觸發片照樣把多記的 4 片真日／韓文全補 (同步 7 次，8ddcef1 3 次)，結果和 8ddcef1 一樣")
+# P231 低1：12-21 PC 修 (佐證要 EXTRA_BACKFILL_MIN_FOREIGN＝2 片判外語)，strict xfail 拿掉
 @pytest.mark.parametrize("opener", ["en_halluc", "jk_halluc", "jk_tr"])
 @pytest.mark.parametrize("lang", ["ja", "ko"])
 def test_p1_low1_one_foreign_opener_reopens_mid1(m, monkeypatch, lang, opener):
@@ -188,25 +187,26 @@ def test_p1_low1_english_meeting_same_opener_is_useful(m, monkeypatch, opener):
 
 @pytest.mark.parametrize("lang", LANGS)
 def test_p1_order_of_first_two_does_not_matter(m, monkeypatch, lang):
-    """同一波裡前 DEFER_MAX 片 (一片判支援、一片判外語) 的順序對調：pending 照記下順序，前 2 片一定排在多記的前面
-    → 兩種順序都在補多記的片之前就有佐證，結果 (Whisper 次數、外語模式、多記片的 Whisper 文字) 相同。"""
+    """同一波裡前 DEFER_MAX 片 (一片判支援、一片判外語) 的順序對調：pending 照記下順序，前 2 片一定排在多記的前面。
+    12-21 低1 修法 (佐證要 2 片)：只有 1 片判外語 → 兩種順序都不補多記的 (觸發片 3 次＝8ddcef1)，結果相同。"""
     ok = GREET[lang]
     bad = {"ja": "ja_es", "ko": "ko_es", "en": "ko_en"}[lang]
     body = [ES_JK[lang] if lang != "en" else "ko_en"] * 4 + ["en_es"]
     a = T._run_meeting(m, monkeypatch, [ok, bad] + body)
     b = T._run_meeting(m, monkeypatch, [bad, ok] + body)
-    assert a.per_slice[6] == b.per_slice[6] == 7
-    assert a.early_at == b.early_at == 6 and a.wtext[2:6] == b.wtext[2:6] and all(w is not None for w in a.wtext[2:6])
+    assert a.per_slice[6] == b.per_slice[6] == 3
+    assert a.early_at == b.early_at and a.wtext[2:6] == b.wtext[2:6] == [None] * 4
     assert [i for i in a.refine if i >= 2] == [i for i in b.refine if i >= 2]   # 前 2 片換位置，選片跟著那片走
 
 
 @pytest.mark.parametrize("lang", LANGS)
 def test_p1_allowed_rechecked_per_item_within_wave(m, monkeypatch, lang):
-    """每補一片前才看 allowed()：第一波開始時旗標還是 False，前 2 片判外語後同一波的多記片就補 (改成整波開始前看一次的話一片都不補)。"""
+    """每補一片前才看 allowed()：第一波開始時旗標還是 False，前 2 片判外語後同一波的多記片就補 (改成整波開始前看一次的話一片都不補)。
+    12-21 低1 修法：第 1 片判外語後還不夠 (False)，第 2 片後 True。"""
     log, patch = _notes()
     kinds = [JUNK[lang]] * 6 + ["en_es"]
     new = T._run_meeting(m, monkeypatch, kinds, patch=patch)
-    assert [a for _v, a in log] == [True] * 6 and new.per_slice[6] == 7
+    assert [a for _v, a in log] == [False] + [True] * 5 and new.per_slice[6] == 7
 
 
 @pytest.mark.parametrize("lang", LANGS)
@@ -232,7 +232,7 @@ def test_p1_second_wave_uses_first_wave_evidence(m, monkeypatch, lang):
     log, patch = _notes()
     new = T._run_meeting(m, monkeypatch, kinds, patch=patch)
     if lang == "en":
-        assert log[:2] == [("foreign", True)] * 2 and len(log) == 6 and all(a for _v, a in log)
+        assert log[:2] == [("foreign", False), ("foreign", True)] and len(log) == 6 and all(a for _v, a in log[1:])
         assert new.per_slice[7] == 5
     else:
         assert log == [("ok", False), ("ok", False)] and new.per_slice[7] == 1
@@ -312,7 +312,7 @@ OPENINGS = {
     "greet_junk": lambda L: [GREET[L], ES_JK[L]],                              # 第 1 片真的招呼、第 2 片西文亂碼
     "halluc_en": lambda L: ["en_halluc", GREET[L]],                            # 底噪 Whisper 幻覺 (判外語，碰巧打開)
 }
-BLOCKED = {"greet2", "blank_en", "short_en", "fail2"}
+BLOCKED = {"greet2", "blank_en", "short_en", "fail2", "greet_junk", "halluc_en"}   # 12-21 低1 修法：只有 1 片判外語也擋 (＝8ddcef1)
 
 
 @pytest.mark.parametrize("opening", list(OPENINGS))

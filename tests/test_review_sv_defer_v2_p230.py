@@ -291,7 +291,7 @@ def test_p1_mid1_foreign_trigger_in_ja_ko_meeting_backfills_six_for_nothing(m, m
     kinds = [lang] * 6 + [trig] + [lang] * 2
     new, ref = _pair(m, monkeypatch, kinds)
     assert new.final == ref.final and new.refine == ref.refine and new.early_at is None   # 結果一樣 (這幾行會過)
-    assert new.per_slice[6] <= 1 + m.g.DEFER_MAX                                          # 次數不一樣 (7 vs 3)
+    assert new.per_slice[6] == ref.per_slice[6] == 1 + m.g.DEFER_MAX                      # v3：前 2 片判支援 → 多記的不補，＝8ddcef1 的 3 次 (v2 是 7)
 
 
 @pytest.mark.parametrize("trig", ["en_halluc", "en_acc"])

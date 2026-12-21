@@ -1024,7 +1024,7 @@ def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: 
             elif probe_now \
                     and not (defer is not None and defer(audio_np, res.get("lang", ""), res.get("raw_text", ""), sv_out)):
                 # 12-21 提案：先比對這片；不是判外語 (支援／看不出來／Whisper 不能用) 就丟掉多記的日／韓片 (drop_extra_early)，
-                # 再補比對其餘記下的片 (投票順序照舊：補的片先投、這片最後投)
+                # 再補比對其餘記下的片 (投票順序照舊：補的片先投、這片最後投)；多記的片還要補比對過的片有判外語才補 (extra_backfill_allowed)
                 t_trig = getattr(lang_guard, "now", None)
                 t_trig = t_trig() if t_trig is not None else None   # P230 R3：TTL 用觸發片叫 Whisper 之前的時間
                 probe = whisper_probe_npu(audio_np)

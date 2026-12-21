@@ -269,3 +269,74 @@ def test_v2_ttl_never_drops_first_slots():
     now[0] = 96.0
     assert [it["text"] for it in guard.take_pending()] == ["k0", "k1"]
 
+
+# ---- 12-21 v3 直接單元測試 (Mac P231 R9) ----
+
+def test_v3_backfill_flag_only_foreign():
+    guard = g.ForeignLangGuard(clock=lambda: 0.0)
+    assert not guard.extra_backfill_allowed()
+    for v in ("ok", None, "", "OK"):
+        guard.note_backfill_verdict(v)
+    assert not guard.extra_backfill_allowed()
+    guard.note_backfill_verdict("foreign")
+    assert not guard.extra_backfill_allowed()   # P231 低1：1 片判外語還不夠 (開頭一片誤判不整場打開)
+    guard.note_backfill_verdict("foreign")
+    assert guard.extra_backfill_allowed()
+    guard.note_backfill_verdict("ok")          # 一旦成立整場不清
+    assert guard.extra_backfill_allowed()
+
+
+def test_v3_single_misjudged_first_slice_does_not_open(monkeypatch):
+    """P231 低1：日文會議第 1 片真日文被 Whisper 寫成英文翻譯 (判外語)、第 2 片判支援，之後 4 片日文，觸發片判外語 →
+    只有 1 片佐證，多記的不補 → 觸發片 3 次＝8ddcef1 (原本 1 片就打開：7 次)。"""
+    seq = [("<|ja|>", "それでは始めます。")] * 6 + [("<|en|>", "Thank you")]
+    _sv_seq(monkeypatch, seq)
+    texts = iter(["Let's begin now.", "それでは始めます。"] + ["Merci beaucoup à tous pour votre présence ici"] * 10)
+    calls = []
+    monkeypatch.setattr(stw.stt_worker, "transcribe", lambda a, language=None: calls.append(1) or {"text": next(texts)})
+    guard = g.ForeignLangGuard(clock=lambda: 0.0)
+    for _ in seq:
+        vp.speech_to_text_live(AUDIO, "sensevoice", sv_out={}, lang_guard=guard)
+    assert not guard.extra_backfill_allowed() and len(calls) == 1 + g.DEFER_MAX
+
+
+def test_v3_regular_en_defer_judged_foreign_corroborates(monkeypatch):
+    """前 2 個記下的是一般 defer 的 en 片 (外語被 SenseVoice 寫成英文)、Whisper 寫西文 → 判外語 → 多記的 ko 片照補。"""
+    seq = [("<|en|>", "I see you cannot see")] * 2 + [("<|ko|>", "본, 그 소라 해.")] * 4 + [("<|en|>", "Iju could show")]
+    _sv_seq(monkeypatch, seq)
+    calls = []
+    monkeypatch.setattr(stw.stt_worker, "transcribe",
+                        lambda a, language=None: calls.append(1) or {"text": "Hay un curso de técnicas de presentación el dos."})
+    guard = g.ForeignLangGuard(clock=lambda: 0.0)
+    for _ in seq:
+        vp.speech_to_text_live(AUDIO, "sensevoice", sv_out={}, lang_guard=guard)
+    assert guard.extra_backfill_allowed() and len(calls) == 1 + 2 + 4
+
+
+def test_v3_trigger_time_taken_before_trigger_whisper(monkeypatch):
+    """TTL 用觸發片叫 Whisper 之前的時間：觸發片 Whisper 花 10 s 時，記下 85 s 的多記片照補 (v2 會丟)。"""
+    now = [0.0]
+    seq = [("<|ko|>", "본, 그 소라 해.")] * 3 + [("<|en|>", "Iju could show")]
+    _sv_seq(monkeypatch, seq)
+    calls = []
+
+    def tr(a, language=None):
+        calls.append(now[0])
+        now[0] += 10.0 if len(calls) == 1 else 0.0       # 觸發片 (第一個叫的) 花 10 s
+        return {"text": "Hay un curso de técnicas de presentación el dos."}
+    monkeypatch.setattr(stw.stt_worker, "transcribe", tr)
+    guard = g.ForeignLangGuard(clock=lambda: now[0])
+    for k, _ in enumerate(seq):
+        now[0] = 0.0 if k < 3 else 85.0
+        vp.speech_to_text_live(AUDIO, "sensevoice", sv_out={}, lang_guard=guard)
+    assert len(calls) == 1 + 3                            # 第 3 個記下的 (多記的) 照補：85 s ≤ 90 s
+
+
+def test_v3_take_pending_now_argument():
+    now = [0.0]
+    guard = g.ForeignLangGuard(clock=lambda: now[0])
+    for k in range(3):
+        guard.defer(AUDIO, "<|ja|>", f"j{k}", {}, early=True)
+    now[0] = 500.0                                        # 現在早就過期，但給的 now 還在 TTL 內
+    assert len(guard.take_pending(g.EARLY_DEFER_TTL)) == 3
+
