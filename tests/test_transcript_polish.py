@@ -8,6 +8,11 @@ import transcript_polish as tp
 from llm_backend import LLMError
 
 
+# 台灣用字修正 (含「臺→台」) 只在有 OpenCC 時套用 (to_taiwan_traditional 沒有 OpenCC 就回原文)：PC／Mac 沒裝 → 期望照原文「臺」
+import importlib.util as _ilu
+TAI = "台" if _ilu.find_spec("opencc") is not None else "臺"
+
+
 @pytest.fixture(autouse=True)
 def _no_rewrite_pre_csc(monkeypatch):
     monkeypatch.setattr(tp, "PRE_CSC", False)   # 測試不載入真的 MacBERT（Pi 上有裝）；要測的測試自己打開
@@ -234,7 +239,7 @@ def test_polish_rewrite_accepts_when_numbers_are_kept(monkeypatch):
     monkeypatch.setattr(tp, "aiter_chat_stream", _stream(lambda p: "修正版預計10月11日上線，先在100臺裝置上試跑三天"))
     text = "修正版 預記 10月11日上線，先在100臺裝置上市跑三天"
     res = _run(tp.polish_transcript(text, "rewrite"))
-    assert res["polished"] == "修正版預計10月11日上線，先在100台裝置上試跑三天"
+    assert res["polished"] == "修正版預計10月11日上線，先在100" + TAI + "裝置上試跑三天"
     assert res["fact_rejected_chunks"] == 0
 
 
