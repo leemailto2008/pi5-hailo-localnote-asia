@@ -1,8 +1,10 @@
 """P228 (localnote@mac，PC 暫編 P225，2026-12-21)：提案 proposal/sv-early-defer-more (patch 0001～0003) 的重現測試 (C 部分，只報不修)。
 
 審查對象：1a32f71 (c1f307c＋41672ff／eb0cfb4／1a32f71)。報告：mac_reports/P228-localnote-sv-early-defer-review.md。
-  6  EARLY_DEFER_MAX (預設 6，PI5_SV_EARLY_DEFER_MAX)、early_defer、EARLY_DEFER_TTL 90 s (take_pending 丟過期的 early 片)
-  7  drop_extra_early：觸發片先叫 Whisper，判 ok 只留前 DEFER_MAX 片 early；判外語／看不出來全部補
+  6  EARLY_DEFER_MAX (預設 6，PI5_SV_EARLY_DEFER_MAX；v3 起上限 6)、early_defer (v2 起改成 defer(early=True))、
+     EARLY_DEFER_TTL 90 s (v2 起只丟多記的片；v3 用觸發片叫 Whisper 前的時間)
+  (12-21 PC：這檔照 v2／v3 的行為改過；v1 的原始重現見 Mac P228 報告)
+  7  (v3) drop_extra_early：觸發片先叫 Whisper，不是判外語就丟多記的；判外語時多記的還要有補比對的片判外語才補 (extra_backfill_allowed)
 沒有 EARLY_DEFER_MAX (提案沒套) 就整檔 skip。
 「8ddcef1 對照」＝同一份提案程式把 sv_lang_guard.EARLY_DEFER_MAX 設成 DEFER_MAX (提案註解：設 2＝8ddcef1 的行為)；
 每片 Whisper 次數、即時稿、選片和 8ddcef1 相同，只有觸發片的呼叫順序不同。
@@ -177,7 +179,7 @@ def _fresh_guard_module(monkeypatch, value):
     return mod
 
 
-@pytest.mark.parametrize("value,expect", [(None, 6), ("4", 4), ("1", 2), ("0", 2), ("-3", 2), ("12", 12), ("abc", 6), ("", 6), (" 5 ", 5)],
+@pytest.mark.parametrize("value,expect", [(None, 6), ("4", 4), ("1", 2), ("0", 2), ("-3", 2), ("12", 6), ("abc", 6), ("", 6), (" 5 ", 5)],
                          ids=["unset", "4", "1", "0", "neg", "12", "abc", "empty", "spaces"])
 def test_c4_env_early_defer_max(monkeypatch, value, expect):
     mod = _fresh_guard_module(monkeypatch, value)
@@ -219,10 +221,11 @@ def test_c5_random_backfilled_early_always_within_ttl_and_window(m, monkeypatch)
         def patch(guard):
             real = guard.take_pending
 
-            def take():
+            def take(now=None):   # v3：TTL 用觸發片叫 Whisper 前的時間 (P230 R3)
                 before = list(guard._pending)
-                now = guard._memory.clock()
-                out = real()
+                if now is None:
+                    now = guard._memory.clock()
+                out = real(now)
                 for it in before:
                     if g._is_extra(it):   # v2：只有多記的片看 TTL；前 DEFER_MAX 個記下的照補 (＝8ddcef1)
                         seen.append((now - it["t"], any(it is o for o in out)))

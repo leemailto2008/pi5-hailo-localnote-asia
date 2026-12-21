@@ -288,8 +288,8 @@ def test_third_probe_switches_live_and_backfills_first_two(m, monkeypatch):
     new, old = _both(m, monkeypatch, ["de"] * 4)
     assert old.previews[2] == _join(m, [DE_SV, DE_SV, DE_WH])          # 原本：前兩段一直是亂碼到錄完
     assert new.previews[2] == _join(m, [DE_WH, DE_WH, DE_WH])          # 現在：第 3 片時前兩段一起換掉
-    # 12-21 (proposal/sv-early-defer-more)：觸發片先比對、再補前兩片 → 呼叫順序 [2, 0, 1, 3]，集合不變
-    assert new.early_at == 2 and sorted(new.whisper_calls) == [0, 1, 2, 3] and new.whisper_calls[0] == 2
+    # 12-21 (proposal/sv-early-defer-more)：觸發片先比對、再補前兩片，呼叫順序不同；只看叫了哪幾片 (P230 R8：順序是實作細節)
+    assert new.early_at == 2 and sorted(new.whisper_calls) == [0, 1, 2, 3]
     assert new.final == old.final
 
 

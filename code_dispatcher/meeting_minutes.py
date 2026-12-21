@@ -2414,6 +2414,8 @@ class MeetingJobManager:
             # P223 #2：背景 hold(None) 執行時再看一次，新一場已經開錄 (self._lang_guard 有值) 就不做，免得蓋掉新一場的 hold(600)。
             if job_guard is not None:
                 job_guard.tail_only = True
+                # P230 R11：沒補比對的片 (含音訊) 丟掉；錄音中翻譯的閉包會抓著 guard 到下一場開錄 (最多 6 片約 3.6 MB)
+                job_guard.take_pending()
                 if getattr(self, "_lang_guard", None) is job_guard:
                     self._lang_guard = None
                     seq = _GUARD_HOLD_SEQ[0]

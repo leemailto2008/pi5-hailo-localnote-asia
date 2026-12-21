@@ -872,22 +872,31 @@ import logging
 _log = logging.getLogger(__name__)
 
 
-def _backfill_deferred_probes(lang_guard: Any) -> int:
+def _backfill_deferred_probes(lang_guard: Any, now: Optional[float] = None) -> int:
     """Whisper 載好前先跳過比對的片 (ForeignLangGuard.defer)：現在補比對 (照錄音順序)。結果只拿來投票、記 Whisper 文字給錄完的
     retro_foreign_segments 與高精度稿 (寫回那片的 sv_out，以及 meeting_minutes 掛在 sv_out["_rec"] 的切片紀錄)；已出的即時稿不改。
-    回傳補了幾片。"""
+    回傳補了幾片。now：觸發片叫 Whisper 之前記的時間 (多記片的 TTL 用)。
+    多記的片 (sv_lang_guard._is_extra) 要 extra_backfill_allowed() (補比對的片已有判外語的) 才補，不然丟掉不叫 Whisper (Mac P230 中1)。"""
+    from sv_lang_guard import _is_extra, whisper_verdict
     n = 0
     take = getattr(lang_guard, "take_pending", None)
-    for item in (take() if take is not None else []):
+    allowed = getattr(lang_guard, "extra_backfill_allowed", None)
+    note = getattr(lang_guard, "note_backfill_verdict", None)
+    items = (take(now) if now is not None else take()) if take is not None else []
+    for item in items:
+        if _is_extra(item) and not (allowed is not None and allowed()):
+            continue
         probe = whisper_probe_npu(item["audio"])
         if probe is None:
             continue
         wtext = probe["text"]
+        verdict = whisper_verdict(item["lang"], item["text"], wtext)
+        if note is not None:
+            note(verdict)
         if item.get("early"):
             # 12-21 Mac P228 低1：開頭標日／韓先記下的片，補比對判支援 (真的日／韓文) 時不投票、不留 Whisper 文字，
             # 和 8ddcef1 以前一樣 (不然日／韓文會議的支援票會稀釋後面一段外語，高精度稿一片都不換)；只有判外語才算數。
-            from sv_lang_guard import whisper_verdict
-            if whisper_verdict(item["lang"], item["text"], wtext) != "foreign":
+            if verdict != "foreign":
                 continue
         out = item.get("sv_out")
         if out is not None:
@@ -1016,11 +1025,13 @@ def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: 
                     and not (defer is not None and defer(audio_np, res.get("lang", ""), res.get("raw_text", ""), sv_out)):
                 # 12-21 提案：先比對這片；不是判外語 (支援／看不出來／Whisper 不能用) 就丟掉多記的日／韓片 (drop_extra_early)，
                 # 再補比對其餘記下的片 (投票順序照舊：補的片先投、這片最後投)
+                t_trig = getattr(lang_guard, "now", None)
+                t_trig = t_trig() if t_trig is not None else None   # P230 R3：TTL 用觸發片叫 Whisper 之前的時間
                 probe = whisper_probe_npu(audio_np)
                 trim = getattr(lang_guard, "drop_extra_early", None)
                 if trim is not None:
                     trim(res.get("lang", ""), res.get("raw_text", ""), probe["text"] if probe is not None else None)
-                _backfill_deferred_probes(lang_guard)
+                _backfill_deferred_probes(lang_guard, t_trig)
                 if probe is not None:
                     wtext = probe["text"]
                     if sv_out is not None:

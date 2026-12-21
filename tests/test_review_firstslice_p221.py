@@ -234,7 +234,7 @@ def test_backfill_happens_in_one_slice(m, monkeypatch):
     Whisper-Medium 一片約 0.6 倍時長 (CLAUDE.md 重點十)，9.5 s 的片三次約 17 s 都算在這一片。"""
     new, old = _both(m, monkeypatch, ["de", "de", "zh", "de"], ready_at=2)
     # 12-21 (proposal/sv-early-defer-more)：先比對這片 (判支援就丟先記下的日／韓片)、再補前面的片 → 呼叫順序 [3, 0, 1]，集合不變
-    assert sorted(new.whisper_calls) == [0, 1, 3] and new.whisper_calls[0] == 3   # 第 0、1 片的比對都在處理第 3 片時才做
+    assert sorted(new.whisper_calls) == [0, 1, 3]   # 第 0、1 片的比對都在處理第 3 片時才做 (順序不釘：P230 R8)
     assert sorted(old.whisper_calls) == [0, 1, 3]
 
 

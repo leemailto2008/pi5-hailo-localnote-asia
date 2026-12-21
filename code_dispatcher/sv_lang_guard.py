@@ -51,7 +51,7 @@ DEFER_MAX = 2   # Whisper 還沒載好時最多先跳過幾片比對 (ForeignLan
 # Whisper 次數＝8ddcef1)，記下超過 EARLY_DEFER_TTL 秒也丟 (日／韓文會議很久以後才判外語時不用一次補一堆)。
 # PI5_SV_EARLY_DEFER_MAX 覆寫 (設 2＝8ddcef1 的行為)。
 try:
-    EARLY_DEFER_MAX = max(DEFER_MAX, int(os.environ.get("PI5_SV_EARLY_DEFER_MAX", "6")))
+    EARLY_DEFER_MAX = min(6, max(DEFER_MAX, int(os.environ.get("PI5_SV_EARLY_DEFER_MAX", "6"))))   # 上限 6 (P230 R6：設 20 時同步 21 次 Whisper)
 except ValueError:
     EARLY_DEFER_MAX = 6
 EARLY_DEFER_TTL = 90.0
@@ -112,6 +112,8 @@ class ForeignLangGuard:
         self.whisper_ready = threading.Event()
         self._pending: List[Dict[str, Any]] = []
         self._deferred_total = 0   # 這場累計跳過幾片 (P221 #1：上限是每場不是每批)
+        # 補比對過的片有沒有判外語的 (這場累計)：多記的片要有這個佐證才補 (extra_backfill_allowed；Mac P230 中1)
+        self._backfill_foreign = False
         # 錄音已結束、只剩尾端切片 (meeting_minutes 收尾時設)：還不是外語會議就不再比對。
         # 2026-11-18 21:56 podcast：最後一片底噪「.」標 <|en|> → 送比對，stt_worker 這時才載入 Whisper (5.2 s)，
         # 尾端等待 6.4 s (同一份 podcast 前 12 場 0.9–1.6 s)。最後一兩片少一票不影響即時稿；高精度稿用前後各 4 片判斷。
@@ -141,8 +143,9 @@ class ForeignLangGuard:
         return True
 
     def wants_early_defer(self, sv_lang: str) -> bool:
-        """這片標日／韓、還在這場開頭 (DEFER_MAX 個跳過名額還沒用完)、還不是外語會議 → 先記下來 (defer)，之後一起補比對。
-        不當場比對 (不叫 Whisper)；should_probe 為 True 的片照原本流程。"""
+        """這片標日／韓、還不是外語會議、這場記下的片還沒到 EARLY_DEFER_MAX (含一般 defer；不看時間，中途標日／韓的片也算) → 先記下來
+        (defer early=True)，之後一起補比對。前 DEFER_MAX 個記下的照 8ddcef1 補；之後的是「多記的」(_is_extra)，見 drop_extra_early、
+        extra_backfill_allowed。不當場比對 (不叫 Whisper)；should_probe 為 True 的片照原本流程。"""
         return (ENABLED and sv_lang in EARLY_DEFER_LANGS and not self.tail_only and not self.foreign_mode()
                 and self._deferred_total < EARLY_DEFER_MAX)
 
@@ -180,11 +183,29 @@ class ForeignLangGuard:
         self._pending = keep
         return n
 
-    def take_pending(self) -> List[Dict[str, Any]]:
+    def note_backfill_verdict(self, verdict: Optional[str]) -> None:
+        """補比對的片判外語 → 記下 (這場累計)，之後多記的片才補 (extra_backfill_allowed)。"""
+        if verdict == "foreign":
+            self._backfill_foreign = True
+
+    def extra_backfill_allowed(self) -> bool:
+        """多記的片要補，除了觸發片判外語 (drop_extra_early 沒丟)，還要有補比對的片 (這一波前面的或之前幾波) 判外語。
+        Mac P230 中1：日／韓文會議遇到判外語的觸發片 (底噪片 Whisper 寫「Thank you for watching.」、口音英文、標 yue 的英文)，
+        v2 會把 6 片真日／韓文全補 (同步 7 次 Whisper、結果和 8ddcef1 一樣)；前 DEFER_MAX 片補完都判支援就不補多記的 (＝8ddcef1 的 3 次，
+        第二波＝1 次)。藍牙馬來文開頭全標 ko、英文會議被標 ko 時前 2 片就判外語，多記的照補。"""
+        return self._backfill_foreign
+
+    def now(self) -> float:
+        """這個 guard 用的時鐘 (票、TTL 同一個)。"""
+        return self._memory.clock()
+
+    def take_pending(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
         """取出並清空待補比對的片 (照錄音順序)。多記的 early 片記下超過 EARLY_DEFER_TTL 秒就不補；
-        前 DEFER_MAX 個記下的片不看時間 (＝8ddcef1；Mac P228 低5：原本連第一片都丟，外語會議第一片標 en 的片晚出現時開頭換不掉)。"""
+        前 DEFER_MAX 個記下的片不看時間 (＝8ddcef1；Mac P228 低5：原本連第一片都丟，外語會議第一片標 en 的片晚出現時開頭換不掉)。
+        now：觸發片叫 Whisper 之前記的時間 (P230 R3：原本在觸發片 Whisper 之後才看時鐘，重載 5.5 s 時錄音上 85.5 s 的片也被丟)；沒給＝現在。"""
         out, self._pending = self._pending, []
-        now = self._memory.clock()
+        if now is None:
+            now = self._memory.clock()
         return [it for it in out
                 if not (_is_extra(it) and it.get("t") is not None and now - float(it["t"]) > EARLY_DEFER_TTL)]
 

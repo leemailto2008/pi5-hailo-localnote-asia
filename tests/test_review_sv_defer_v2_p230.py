@@ -95,8 +95,8 @@ def _tracker(g, chain=None):
     def patch(guard):
         real_take, real_drop = guard.take_pending, guard.drop_extra_early
 
-        def take():
-            out = real_take()
+        def take(*a):   # v3：_backfill_deferred_probes 會傳觸發片叫 Whisper 前的時間
+            out = real_take(*a)
             log["take"].append((len(guard.probe_calls) - 1, sum(1 for it in out if g._is_extra(it))))
             return out
 
@@ -284,9 +284,7 @@ def test_p1_trigger_whisper_raises_non_runtime_error(m, monkeypatch, lang):
 
 # ---- 中1 (v2)：日／韓文會議裡觸發片「判外語」(底噪幻覺短句、口音英文、標 yue 的英文) → 6 片全補，記下的片都判支援、什麼都沒換 ----
 
-@pytest.mark.xfail(strict=True, reason="P230 中1：日／韓文會議記下 6 片後，觸發片判外語 (底噪片 Whisper 寫「Thank you for watching.」、"
-                                       "口音英文 SenseVoice 寫歪、標 yue 的英文) → drop_extra_early 不丟，6 片全補＝這片同步 7 次 Whisper "
-                                       "(8ddcef1 3 次)；補的片是真日／韓文 (判支援、不投票、不留字)，結果和 8ddcef1 完全一樣，多等約 4×2.7 s")
+# P230 中1：12-21 v3 修 (多記的片要有補比對的片判外語才補)，strict xfail 拿掉
 @pytest.mark.parametrize("trig", ["en_halluc", "en_acc", "yue_en"])
 @pytest.mark.parametrize("lang", ["ja", "ko"])
 def test_p1_mid1_foreign_trigger_in_ja_ko_meeting_backfills_six_for_nothing(m, monkeypatch, lang, trig):
@@ -487,9 +485,8 @@ def _drive(m, monkeypatch, kinds, arrive, whisper_sec=2.7, load_sec=0.0, early_m
 
 @pytest.mark.parametrize("lang", LANGS)
 def test_p3_ttl_includes_trigger_whisper_time(m, monkeypatch, lang):
-    """提醒：take_pending 在觸發片自己的 Whisper 之後才看時鐘 (v2 先比對這片)。第 3 個記下的片 (多記的) 在錄音上比觸發片早 85.5 s
-    (< 90 s)：Whisper 已載好時照補；觸發片要重載 Whisper (5.5 s，例如 LLM 剛借走 NPU) 時，處理時間差變 93.7 s → 丟掉。
-    TTL 實際是「90 s 減觸發片 Whisper 時間」。"""
+    """R3 (12-21 v3 修)：v2 的 take_pending 在觸發片自己的 Whisper 之後才看時鐘，觸發片要重載 Whisper (5.5 s) 時錄音上 85.5 s 的片
+    也被丟。v3 用觸發片叫 Whisper 之前的時間 → 重載與否都照補 (7 次)。"""
     head = JUNK[lang]
     kinds = [head] * 6 + ["zh_es"] * 5 + ["en_es"]
     arrive = [(i + 1) * 9.5 for i in range(len(kinds))]
@@ -497,7 +494,7 @@ def test_p3_ttl_includes_trigger_whisper_time(m, monkeypatch, lang):
     warm = _drive(m, monkeypatch, kinds, arrive, load_sec=0.0)
     cold = _drive(m, monkeypatch, kinds, arrive, load_sec=5.5)
     assert warm.per[11] == 7 and 2 in warm.calls
-    assert cold.per[11] == 6 and 2 not in cold.calls
+    assert cold.per[11] == 7 and 2 in cold.calls
 
 
 @pytest.mark.parametrize("lang", LANGS)
@@ -575,16 +572,16 @@ def test_p4_second_wave_not_foreign_zero_backfill(m, monkeypatch, lang):
 
 @pytest.mark.parametrize("lang", LANGS)
 def test_p4_second_wave_foreign_trigger(m, monkeypatch, lang):
-    """第二波遇到判外語的觸發片 (底噪幻覺短句)：第二波 4 片全補 (這片 5 次，8ddcef1 1 次)。
-    日／韓：補的片是真日／韓文，結果和 8ddcef1 一樣 (中1 的同類)；英文 (被標 ko)：4 片判外語，高精度稿多換。"""
+    """第二波遇到判外語的觸發片 (底噪幻覺短句)。v2：第二波 4 片全補 (這片 5 次，8ddcef1 1 次)。
+    v3：日／韓的前 2 片補比對判支援 (沒有佐證) → 第二波多記的不補＝8ddcef1 (1 次)；英文 (被標 ko) 前 2 片就判外語 → 4 片照補，高精度稿多換。"""
     early = REAL[lang]
     kinds = [early, early, "en"] + [early] * 4 + ["en_halluc"] + ["en"] * 4
     new, ref = _pair(m, monkeypatch, kinds)
-    assert new.per_slice[7] == 5 and ref.per_slice[7] == 1
     if lang == "en":
+        assert new.per_slice[7] == 5 and ref.per_slice[7] == 1
         assert len(new.refine) > len(ref.refine)
     else:
-        assert new.final == ref.final and new.refine == ref.refine
+        assert _same(new, ref) and new.per_slice[7] == 1
 
 
 @pytest.mark.parametrize("lang", LANGS)
@@ -612,12 +609,12 @@ def test_p4_foreign_meeting_greeting_then_second_wave(m, monkeypatch, lang):
 def test_p5_foreign_meeting_opening_with_real_ja_ko_greeting(m, monkeypatch, lang):
     """變好：西文會議開頭兩片是真的日／韓文招呼 (英文：標 en 的真英文招呼，一般 defer)，後面西文被標 ko。8ddcef1 只補前 2 片
     (日韓判支援不投票；英文 2 票支援)，觸發片 1 票 → 外語模式永遠不成立 (之後標 ko 的西文片不比對)；v2 補到 4 片西文 → 外語模式當場成立，之後每片換成 Whisper。"""
+    # 12-21 v3 取捨：前 2 片 (真日／韓文、真英文) 補比對判支援、沒有佐證 → 多記的西文片不補＝8ddcef1 (v2 這格變好)。
+    # 換到的是：日／韓文會議遇到判外語的觸發片 (幻覺／口音英文) 不再白補 6 片 (中1)、Whisper 把真日／韓文翻成英文時不會被換掉 (R5)。
     opening = {"ja": "ja", "ko": "ko", "en": "en"}[lang]
     kinds = [opening] * 2 + ["ko_es"] * 4 + ["en_es"] + ["ko_es"] * 3
     new, ref = _pair(m, monkeypatch, kinds)
-    assert new.early_at == 6 and new.fm
-    assert ref.early_at is None or ref.early_at > 6
-    assert new.live_segs[7:] == [T.ES_WH] * 3 and ref.live_segs[7:] != [T.ES_WH] * 3
+    assert _same(new, ref)
 
 
 @pytest.mark.parametrize("lang", LANGS)
@@ -628,11 +625,11 @@ def test_p5_whisper_translates_real_ja_ko_extras(m, monkeypatch, lang):
     early, tr = {"ja": ("ja", "ja_tr"), "ko": ("ko", "ko_tr"), "en": ("ko_en", "ko_en")}[lang]
     kinds = [early] * 2 + [tr] * 4 + ["en_halluc"] + [early] * 2
     new, ref = _pair(m, monkeypatch, kinds)
-    assert new.early_at == 6 and new.live_segs[2:6] == [T.KINDS[tr][2]] * 4 and ref.live_segs[2:6] == [T.KINDS[tr][1]] * 4
-    if lang == "en":       # 英文：前 2 片判外語＋觸發片＝3 票，8ddcef1 也成立外語模式，但只換前 2 片
+    if lang == "en":       # 英文：前 2 片判外語 (有佐證) → 多記的照補、換成英文；8ddcef1 也成立外語模式，但只換前 2 片
+        assert new.early_at == 6 and new.live_segs[2:6] == [T.KINDS[tr][2]] * 4 and ref.live_segs[2:6] == [T.KINDS[tr][1]] * 4
         assert ref.early_at == 6 and ref.live_segs[:2] == [T.EN] * 2
-    else:
-        assert ref.early_at is None
+    else:                  # 12-21 v3：前 2 片真日／韓文判支援、沒有佐證 → 多記的不補，不會被換成翻譯＝8ddcef1 (v2 會換 4 片)
+        assert _same(new, ref) and ref.early_at is None
 
 
 @pytest.mark.parametrize("lang", ["ja", "ko"])
@@ -642,7 +639,7 @@ def test_p5_ja_ko_meeting_foreign_stretch_refine_same(m, monkeypatch, lang):
     kinds = [lang] * 6 + ["en_de"] * 4 + [lang] * 2
     new, ref = _pair(m, monkeypatch, kinds)
     assert new.refine == ref.refine == [6, 7, 8, 9] and new.early_at == ref.early_at
-    assert new.per_slice[6] == 7 and ref.per_slice[6] == 3
+    assert new.per_slice[6] == ref.per_slice[6] == 3   # 12-21 v3：前 2 片判支援、沒有佐證 → 不補多記的 (v2 是 7 次)
 
 
 def test_p5_english_meeting_foreign_stretch_refine_same(m, monkeypatch):
@@ -721,7 +718,7 @@ def test_p6_guard_outlives_meeting_via_live_translator_closures():
     src = T._seg(fn)
     assert re.search(r"self\._start_live_translate\([^)]*npu_busy=_live_npu_busy", src)
     fin = src[src.index("if job_guard is not None:"):][:600]
-    assert "job_guard.tail_only = True" in fin and "_pending" not in fin
+    assert "job_guard.tail_only = True" in fin and "job_guard.take_pending()" in fin   # 12-21 v3：finally 丟掉沒補的片 (R11)
 
 
 # =====================================================================================================================
@@ -742,12 +739,12 @@ def _guard_module(monkeypatch, value):
 
 
 @pytest.mark.parametrize("value,expect", [
-    (None, 6), ("0", 2), ("1", 2), ("2", 2), ("-3", 2), ("abc", 6), (" 6 ", 6), ("", 6), ("6.0", 6), ("100", 100),
+    (None, 6), ("0", 2), ("1", 2), ("2", 2), ("-3", 2), ("abc", 6), (" 6 ", 6), ("", 6), ("6.0", 6), ("100", 6),
     ("\uff13", 3), ("\u0663", 3)],
     ids=["unset", "0", "1", "2", "neg3", "abc", "spaces6", "empty", "6.0", "100", "fullwidth3", "arabic_indic3"])
 def test_p7_env_values(monkeypatch, value, expect):
     """0／1／2／-3 → 2 (max(DEFER_MAX, …))；不是整數 (abc、空字串、6.0) → 6；前後空白照收；全形數字 3 (U+FF13)、阿拉伯－印度數字 3 (U+0663) int() 也收 → 3；
-    沒有上限 (100 → 100，見 test_p7_large_value_no_upper_bound)。"""
+    12-21 v3 起上限 6 (100 → 6；P230 R6)。"""
     assert _guard_module(monkeypatch, value).EARLY_DEFER_MAX == expect
 
 
@@ -780,7 +777,7 @@ def test_p7_env_2_random_meetings_same_as_ref(m, monkeypatch):
 
 @pytest.mark.parametrize("lang", LANGS)
 def test_p7_large_value_no_upper_bound(m, monkeypatch, lang):
-    """提醒：沒有上限。設 20 時外語會議開頭 20 片都記、觸發片判外語同步 21 次 Whisper (約 57 s)：
+    """(環境變數 12-21 v3 起上限 6；這裡直接改模組常數看機制) 設 20 時外語會議開頭 20 片都記、觸發片判外語同步 21 次 Whisper (約 57 s)：
     超過錄音收尾的 TAIL_IDLE_SEC 30 s (這片剛好是尾端在途的片時會逾時)；音訊 20×608 KB。"""
     head = JUNK[lang]
     kinds = [head] * 20 + ["en_es"]
