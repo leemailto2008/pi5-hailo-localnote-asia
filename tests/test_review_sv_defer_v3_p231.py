@@ -384,12 +384,22 @@ def test_p4_trigger_time_zero_is_used_not_treated_as_missing(m, monkeypatch, lan
     assert run.per[3] == 4 and 2 in run.calls
 
 
+@pytest.mark.parametrize("how", ["none", "absent"])
 @pytest.mark.parametrize("lang", LANGS)
-def test_p4_guard_without_now_falls_back_to_clock_after_whisper(m, monkeypatch, lang):
-    """guard 沒有 now (例如舊的或簡化的 guard)：t_trig＝None → _backfill_deferred_probes(lang_guard, None) → take_pending() 看現在的時鐘
-    (觸發片 Whisper 之後)＝v2 的行為，不丟例外。90.0 s 邊界 + 重載 5.5 s → 丟。"""
-    class NoNow(T._guard_cls(m.g, "new")):
-        now = None
+def test_p4_guard_without_now_falls_back_to_clock_after_whisper(m, monkeypatch, lang, how):
+    """guard 沒有 now (例如舊的或簡化的 guard；none＝屬性是 None，absent＝根本沒有這個屬性)：t_trig＝None →
+    _backfill_deferred_probes(lang_guard, None) → take_pending() 看現在的時鐘 (觸發片 Whisper 之後)＝v2 的行為，不丟例外。
+    90.0 s 邊界 + 重載 5.5 s → 丟。"""
+    base = T._guard_cls(m.g, "new")
+    if how == "none":
+        class NoNow(base):
+            now = None
+    else:
+        class NoNow(base):
+            def __getattribute__(self, name):
+                if name == "now":
+                    raise AttributeError(name)
+                return super().__getattribute__(name)
     kinds = [JUNK[lang]] * 6 + ["zh_es"] * 3 + ["en_es"]
     base = [(i + 1) * 9.5 for i in range(9)]
     arrive = base + [base[2] + 90.0]
