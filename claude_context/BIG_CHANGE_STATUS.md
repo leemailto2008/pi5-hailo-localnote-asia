@@ -1,6 +1,21 @@
 # BIG_CHANGE_STATUS.md — 大改三項循環狀態（2026-11-10 起）
 （互動鎖已停用：claude.ai 雲端每小時排程 trig_01XfezGs1zV3uroLZy1NZm4D 於 2026-11-20 經使用者同意由 dr 停用，.228 只剩 CLI localnote 使用，不需再錯開。舊內容：互動 session 進行中，至 2026-11-21 09:00（台北；11-20 03:1x CLI 續期（夜間 loop 中）；11-19 15:0x CLI 續期；11-18 09:05 CLI 續期；11-17 09:45 使用者改用 Claude CLI 在本機工作，交接文件 to_claude_cli.md；CLI 工作時每輪續期這行；過期代表沒人在做，每小時排程接手））
 
+## 12-21（週一）：Mac P228 交叉審修正、閒置保溫失敗的根因 (main 7f03c40 已推；eeee8f5 待 .228 驗證)
+- **Mac P228 (35592bf..c1f307c＋提案 v1) 中 1／低 5／提醒 8**，主線收 低1／低2／低3＋R6 (aeba900／b2ddfa0／7f03c40)，Mac 兩個測試檔 (ca289d8／ffe1482)：
+  - 低1 (8ddcef1)：開頭記下的日／韓片補比對判支援時不投票、不留 Whisper 文字 (＝8ddcef1 以前)。原本日／韓文會議的支援票稀釋後面一段外語，高精度稿一片都不換。
+  - 低2＋R6 (38c2581)：紀要佔位 None／N/A／なし／特になし／없음／「無。」都認得；同一段重複或寫法不同只留一條；日韓佔位夾在真條目中間也拿掉 (真條目「なしで進める」「None of…」不動)。
+  - 低3 (20e6ad8)：稽核工具的月份名稱，也是一般字的 مارس／Mac／Mei／Jun／mars／mai／mayo 要緊接數字或前面是月份用語 (en mars、bulan Mac、en mayo、في مارس) 才算。
+  - 驗證：.228 全套 19841 passed；SV＋auto 檔案直送 ja／ko／fr／es／en_short＋日英合成檔逐字稿和 8ddcef1 一字不差；全部 669 場已存紀要 0 改變；稽核 1,253 份結果新舊版 0 改變。
+  - 不做：R4 底噪片插回 (SenseVoice 判底噪的片 Whisper 常寫幻覺短句，照外語判斷會被插進逐字稿；要先量幻覺比例)。
+- **提案 v1 → v2** (proposal/sv-early-defer-more-v2＝fd6ccd4，沒合併；Mac P229 審中)：每片記 seq，early 且 seq ≥ DEFER_MAX＝多記的；觸發片不是判外語
+  (支援／看不出來／Whisper 不能用) 就丟多記的 (Whisper 次數＝8ddcef1)，TTL 只丟多記的 → P228 中1 (判 None 時 6 片全補＝同步 7 次)、低4、低5、R7 修掉。
+  代價：英文會議前 6 片被標 ko＋第 7 片「Thank you.」時不再換成英文 (＝8ddcef1)。
+- **閒置保溫偶爾失敗的根因** (4edcb83 讓 prewarm_hailo 記下回應碼後抓到)：錄完 Whisper 還 hold NPU (閒置 10 s 才放) 時閒置保溫就送了 →
+  hailo-ollama 載入 qwen3:4b 失敗 (HTTP 500 status=74 HAILO_OUT_OF_PHYSICAL_DEVICES) → 之後每個請求都「Got model」就回 500「LLM not loaded」，
+  直到下一場開錄重啟 hailo-ollama 才好 (12-21 11:28 → 11:49)。一般 LLM 請求都會先 _free_npu_for_llm、遇到 LLM not loaded 會 heal_not_loaded，只有 prewarm_hailo 沒有。
+  eeee8f5：prewarm_hailo 也先放開 NPU、LLM not loaded 走背景重置。.228 驗證腳本 `.cc_scratch/stage_cer/v27_heal.sh` (npu_hold_load.py 外部開 VDevice 做出卡住狀態)。
+
 ## 12-20（週末夜間）：紀要「定稿才改字」＋中文逐字稿「是」的同音字 (main 7701094，.228 服務 8e50c23)
 - 紀要後處理新增的最後幾步，都只改字、不改挑哪幾條／哪幾列：生成迴圈寫滿同一數字的條目拿掉 (e273b0d)、摘要／決議黏在同一行的「- A：x - B：y」換行 (c338956)、
   待辦「上線測試的部分」→「上線測試」(1e8c07c)、待辦事項重複的負責人／時間拿掉 (4e360d9)、「X方面，決議試／室／市／師」→「決議是」(1921924)。
