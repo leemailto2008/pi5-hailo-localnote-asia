@@ -3,6 +3,8 @@ import json
 import os
 import sys
 
+import pytest
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "tools", "e2e"))
 import minutes_num_audit as mna  # noqa: E402
@@ -118,3 +120,18 @@ def test_month_names_whole_word_only():
     assert mna.month_numbers("komputer Macbook", "ms") == set()
     assert mna.month_numbers("in May we meet", "en") == set()     # 英文不收 (May／March 是一般字)
     assert mna.month_numbers("سبتمبر", "zh") == set()             # 沒有對照表的語系
+
+
+@pytest.mark.parametrize("lang,text,expect", [
+    ("fr", "on lance en mars", {"3"}), ("fr", "fin mai au plus tard", {"5"}), ("fr", "à la mi-mars", {"3"}),
+    ("fr", "le robot Mars est arrivé", set()), ("fr", "mais il est là", set()),
+    ("ms", "pada bulan Mac", {"3"}), ("ms", "awal Jun", {"6"}), ("ms", "semak alamat MAC peranti", set()),
+    ("ms", "Encik Jun akan hantar", set()),
+    ("es", "empezamos en mayo", {"5"}), ("es", "pan con salsa mayo", set()),
+    ("ar", "في مارس", {"3"}), ("ar", "مارس الرياضة كل يوم", set()),
+], ids=["fr_en", "fr_fin", "fr_mi", "fr_robot", "fr_mais", "ms_bulan", "ms_awal", "ms_mac_addr", "ms_name",
+        "es_en", "es_salsa", "ar_fi", "ar_verb"])
+def test_ambiguous_month_names_need_number_or_month_word(lang, text, expect):
+    """12-21 P228 低3：也是一般字的月份名稱 (mars／mai／Mac／Jun／mayo／مارس) 要緊接數字或前面是月份用語才算。"""
+    assert mna.month_numbers(text, lang) == expect
+

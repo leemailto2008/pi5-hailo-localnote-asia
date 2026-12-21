@@ -88,9 +88,16 @@ _MONTH_RE = {lg: [re.compile(r"(?<![^\W\d_])(?:" + alts + r")(?![^\W\d_])", re.I
 
 
 # 月份名稱也是一般字的 (12-21 Mac P228 低3)：阿拉伯文 مارس (動詞「練習」)、馬來文 Jun (人名)／Mac (MAC 位址)／Mei、法文 Mars (火星)／mai、
-# 西文 mayo (美乃滋)。這些要前後緊接數字 (「15 مارس」「15 Mac」「3 de mayo」，阿拉伯文序數先經 lang_num_norm 變數字) 才算月份；其他月份名稱照舊整字就算。
+# 西文 mayo (美乃滋)。這些要前後緊接數字 (「15 مارس」「15 Mac」「3 de mayo」，阿拉伯文序數先經 lang_num_norm 變數字)，
+# 或前面是月份用語 (「en mars」「bulan Mac」「en mayo」「في مارس」，會議常這樣講) 才算月份；其他月份名稱照舊整字就算。
 _AMBIGUOUS_MONTHS = {"ar": {3}, "ms": {3, 5, 6}, "fr": {3, 5}, "es": {5}}
 _NUM_NEAR = r"\d+\s*(?:de\s+|من\s+)?"
+_MONTH_CTX = {
+    "ar": r"(?:شهر|في)\s+",
+    "es": r"(?<![^\W\d_])(?:en|de|mes\s+de|mediados\s+de|finales\s+de|principios\s+de)\s+",
+    "fr": r"(?:(?<![^\W\d_])(?:en|début|fin|courant|depuis|mois\s+de)\s+|(?<![^\W\d_])mi-)",
+    "ms": r"(?<![^\W\d_])(?:bulan|awal|akhir|pertengahan)\s+",
+}
 
 
 def month_numbers(transcript: str, lang: str) -> set:
@@ -99,7 +106,7 @@ def month_numbers(transcript: str, lang: str) -> set:
     for i, rx in enumerate(_MONTH_RE.get(lang, ())):
         if (i + 1) in _AMBIGUOUS_MONTHS.get(lang, ()):
             name = rx.pattern
-            near = re.compile(_NUM_NEAR + name + "|" + name + r"\s*\d+", re.I)
+            near = re.compile(_NUM_NEAR + name + "|" + name + r"\s*\d+" + "|" + _MONTH_CTX[lang] + name, re.I)
             if near.search(transcript):
                 out.add(str(i + 1))
         elif rx.search(transcript):
