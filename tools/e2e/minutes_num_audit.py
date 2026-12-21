@@ -87,9 +87,24 @@ _MONTH_RE = {lg: [re.compile(r"(?<![^\W\d_])(?:" + alts + r")(?![^\W\d_])", re.I
              for lg, names in _MONTHS.items()}
 
 
+# 月份名稱也是一般字的 (12-21 Mac P228 低3)：阿拉伯文 مارس (動詞「練習」)、馬來文 Jun (人名)／Mac (MAC 位址)／Mei、法文 Mars (火星)／mai、
+# 西文 mayo (美乃滋)。這些要前後緊接數字 (「15 مارس」「15 Mac」「3 de mayo」，阿拉伯文序數先經 lang_num_norm 變數字) 才算月份；其他月份名稱照舊整字就算。
+_AMBIGUOUS_MONTHS = {"ar": {3}, "ms": {3, 5, 6}, "fr": {3, 5}, "es": {5}}
+_NUM_NEAR = r"\d+\s*(?:de\s+|من\s+)?"
+
+
 def month_numbers(transcript: str, lang: str) -> set:
-    """逐字稿裡出現的月份名稱 → 月份數字字串集合 (沒有對照表的語系回空集合)。"""
-    return {str(i + 1) for i, rx in enumerate(_MONTH_RE.get(lang, ())) if rx.search(transcript)}
+    """逐字稿裡出現的月份名稱 → 月份數字字串集合 (沒有對照表的語系回空集合)。也是一般字的月份名稱要緊接數字才算。"""
+    out = set()
+    for i, rx in enumerate(_MONTH_RE.get(lang, ())):
+        if (i + 1) in _AMBIGUOUS_MONTHS.get(lang, ()):
+            name = rx.pattern
+            near = re.compile(_NUM_NEAR + name + "|" + name + r"\s*\d+", re.I)
+            if near.search(transcript):
+                out.add(str(i + 1))
+        elif rx.search(transcript):
+            out.add(str(i + 1))
+    return out
 
 
 def nums(text: str) -> set:
@@ -107,7 +122,7 @@ def missing_numbers(summary: str, transcript: str, lang: str):
     t = expand_k(prenorm(transcript))
     t = scoring.lang_num_norm(lang)(t) if lang in NORM_LANGS else t
     # 逐字稿夾英文數字詞 (Whisper 阿拉伯文稿「تصل إلى 12 million」)：再做一次 en_num_norm，和紀要那邊一致
-    tn = nums(_chunk_norm(scoring.en_num_norm(t))) | month_numbers(transcript, lang)
+    tn = nums(_chunk_norm(scoring.en_num_norm(t))) | month_numbers(transcript, lang) | month_numbers(t, lang)   # t＝數字正規化後 (序數變數字)
     sn = nums(_chunk_norm(scoring.en_num_norm(expand_k(prenorm(_HEADER.sub("", summary, count=1))))))
     return sn, sorted(n for n in sn if n not in tn and not re.fullmatch(r"20\d\d", n))
 

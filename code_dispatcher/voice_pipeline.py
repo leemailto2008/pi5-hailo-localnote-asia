@@ -883,6 +883,12 @@ def _backfill_deferred_probes(lang_guard: Any) -> int:
         if probe is None:
             continue
         wtext = probe["text"]
+        if item.get("early"):
+            # 12-21 Mac P228 低1：開頭標日／韓先記下的片，補比對判支援 (真的日／韓文) 時不投票、不留 Whisper 文字，
+            # 和 8ddcef1 以前一樣 (不然日／韓文會議的支援票會稀釋後面一段外語，高精度稿一片都不換)；只有判外語才算數。
+            from sv_lang_guard import whisper_verdict
+            if whisper_verdict(item["lang"], item["text"], wtext) != "foreign":
+                continue
         out = item.get("sv_out")
         if out is not None:
             out["wtext"] = wtext
@@ -1005,7 +1011,7 @@ def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: 
             probe_now = lang_guard is not None and lang_guard.should_probe(res.get("lang", ""))
             if not probe_now and defer is not None and early is not None and early(res.get("lang", "")):
                 # 12-21：開頭標日／韓的片先記下來 (不叫 Whisper)，之後有要比對的片時一起補比對 (sv_lang_guard.EARLY_DEFER_LANGS)
-                defer(audio_np, res.get("lang", ""), res.get("raw_text", ""), sv_out)
+                defer(audio_np, res.get("lang", ""), res.get("raw_text", ""), sv_out, early=True)
             elif probe_now \
                     and not (defer is not None and defer(audio_np, res.get("lang", ""), res.get("raw_text", ""), sv_out)):
                 _backfill_deferred_probes(lang_guard)

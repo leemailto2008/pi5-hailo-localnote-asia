@@ -3352,7 +3352,7 @@ def drop_duplicate_bullets(md: str) -> str:
             if not l.strip().startswith("- "):
                 continue
             k = key(l)
-            ph = l.strip()[2:].strip() in ("無", SECTION_MISSING_NOTE)
+            ph = _is_placeholder_item(l.strip()[2:])   # 12-21 Mac P228 低2：None／なし／없음／「無。」也算佔位 (原本只認「無」)
             # 佔位「無」每段留一條 (跨段不算重複)；同一段裡重複的「無」也拿掉 (12-20 ko_short 決議段「- 無」三條)
             if (not ph and (k in seen or k in local)) or (ph and k in local):
                 drop.add(i)
@@ -3364,6 +3364,13 @@ def drop_duplicate_bullets(md: str) -> str:
     return out_md
 
 _PLACEHOLDER_ITEM_RE = re.compile(r"^(?:[-*•]\s*)*\**\s*(?:無|none|n/?a|nothing|（無）|\(none\))\s*[.。]?\s*\**$", re.I)
+_PLACEHOLDER_ITEM_CJK_RE = re.compile(r"^\s*(?:なし|特になし|없음|해당\s*없음)\s*[.。]?\s*$")
+
+
+def _is_placeholder_item(text: str) -> bool:
+    """條目文字是不是佔位：無／None／N/A／（無）… (_PLACEHOLDER_ITEM_RE)、日文なし／特になし、韓文없음、SECTION_MISSING_NOTE。"""
+    t = (text or "").strip()
+    return t == SECTION_MISSING_NOTE or bool(_PLACEHOLDER_ITEM_RE.match(t)) or bool(_PLACEHOLDER_ITEM_CJK_RE.match(t))
 
 
 # 英文紀要／逐段重點裡的會議資訊行（提示詞明講不要寫會議日期、出席者）：外語會議（越南語 6 分 e2e 2 次、離線 2 次，11-18）

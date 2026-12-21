@@ -414,8 +414,7 @@ def test_i5_normal_foreign_meeting_replaced_during_recording(m, monkeypatch, hea
 # 請看 6：refine 路徑 (高精度稿視窗投票)
 # =====================================================================================================================
 
-@pytest.mark.xfail(strict=True, reason="P228 低1：日／韓文會議開頭記下的片補比對後投「支援」票 (每片都有 wtext)，稀釋後面一段外語的票："
-                                       "高精度稿視窗 3/6、3/7 不到六成一片都不選 (8ddcef1 以前 3 片都換)；即時稿外語模式也較晚成立或一下就結束")
+# P228 低1：12-21 localnote@pc 已修，strict xfail 拿掉
 @pytest.mark.parametrize("kinds", [["ja"] * 4 + ["en_de"] * 3 + ["ja"] * 2, ["ja"] * 2 + ["en_de"] * 3 + ["ja"] * 2,
                                    ["ko"] * 4 + ["en_de"] * 3 + ["ko"] * 2, ["ko"] * 2 + ["en_de"] * 3 + ["ko"] * 2],
                          ids=["ja4", "ja2", "ko4", "ko2"])
@@ -451,7 +450,8 @@ def test_i6_ja_ko_meeting_with_english_word_refine_empty(m, monkeypatch, lang):
     """日／韓文會議夾一片真英文：補比對的兩片判支援，高精度稿一片都不選 (和以前一樣)。"""
     new, pre = _both(m, monkeypatch, [lang, lang, "en"] + [lang] * 6)
     assert new.refine == pre.refine == []
-    assert new.wtext[0] == (JA if lang == "ja" else KO)
+    # 12-21 P228 低1 修法：開頭記下的片判支援時不留 Whisper 文字、不投票 (＝8ddcef1 以前)
+    assert new.wtext[0] is None and pre.wtext[0] is None
 
 
 # =====================================================================================================================
@@ -503,8 +503,7 @@ def test_i7_zh_placeholder_same_section_once_cross_section_kept(m):
     assert _sec(su, out, "決議") == [note]
 
 
-@pytest.mark.xfail(strict=True, reason="P228 低2：佔位只認「無」與 SECTION_MISSING_NOTE；英文 None、日文なし、韓文없음、「無。」"
-                                       "在前一段也是佔位時，同一段重複的照舊留著 (38c2581 的 ko_short 情形換成其他寫法)")
+# P228 低2：12-21 localnote@pc 已修，strict xfail 拿掉
 @pytest.mark.parametrize("ph", ["None", "なし", "없음", "無。"], ids=["en", "ja", "ko", "zh_period"])
 def test_i7_other_placeholders_repeated_in_same_section(m, ph):
     su = m.su
@@ -601,8 +600,7 @@ def test_i8_arabic_attached_prefix_not_recognised(mna, text):
     assert mna.missing_numbers("- 9", text, "ar")[1] == ["9"]
 
 
-@pytest.mark.xfail(strict=True, reason="P228 低3：月份名稱當一般字出現 (阿拉伯文動詞 مارس、馬來文人名 Jun、MAC 位址、法文 Mars、"
-                                       "西文 mayo) 也算進逐字稿的數字，紀要真的多編的 3／6／5 被蓋掉 (英文不收的理由同樣適用)")
+# P228 低3：12-21 localnote@pc 已修，strict xfail 拿掉
 @pytest.mark.parametrize("lang,tr,summ,num", [
     ("ar", AR_MARS_VERB, AR_THREE, "3"),
     ("ms", "Encik Jun akan hantar laporan", "- 6 unit", "6"),

@@ -112,7 +112,8 @@ def test_month_names_in_foreign_transcript():
 
 
 def test_month_names_whole_word_only():
-    assert mna.month_numbers("Il est à mars", "fr") == {"3"}
+    assert mna.month_numbers("le 15 mars", "fr") == {"3"}
+    assert mna.month_numbers("Il est à mars", "fr") == set()       # mars 也是一般字 (火星)：要緊接數字才算 (P228 低3)
     assert mna.month_numbers("marsupial", "fr") == set()          # 字的一部分不算
     assert mna.month_numbers("komputer Macbook", "ms") == set()
     assert mna.month_numbers("in May we meet", "en") == set()     # 英文不收 (May／March 是一般字)

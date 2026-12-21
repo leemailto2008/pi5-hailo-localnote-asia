@@ -136,7 +136,7 @@ class ForeignLangGuard:
         items = [lg for _, lg in self._memory._items]
         return len(items) >= self._memory.size and all(lg == "ok" for lg in items)
 
-    def defer(self, audio: Any, sv_lang: str, sv_text: str, sv_out: Optional[Dict[str, Any]]) -> bool:
+    def defer(self, audio: Any, sv_lang: str, sv_text: str, sv_out: Optional[Dict[str, Any]], early: bool = False) -> bool:
         """這場前 DEFER_MAX 個要比對的片先不比對 (記下來，之後 take_pending 補比對)，回 True＝這片先照用 SenseVoice 的字。
         前兩票本來就不可能換字 (foreign_mode 要 ≥3 票)，晚一點比對結果完全一樣 (第 3 個要比對的片補比對＋當場比對，外語會議照樣從這片換字)。
         已跳滿、已判外語會議 (要當場換成 Whisper 的字)、錄音已結束 (tail_only：之後不會再有比對來補) → False (照原本當場比對)。
@@ -146,7 +146,8 @@ class ForeignLangGuard:
         if self._deferred_total >= DEFER_MAX or self.tail_only or self.foreign_mode():
             return False
         self._deferred_total += 1
-        self._pending.append({"audio": audio, "lang": sv_lang, "text": sv_text, "sv_out": sv_out, "t": self._memory.clock()})
+        self._pending.append({"audio": audio, "lang": sv_lang, "text": sv_text, "sv_out": sv_out, "t": self._memory.clock(),
+                              "early": bool(early)})   # early＝開頭標日／韓先記下的片 (wants_early_defer)；補比對判外語才投票、留 Whisper 文字
         if sv_out is not None:
             sv_out["probe_deferred"] = True
         return True
