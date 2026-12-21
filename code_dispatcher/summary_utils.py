@@ -3351,8 +3351,8 @@ def drop_duplicate_bullets(md: str) -> str:
         for i, l in enumerate(lines):
             if not l.strip().startswith("- "):
                 continue
-            k = key(l)
             ph = _is_placeholder_item(l.strip()[2:])   # 12-21 Mac P228 低2：None／なし／없음／「無。」也算佔位 (原本只認「無」)
+            k = "\0placeholder" if ph else key(l)   # R6：同一段裡不同寫法的佔位 (None／N/A、なし／特になし、無／（無）) 也只留第一條
             # 佔位「無」每段留一條 (跨段不算重複)；同一段裡重複的「無」也拿掉 (12-20 ko_short 決議段「- 無」三條)
             if (not ph and (k in seen or k in local)) or (ph and k in local):
                 drop.add(i)
@@ -3412,7 +3412,8 @@ def drop_placeholder_items(md: str) -> str:
             md = md[:m.start(2)] + "\n".join(unglued) + md[m.end(2):]
             m, lines = _minutes_section(md, sec), unglued
         items = [l for l in lines if l.strip().startswith("- ")]
-        holders = [l for l in items if _PLACEHOLDER_ITEM_RE.match(l.strip()[2:].strip())]
+        holders = [l for l in items if _PLACEHOLDER_ITEM_RE.match(l.strip()[2:].strip())
+                   or _PLACEHOLDER_ITEM_CJK_RE.match(l.strip()[2:].strip())]   # 12-21 Mac P228 R6：日文なし、韓文없음 夾在真條目中間也拿掉
         if not holders or len(holders) == len(items):
             continue
         md = md[:m.start(2)] + "\n".join(l for l in lines if l not in holders) + md[m.end(2):]

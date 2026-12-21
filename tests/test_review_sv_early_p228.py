@@ -522,18 +522,17 @@ def test_i7_other_placeholders_repeated_without_earlier_section(m, ph):
 @pytest.mark.parametrize("pair", [("None", "N/A"), ("None", "None."), ("なし", "特になし"), ("無", "（無）"), ("없음", "없음.")],
                          ids=["en_na", "en_period", "ja_toku", "zh_paren", "ko_period"])
 def test_i7_mixed_placeholder_spellings_same_section(m, pair):
-    """提醒：同一段兩種佔位寫法 (key 不同) 時兩條都留；只有去標點後相同的 (None／None.、없음／없음.) 合成一條。"""
+    """R6 (12-21 PC 修)：同一段兩種佔位寫法也只留第一條 (原本 key 不同兩條都留)。"""
     su = m.su
     out = su.drop_duplicate_bullets(_md(["王經理負責報價"], list(pair)))
-    same_key = re.sub(r"[.。]", "", pair[0]) == re.sub(r"[.。]", "", pair[1])
-    assert _sec(su, out, "決議") == ([pair[0]] if same_key else list(pair))
+    assert _sec(su, out, "決議") == [pair[0]]
 
 
-@pytest.mark.parametrize("ph,removed", [("None", True), ("N/A", True), ("無", True), ("なし", False), ("없음", False)],
+@pytest.mark.parametrize("ph,removed", [("None", True), ("N/A", True), ("無", True), ("なし", True), ("없음", True)],
                          ids=["en", "en_na", "zh", "ja", "ko"])
 def test_i7_placeholder_between_real_items_pipeline_order(m, ph, removed):
     """紀要後處理順序 drop_placeholder_items → drop_duplicate_bullets：真條目中間的佔位，英文／中文先被 drop_placeholder_items
-    拿掉；日文なし、韓文없음 不在 _PLACEHOLDER_ITEM_RE，留在真條目中間 (提醒；日韓會議目前出中文紀要)。"""
+    拿掉；日文なし、韓文없음 12-21 R6 起也拿掉 (原本留在真條目中間)。"""
     su = m.su
     md = _md(["王經理負責報價"], ["李課長負責交期", ph, "張主任負責驗收"])
     out = su.drop_duplicate_bullets(su.drop_placeholder_items(md))
