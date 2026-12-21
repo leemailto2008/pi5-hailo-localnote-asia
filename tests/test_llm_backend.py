@@ -298,5 +298,15 @@ def test_prewarm_hailo(monkeypatch):
     assert lb.prewarm_hailo(wait_ready_sec=30) is True
     assert posted[0]["options"]["num_predict"] == 1 and posted[0]["model"] == lb.HAILO_BACKEND.model
 
+
+def test_prewarm_hailo_non_200_logs_status_and_body(monkeypatch, capsys):
+    """12-21：閒置保溫偶爾失敗卻沒有原因；非 200 時把回應碼與內容印出來 (journal 查得到)。"""
+    monkeypatch.setattr(lb, "is_backend_healthy", lambda b, force_refresh=False: True)
+    resp = _Resp(status=500, text="device busy" + chr(10) + "retry later")
+    monkeypatch.setattr(lb.requests, "post", lambda url, json=None, timeout=None: resp)
+    assert lb.prewarm_hailo(wait_ready_sec=1) is False
+    out = capsys.readouterr().out
+    assert "Hailo prewarm HTTP 500: device busy retry later" in out
+
     monkeypatch.setattr(lb, "is_backend_healthy", lambda b, force_refresh=False: False)
     assert lb.prewarm_hailo(wait_ready_sec=0) is False

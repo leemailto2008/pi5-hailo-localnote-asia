@@ -468,6 +468,11 @@ def prewarm_hailo(wait_ready_sec: float = 30.0, timeout: float = 120.0) -> bool:
     try:
         with _hailo_activity(True):
             resp = requests.post(HAILO_BACKEND.chat_url, json=payload, timeout=timeout)
+        if resp.status_code != 200:
+            # 12-21：.228 閒置保溫偶爾 0.0 s 就失敗、hailo-ollama 也沒留錯誤訊息；把回應碼與內容記下來才查得到原因
+            body = (getattr(resp, "text", "") or "")[:200].replace("\n", " ")
+            logger.warning(f"[LLM] Hailo prewarm HTTP {resp.status_code}: {body}")
+            print(f"[LLM] Hailo prewarm HTTP {resp.status_code}: {body}", flush=True)
         return resp.status_code == 200
     except requests.RequestException as e:
         logger.warning(f"[LLM] Hailo prewarm failed: {e}")
