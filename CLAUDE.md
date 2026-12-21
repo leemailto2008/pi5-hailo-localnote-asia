@@ -116,6 +116,7 @@
     錄音中補換只換外語模式成立前遺忘窗 (300 s) 內的段落 (6779272，Mac P223 #4；原本連 30 分鐘前的單片誤判也換)；錄完的補換照原規則。
     外層 finally 只收這場自己的 guard (`job_guard`)；收尾 hold(None) 和下一場開錄預載 hold(600) 用 `_GUARD_HOLD_LOCK`＋序號排隊 (P223 #1 #2)。
     開頭 DEFER_MAX 片標 <|ja|>／<|ko|> 的也先記下來、之後一起補比對 (12-21，8ddcef1，`EARLY_DEFER_LANGS`／`wants_early_defer`)：法／西文第一片 SenseVoice 常標韓／日寫亂碼 (「본, 그 소라 해.」)，原本沒比對過、外語會議成立後換不掉；.228 檔案直送 SV＋auto fr_short cer_num 8.86→3.34%、es_short 9.31→4.77%、開頭亂碼 0，ja／ko／en 逐字稿和改前一字不差 (日韓會議記下來的片不會叫 Whisper)。
+    已知沒修 (12-21)：①記下的片 SenseVoice 輸出被當底噪略過 (不進 live_segments) 時，補比對拿到 Whisper 文字也沒有段落可換 → 掉一句 (藍牙西文一次)；②只記開頭 2 片，藍牙馬來文前 6 片都標 ko 時第 3～6 片亂碼留著 → 提案分支 proposal/sv-early-defer-more (最多 6 片、觸發片判支援只丟多記的)，等 Mac 審。
   - **即時稿 SenseVoice／Qwen3-ASR 某片失敗時不退到 CPU (12-15，`voice_pipeline._live_npu_fallback`)**：原本那片走 `speech_to_text`，NPU 不能用就退到 CPU faster-whisper small；
     輪流模式下即時稿是 SenseVoice／Qwen3-ASR 時 LLM 整場占著 NPU，一定退到 CPU (.229 12-14 阿拉伯文藍牙 30 分 qwen06 有 8 片，同事回報「有 whisper-small、語系混英文」)。
     現在只試 Hailo Whisper，不能用就這片不出字 (ASR 欄「略過（…錄音中不改用 CPU 辨識）」)。.228 驗證：錄音中砍 qwen_asr_serve 兩次 → Qwen 25 段、略過 2 段、沒有 CPU。
