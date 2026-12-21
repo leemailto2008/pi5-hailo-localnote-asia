@@ -191,10 +191,11 @@ def _end_retro_code():
                 continue
             for i, st in enumerate(body):
                 if isinstance(st, ast.Assign) and any(getattr(t, "id", "") == "n_gap" for t in st.targets):
-                    # 12-21 R4 提案：錄完先插回底噪片 (n_gap)、再補換 (n_retro)，抽到 n_retro 下一個 if 為止
+                    # 12-21 R4 提案：錄完先插回底噪片 (n_gap 和下一個 if，P232 低2 起放在存檔前)、再補換 (n_retro 和下一個 if)，兩段分開抽
                     k = next(j for j in range(i, len(body)) if isinstance(body[j], ast.Assign)
                              and any(getattr(t, "id", "") == "n_retro" for t in body[j].targets))
-                    return compile("".join(_seg(x) for x in body[i:k + 2]), "<meeting_minutes end retro>", "exec")
+                    return compile(_seg(body[i]) + _seg(body[i + 1]) + _seg(body[k]) + _seg(body[k + 1]),
+                                   "<meeting_minutes end retro>", "exec")
                 if isinstance(st, ast.Assign) and any(getattr(t, "id", "") == "n_retro" for t in st.targets):
                     return compile(_seg(st) + _seg(body[i + 1]), "<meeting_minutes end retro>", "exec")
     raise AssertionError("找不到錄完補換")

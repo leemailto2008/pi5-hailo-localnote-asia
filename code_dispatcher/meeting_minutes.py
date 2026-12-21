@@ -2055,6 +2055,11 @@ class MeetingJobManager:
             elif live_engine in ("qwen06", "qwen17"):   # Qwen3-ASR 常駐程式也結束 (0.6B 佔 1.2 GB、1.7B 2.9 GB，不含模型檔對映)
                 import qwen_worker
                 await asyncio.to_thread(qwen_worker.qwen_worker.shutdown)
+            # 12-21 提案 (Mac P228 請看 2)：SenseVoice 當底噪丟掉、Whisper 比對寫出外語的片插回 (切片都轉完、錄完才插，不碰錄音中翻譯的段落順序)。
+            # 放在存檔 (save_live_asr) 之前：插回的片標 use=whisper 要跟著存，分階段 CER (stage_cer.sv_stages) 照存檔重組時才有那句 (Mac P232 低2)。
+            n_gap = insert_foreign_gaps(lang_guard, live_segments, live_seg_recs, live_gap_recs, clean_live_segment)
+            if n_gap:
+                print(f"[MeetingMinutes] 外語會議：插回 {n_gap} 段 SenseVoice 當底噪丟掉的 Whisper 文字")
             if chunk_worker_done.is_set() and any(s.get("src") == "sv" for s in live_asr_slices):
                 # 切片全部辨識完才存 (逾時沒轉完就不存，高精度逐字稿整段重新辨識)
                 import refine_transcript
@@ -2107,10 +2112,6 @@ class MeetingJobManager:
             # 外語會議事後補換 (2026-11-19)：會議開頭判定成外語之前，比對過、判成外語但還不夠多數沒換的片段 (德文 6 分 e2e 的
             # 「Kaffee-tee」「Limo and tudo」)，錄音結束時這場確定是外語會議就換成 Whisper 的文字再出紀要。
             # 11-18 外語資料模擬 (.cc_scratch/trtest/sim_retro.py)：de／es／fr／id／th／vi 每份約換 2 片；zh／en／ja／ko／yue／台語 0 片。
-            # 12-21 提案 (Mac P228 請看 2)：SenseVoice 當底噪丟掉、Whisper 比對寫出外語的片先插回 (錄完才插，不碰錄音中翻譯的段落順序)
-            n_gap = insert_foreign_gaps(lang_guard, live_segments, live_seg_recs, live_gap_recs, clean_live_segment)
-            if n_gap:
-                print(f"[MeetingMinutes] 外語會議：插回 {n_gap} 段 SenseVoice 當底噪丟掉的 Whisper 文字")
             n_retro = retro_foreign_segments(lang_guard, live_segments, live_seg_recs, clean_live_segment)
             if n_retro or n_gap:
                 curr_preview = live_segments[0] if live_segments else ""

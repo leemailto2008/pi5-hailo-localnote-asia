@@ -4,6 +4,8 @@
 import os
 import sys
 
+import pytest
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "code_dispatcher"))
 
@@ -33,9 +35,14 @@ def _strip(s):
     return s.strip()
 
 
+def _fseg(tag):
+    """外語段 (錄音中已換成 Whisper 的字)。"""
+    return {"id": tag, "use": "whisper"}
+
+
 def test_foreign_meeting_inserts_at_recorded_positions():
     """西文／馬來文會議：第 0 段前、第 2 段後各丟了一片 (SenseVoice 只寫「.」)，Whisper 有字 → 照位置插回，recs 一起插。"""
-    segs, recs = ["A", "B", "C"], [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+    segs, recs = ["A", "B", "C"], [_fseg("a"), _fseg("b"), _fseg("c")]
     gaps = [(0, _rec(MS)), (2, _rec(ES, lang="<|ja|>"))]
     assert g.insert_foreign_gaps(_guard(True), segs, recs, gaps, _strip) == 2
     assert segs == [MS, "A", "B", ES, "C"]
@@ -44,7 +51,7 @@ def test_foreign_meeting_inserts_at_recorded_positions():
 
 
 def test_gap_at_end_and_same_position_keep_order():
-    segs, recs = ["A"], [{}]
+    segs, recs = ["A"], [_fseg("a")]
     gaps = [(1, _rec(ES)), (1, _rec(MS))]
     assert g.insert_foreign_gaps(_guard(True), segs, recs, gaps, _strip) == 2
     assert segs == ["A", ES, MS] and len(recs) == 3
@@ -67,7 +74,7 @@ def test_support_verdict_not_inserted_ja_ko():
 
 def test_english_meeting_mislabeled_ko_inserts_english():
     """英文會議開頭被標 ko 成立外語模式時：底噪片的 Whisper 英文插回 (Whisper 的字比 SenseVoice 亂碼好)。"""
-    segs, recs = ["Good morning everyone."], [{}]
+    segs, recs = ["Good morning everyone."], [_rec(EN, lang="<|ko|>", text="본, 그 소라 해.")]   # 前一段是被標 ko、Whisper 寫英文的片
     assert g.insert_foreign_gaps(_guard(True), segs, recs, [(1, _rec(EN))], _strip) == 1
     assert segs[-1] == EN
 
@@ -91,3 +98,39 @@ def test_guard_none_or_disabled(monkeypatch):
     assert g.insert_foreign_gaps(None, segs, recs, [(0, _rec(ES))], _strip) == 0
     monkeypatch.setattr(g, "ENABLED", False)
     assert g.insert_foreign_gaps(_guard(True), segs, recs, [(0, _rec(ES))], _strip) == 0
+
+
+# ---- Mac P232 低1：插回前看前後段 ----
+
+@pytest.mark.parametrize("lang,text", [("<|ja|>", JA), ("<|ko|>", KO), ("<|en|>", EN)], ids=["ja", "ko", "en"])
+def test_neighbors_all_normal_sv_not_inserted(lang, text):
+    """外語模式成立 (後半外語) 的會議裡，前半日／韓／英文段中的底噪片 (Whisper 翻譯或幻覺)：前後都是 SenseVoice 正常出字 → 不插。"""
+    normal = {"src": "sv", "lang": lang, "text": text}
+    segs, recs = [text, text], [dict(normal), dict(normal)]
+    assert g.insert_foreign_gaps(_guard(True), segs, recs, [(1, _rec("Thank you for watching everyone here today."))], _strip) == 0
+    assert g.insert_foreign_gaps(_guard(True), segs, recs, [(0, _rec(ES))], _strip) == 0
+    assert segs == [text, text]
+
+
+@pytest.mark.parametrize("lang,text", [("<|ja|>", JA), ("<|ko|>", KO), ("<|en|>", EN)], ids=["ja", "ko", "en"])
+def test_one_foreign_neighbor_inserted(lang, text):
+    """前後段有一段是外語段 (被標 ja／ko 的西文亂碼、Whisper 判外語) → 插。"""
+    normal = {"src": "sv", "lang": lang, "text": text}
+    junk = _rec(ES, lang="<|ko|>", text="본, 그 소라 해.")
+    segs, recs = ["X", text], [junk, dict(normal)]
+    assert g.insert_foreign_gaps(_guard(True), segs, recs, [(1, _rec(MS))], _strip) == 1
+    assert segs == ["X", MS, text]
+
+
+def test_empty_transcript_inserted():
+    segs, recs = [], []
+    assert g.insert_foreign_gaps(_guard(True), segs, recs, [(0, _rec(ES))], _strip) == 1 and segs == [ES]
+
+
+def test_insert_runs_before_live_asr_save():
+    """Mac P232 低2：插回 (標 use=whisper) 在 save_live_asr 之前，存檔照實記；錄完補換 (retro) 照舊在後面。"""
+    import pathlib
+    src = (pathlib.Path(ROOT) / "code_dispatcher" / "meeting_minutes.py").read_text(encoding="utf-8")
+    i_gap = src.index("n_gap = insert_foreign_gaps(")
+    assert i_gap < src.index("refine_transcript.save_live_asr, raw_ogg, live_asr_slices") < src.index("n_retro = retro_foreign_segments(")
+    assert src.count("live_gap_recs.append((len(live_segments), live_rec))") == 2   # 兩條掉字路徑都記 (Mac P232 R9)

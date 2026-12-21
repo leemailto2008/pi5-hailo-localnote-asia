@@ -253,6 +253,16 @@ def retro_foreign_segments(guard: Optional["ForeignLangGuard"], segments: List[s
     return n
 
 
+def _foreignish(rec: Any) -> bool:
+    """這段是不是外語段：用了 Whisper 的字，或有 Whisper 比對文字而且判外語 (insert_foreign_gaps 看前後段用)。"""
+    if not isinstance(rec, dict):
+        return False
+    if rec.get("use") == "whisper":
+        return True
+    w = rec.get("wtext")
+    return bool(w) and whisper_verdict(rec.get("lang", ""), rec.get("text", ""), w) == "foreign"
+
+
 def insert_foreign_gaps(guard: Optional["ForeignLangGuard"], segments: List[str], recs: List[Dict[str, Any]],
                         gaps: Sequence[Any], clean: Callable[[str], str]) -> int:
     """錄音結束時這場是外語會議 (guard.foreign_mode())：SenseVoice 沒出字 (當底噪丟掉，沒進 segments) 的片，比對 (含補比對) 有 Whisper
@@ -274,9 +284,14 @@ def insert_foreign_gaps(guard: Optional["ForeignLangGuard"], segments: List[str]
         if not t or t in ("-", ",", "，", "。", "、"):
             continue
         k = min(int(pos) + n, len(segments))
+        near = [recs[j] for j in (k - 1, k) if 0 <= j < len(recs)]
+        if near and not any(_foreignish(r) for r in near):
+            # Mac P232 低1：前後段都是 SenseVoice 正常出字、沒有判外語的 Whisper 文字 (日／韓／英文段裡的底噪片：Whisper 翻譯或幻覺) → 不插。
+            # 藍牙馬來文第 1 片、西文亂碼開頭這種，旁邊就是判外語的片，照插。
+            continue
         segments.insert(k, t)
         recs.insert(k, rec)
-        rec["use"] = "whisper"   # 這片用了 Whisper 的字 (retro_foreign_segments 跳過；存檔的 live_asr 也照實記)
+        rec["use"] = "whisper"   # 這片用了 Whisper 的字 (retro_foreign_segments 跳過；插回在 save_live_asr 之前，存檔也照實記)
         n += 1
     return n
 
