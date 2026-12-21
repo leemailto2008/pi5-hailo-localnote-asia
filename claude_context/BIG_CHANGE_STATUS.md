@@ -8,9 +8,18 @@
   - 低3 (20e6ad8)：稽核工具的月份名稱，也是一般字的 مارس／Mac／Mei／Jun／mars／mai／mayo 要緊接數字或前面是月份用語 (en mars、bulan Mac、en mayo、في مارس) 才算。
   - 驗證：.228 全套 19841 passed；SV＋auto 檔案直送 ja／ko／fr／es／en_short＋日英合成檔逐字稿和 8ddcef1 一字不差；全部 669 場已存紀要 0 改變；稽核 1,253 份結果新舊版 0 改變。
   - 不做：R4 底噪片插回 (SenseVoice 判底噪的片 Whisper 常寫幻覺短句，照外語判斷會被插進逐字稿；要先量幻覺比例)。
-- **提案 v1 → v2** (proposal/sv-early-defer-more-v2＝fd6ccd4，沒合併；Mac P229 審中)：每片記 seq，early 且 seq ≥ DEFER_MAX＝多記的；觸發片不是判外語
-  (支援／看不出來／Whisper 不能用) 就丟多記的 (Whisper 次數＝8ddcef1)，TTL 只丟多記的 → P228 中1 (判 None 時 6 片全補＝同步 7 次)、低4、低5、R7 修掉。
-  代價：英文會議前 6 片被標 ko＋第 7 片「Thank you.」時不再換成英文 (＝8ddcef1)。
+- **提案 v1 → v2 → v3 → v3b** (proposal/sv-early-defer-more-v2＝8e48cc0，沒合併；Mac P228／P230／P231 三輪審完都處理)：
+  外語會議成立前標日／韓的片最多記 6 片；前 DEFER_MAX 個記下的照 8ddcef1 補，之後的「多記的」要 (a) 觸發片判外語 (drop_extra_early) 且
+  (b) 這場補比對已有 2 片判外語 (extra_backfill_allowed，EXTRA_BACKFILL_MIN_FOREIGN；P231 低1：1 片時開頭一片誤判就整場打開) 才補；
+  TTL 90 s 只丟多記的、用觸發片叫 Whisper 之前的時間 (P230 R3)；上限 6；外層 finally take_pending (P230 R11)。
+  Mac P231：400 場隨機每場都等於主線或 v2、沒有比兩者都差的場。取捨：西文會議開頭真日／韓文招呼、只有 1 片判外語的開頭＝8ddcef1。
+  .228 (v32)：全套 20153 passed；檔案直送 ms_short cer_num 13.52% (現行) → 5.76% (開頭 5 段換 Whisper)、es／fr 逐字稿不變；藍牙 ms 韓文亂碼 0。
+- **底噪片掉一句 → 提案 proposal/sv-noise-gap-insert＝066f437** (沒合併)：原本怕插進 Whisper 幻覺；量 .228 全部 *.live_asr.json (147 場、3.5 萬 SV 片)：
+  SenseVoice 判底噪又有 Whisper 比對的 42 片，判外語的 37 片都是真句子 (法／西／馬來測資整句)、0 幻覺，5 片空字串；從即時稿掉了 25 片。
+  做法：切片迴圈記 SV 沒出字的片 (live_gap_recs)，錄完補換前 insert_foreign_gaps 在外語會議把判外語的 Whisper 文字照位置插回 (錄音中不插)。
+  .228 (v30)：檔案直送 7 語言逐字稿不變；藍牙 ms 插回「…Topik pertama ialah latihan.」(離線估算同場 cer_num 14.98→11.37%)。
+  Mac harness (P223／P228 測試從 meeting_minutes 用 AST 抽碼) 要跟著抽 n_gap..n_retro。
+- **兩個一起** (量測用合併 e205b0f＝v3＋插回)：藍牙 ms 13.59%、韓文 0、插回 1 段 (單獨插回 25.17%、單獨 v3 14.77%、現行 26.3%)；檔案直送 ja／es 逐字稿不變。建議一起採用。
 - **閒置保溫偶爾失敗的根因** (4edcb83 讓 prewarm_hailo 記下回應碼後抓到)：錄完 Whisper 還 hold NPU (閒置 10 s 才放) 時閒置保溫就送了 →
   hailo-ollama 載入 qwen3:4b 失敗 (HTTP 500 status=74 HAILO_OUT_OF_PHYSICAL_DEVICES) → 之後每個請求都「Got model」就回 500「LLM not loaded」，
   直到下一場開錄重啟 hailo-ollama 才好 (12-21 11:28 → 11:49)。一般 LLM 請求都會先 _free_npu_for_llm、遇到 LLM not loaded 會 heal_not_loaded，只有 prewarm_hailo 沒有。
