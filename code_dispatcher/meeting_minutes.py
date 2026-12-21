@@ -1536,13 +1536,14 @@ class MeetingJobManager:
             self.status.metrics.update(stt_combo.describe())
             live_segments: List[str] = []
             live_seg_recs: List[Dict[str, Any]] = []   # 每段即時稿對應的切片紀錄 (外語會議事後補換用，見 retro_foreign_segments)
+            live_gap_recs: List[Any] = []   # SenseVoice 沒出字 (底噪) 的片：(當時段數, 切片紀錄)，錄完是外語會議時插回 (insert_foreign_gaps)
             curr_preview: str = ""
             chunk_worker_done = asyncio.Event()
             # 每個切片在母帶裡的位置與 SenseVoice 原始結果：錄音後的高精度逐字稿沿用 (refine_transcript.save_live_asr)
             live_asr_slices: List[Dict[str, Any]] = []
             live_asr_pos = 0
             # SenseVoice 不支援的語言（德／西／法／印尼／越／泰…）改用 Hailo Whisper 的文字 (2026-11-18，sv_lang_guard)：每場會議一個
-            from sv_lang_guard import ForeignLangGuard, retro_foreign_segments
+            from sv_lang_guard import ForeignLangGuard, insert_foreign_gaps, retro_foreign_segments
             # 語音語系 (2026-11-20，asr_language)：auto 才做外語比對；選定語系時即時稿／高精度稿固定這個語言，
             # SenseVoice 不支援的語系 (法／西) 即時稿改用 Whisper
             from asr_language import live_engine_for, load_asr_language, sv_language, sv_supported
@@ -1710,6 +1711,8 @@ class MeetingJobManager:
                                     clean_t = clean_live_segment(clean_t, asr_lang)
 
                                     if not clean_t or clean_t in ("-", ",", "，", "。", "、"):
+                                        if live_rec.get("src") == "sv":
+                                            live_gap_recs.append((len(live_segments), live_rec))
                                         chunk_queue.task_done()
                                         continue
 
@@ -1741,6 +1744,8 @@ class MeetingJobManager:
                                     self.status.metrics["stt_paragraphs"] = len(live_segments)
                                     if self.status.metrics.get("first_stt_text_time") is None:   # 第一次真的出字 (底噪被濾掉的切片不算)
                                         self.status.metrics["first_stt_text_time"] = now_elapsed
+                                elif live_rec.get("src") == "sv":   # SenseVoice 沒出字 (底噪)：記下位置，錄完是外語會議時插回 Whisper 的字
+                                    live_gap_recs.append((len(live_segments), live_rec))
 
                                 self.status.metrics["stt_audio_delay"] = max(0.0, round(time.time() - enq_t, 1))
                                 self.notify_status_update()
@@ -2102,8 +2107,12 @@ class MeetingJobManager:
             # 外語會議事後補換 (2026-11-19)：會議開頭判定成外語之前，比對過、判成外語但還不夠多數沒換的片段 (德文 6 分 e2e 的
             # 「Kaffee-tee」「Limo and tudo」)，錄音結束時這場確定是外語會議就換成 Whisper 的文字再出紀要。
             # 11-18 外語資料模擬 (.cc_scratch/trtest/sim_retro.py)：de／es／fr／id／th／vi 每份約換 2 片；zh／en／ja／ko／yue／台語 0 片。
+            # 12-21 提案 (Mac P228 請看 2)：SenseVoice 當底噪丟掉、Whisper 比對寫出外語的片先插回 (錄完才插，不碰錄音中翻譯的段落順序)
+            n_gap = insert_foreign_gaps(lang_guard, live_segments, live_seg_recs, live_gap_recs, clean_live_segment)
+            if n_gap:
+                print(f"[MeetingMinutes] 外語會議：插回 {n_gap} 段 SenseVoice 當底噪丟掉的 Whisper 文字")
             n_retro = retro_foreign_segments(lang_guard, live_segments, live_seg_recs, clean_live_segment)
-            if n_retro:
+            if n_retro or n_gap:
                 curr_preview = live_segments[0] if live_segments else ""
                 for k in range(1, len(live_segments)):
                     curr_preview += live_join_sep(live_segments[k - 1], live_segments[k], asr_lang) + live_segments[k]

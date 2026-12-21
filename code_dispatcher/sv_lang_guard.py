@@ -245,6 +245,34 @@ def retro_foreign_segments(guard: Optional["ForeignLangGuard"], segments: List[s
     return n
 
 
+def insert_foreign_gaps(guard: Optional["ForeignLangGuard"], segments: List[str], recs: List[Dict[str, Any]],
+                        gaps: Sequence[Any], clean: Callable[[str], str]) -> int:
+    """錄音結束時這場是外語會議 (guard.foreign_mode())：SenseVoice 沒出字 (當底噪丟掉，沒進 segments) 的片，比對 (含補比對) 有 Whisper
+    文字、判外語、清理後不是空的，就照記下的位置插回 segments／recs (兩個 list 同位置一起插，retro_foreign_segments 不會錯位)。
+    gaps＝[(丟掉當時的 len(segments), 切片紀錄)…] 照時間順序。回傳插了幾段。錄音中不插 (錄音中翻譯照段落順序翻，中間插一段會對不上)。
+    12-21 量 (.228 全部 *.live_asr.json 147 場)：SenseVoice 判底噪又有 Whisper 比對的 42 片，判外語 37 片的 Whisper 文字都是真句子
+    (法／西／馬來文整句，沒有片尾幻覺)，5 片空字串；當時沒用 Whisper 的字、從即時稿掉了 25 片 (藍牙馬來文第 1 片
+    「…Topik pertama ialah latihan.」就是這樣掉的；Mac P228 請看 2 的設計)。"""
+    if guard is None or not ENABLED or not guard.foreign_mode():
+        return 0
+    n = 0
+    for pos, rec in gaps:
+        w = rec.get("wtext")
+        if not w or rec.get("src") != "sv" or rec.get("use") == "whisper":
+            continue
+        if whisper_verdict(rec.get("lang", ""), rec.get("text", ""), w) != "foreign":
+            continue
+        t = clean(w.strip())
+        if not t or t in ("-", ",", "，", "。", "、"):
+            continue
+        k = min(int(pos) + n, len(segments))
+        segments.insert(k, t)
+        recs.insert(k, rec)
+        rec["use"] = "whisper"   # 這片用了 Whisper 的字 (retro_foreign_segments 跳過；存檔的 live_asr 也照實記)
+        n += 1
+    return n
+
+
 def refine_whisper_choices(slices: Sequence[Dict[str, Any]]) -> List[int]:
     """高精度逐字稿：slices = 即時切片（有比對過的片帶 sv_lang／sv_text／wtext）。
     回傳要改用 Whisper 文字的片索引：這片判外語，且前後各 REFINE_WINDOW 個有判斷的片（含自己）六成以上、至少 3 片判外語。"""
