@@ -16,6 +16,7 @@ voice_pipeline.py 觸發路徑 (先比對這片 → drop_extra_early → _backfi
 - 字串：日文、韓文 (含全形標點「、」「。」) 直接寫 UTF-8 原文；阿拉伯文、全形數字、阿拉伯－印度數字用 \\u 跳脫。
 未在 Windows／Pi 驗證；未用真實資料驗證 (只用自己造的切片文字、假音訊)。
 """
+import ast
 import gc
 import importlib.util
 import itertools
@@ -704,6 +705,21 @@ def test_p6_audio_only_held_by_pending(m, monkeypatch, lang):
             del guard
             gc.collect()
             assert not any(r() is not None for r in refs)
+
+
+def test_p6_guard_outlives_meeting_via_live_translator_closures():
+    """提醒 (以 1f1d211 的 meeting_minutes 為準，靜態檢查)：錄音中翻譯的 npu_busy／npu_shared 是 _pipeline_worker 裡的閉包，
+    抓著 lang_guard；_start_live_translate 把它們交給翻譯器、存在 self._live_tr，下一場開錄 (或取消) 才 _stop_live_translate 清掉。
+    外層 finally 只設 job_guard.tail_only、清 self._lang_guard，不清 _pending → 有開錄音中翻譯時，上一場沒補的片音訊
+    (v2 最多 6 片約 3.6 MB，8ddcef1 2 片) 留到下一場開錄。"""
+    fn = T._pipeline_fn()
+    defs = {n.name: n for n in ast.walk(fn) if isinstance(n, ast.FunctionDef)}
+    for name in ("_live_npu_busy", "_live_npu_shared"):
+        assert name in defs and "lang_guard" in T._seg(defs[name])
+    src = T._seg(fn)
+    assert re.search(r"self\._start_live_translate\([^)]*npu_busy=_live_npu_busy", src)
+    fin = src[src.index("if job_guard is not None:"):][:600]
+    assert "job_guard.tail_only = True" in fin and "_pending" not in fin
 
 
 # =====================================================================================================================
