@@ -122,6 +122,26 @@ def test_one_foreign_neighbor_inserted(lang, text):
     assert segs == ["X", MS, text]
 
 
+@pytest.mark.parametrize("lang,text", [("<|ja|>", JA), ("<|ko|>", KO), ("<|en|>", EN)], ids=["ja", "ko", "en"])
+def test_consecutive_gaps_chain_after_foreign_segment(lang, text):
+    """12-22 PC 自審：外語段後面連著幾片都被當底噪 (同一個位置)，第一片的鄰段是外語段 → 插；
+    第二片的鄰段變成剛插的那片 (use=whisper) → 也插 (連續漏掉的外語句子一起補回)。後面是正常 SV 段也一樣。"""
+    normal = {"src": "sv", "lang": lang, "text": text}
+    segs, recs = ["X", text], [_fseg("x"), dict(normal)]
+    gaps = [(1, _rec(ES)), (1, _rec(MS))]
+    assert g.insert_foreign_gaps(_guard(True), segs, recs, gaps, _strip) == 2
+    assert segs == ["X", ES, MS, text] and len(recs) == 4
+    assert recs[1]["use"] == "whisper" and recs[2]["use"] == "whisper" and recs[3] == normal
+
+
+def test_gap_between_normal_segments_not_rescued_by_later_foreign():
+    """位置在兩個正常 SV 段之間的底噪片不插，即使同一場更後面另有外語段 (只看插回位置的前後一段)。"""
+    normal = {"src": "sv", "lang": "<|ja|>", "text": JA}
+    segs, recs = [JA, JA, "Y"], [dict(normal), dict(normal), _fseg("y")]
+    assert g.insert_foreign_gaps(_guard(True), segs, recs, [(1, _rec(ES))], _strip) == 0
+    assert segs == [JA, JA, "Y"]
+
+
 def test_empty_transcript_inserted():
     segs, recs = [], []
     assert g.insert_foreign_gaps(_guard(True), segs, recs, [(0, _rec(ES))], _strip) == 1 and segs == [ES]
