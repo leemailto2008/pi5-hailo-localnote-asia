@@ -418,10 +418,9 @@ def test_p2_tail_only_after_should_probe_trigger_still_backfills(m, monkeypatch,
 @pytest.mark.parametrize("lang", LANGS)
 @pytest.mark.parametrize("op", ["take_pending", "drop_extra_early"])
 def test_p2_defer_racing_take_or_drop_loses_item_theoretical(m, lang, op):
-    """只在理論上 (現在只有一個切片 worker，見 test_p2_single_slice_worker_assumption)：defer 已經取到 self._pending 的 append、
-    還在算 t (clock) 時，另一個執行緒 take_pending 或 drop_extra_early 把 self._pending 換成新的 list → 這片 append 到舊 list，
-    不在 _pending 也不在交出的片裡：永遠不補，但 _deferred_total 已加、sv_out 已標 probe_deferred。
-    (8ddcef1 的 take_pending 一樣是先換 list；drop_extra_early 是 v2 新增的第二個換 list 的地方。)"""
+    """原本只在理論上 (提醒 R2)：defer 已經取到 self._pending 的 append、還在算 t (clock) 時，另一個執行緒 take_pending 或
+    drop_extra_early 把 self._pending 換成新的 list → 這片 append 到舊 list，永遠不補。
+    12-21 PC 修 (_pending_lock)：defer 整段在鎖裡，另一個執行緒的 take_pending／drop_extra_early 等它記完 → 不掉片。"""
     g = m.g
     lab = "<|ko|>" if lang != "ja" else "<|ja|>"
     in_clock, go = threading.Event(), threading.Event()
@@ -436,17 +435,26 @@ def test_p2_defer_racing_take_or_drop_loses_item_theoretical(m, lang, op):
     sv = {}
     th, box = _start(lambda: guard.defer(AUDIO, lab, "late", sv, early=True))   # seq 1 (前 DEFER_MAX 個：該補)
     assert in_clock.wait(WAIT)
-    if op == "take_pending":
-        out = guard.take_pending()
-    else:
-        assert guard.drop_extra_early("<|en|>", T.EN, T.EN) == 0
-        out = []
+    res, done = {}, threading.Event()
+
+    def other():
+        if op == "take_pending":
+            res["out"] = guard.take_pending()
+        else:
+            res["drop"] = guard.drop_extra_early("<|en|>", T.EN, T.EN)
+            res["out"] = []
+        done.set()
+    threading.Thread(target=other, daemon=True).start()
+    assert not done.wait(0.3)                                             # defer 拿著鎖：另一邊等著
     go.set()
     assert _join(th, box) is True
+    assert done.wait(WAIT)
     rest = guard.take_pending()
-    texts = [it["text"] for it in out + rest]
-    assert "late" not in texts and texts == ["a0"]
+    texts = [it["text"] for it in res["out"] + rest]
+    assert texts == ["a0", "late"]                                        # 沒有掉片
     assert guard._deferred_total == 2 and sv.get("probe_deferred") is True
+    if op == "drop_extra_early":
+        assert res["drop"] == 0
 
 
 # =====================================================================================================================

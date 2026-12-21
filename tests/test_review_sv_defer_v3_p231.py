@@ -586,9 +586,9 @@ def test_p6_finally_during_trigger_whisper_discards_pending(m, monkeypatch, lang
 @pytest.mark.parametrize("prior", [0, 3], ids=["first", "extra"])
 @pytest.mark.parametrize("lang", LANGS)
 def test_p6_defer_past_tail_check_appends_after_finally(m, monkeypatch, lang, prior):
-    """提醒 (會發生、窗口極小)：worker 的 defer 已過 tail_only 檢查 (停在同一行後面的 foreign_mode())，finally 這時設 tail_only＋take_pending
-    → worker 回來 append 到 finally 換上的新 list：這片 (含音訊) 留在 _pending，R11 沒清乾淨 (最多 1 片，約 608 KB)。
-    之後不會再有觸發片 (tail_only)，不會補；下一場開錄才放掉。"""
+    """原本 (提醒 R4)：worker 的 defer 已過 tail_only 檢查 (停在同一行後面的 foreign_mode())，finally 這時設 tail_only＋take_pending
+    → worker 回來 append 到 finally 換上的新 list，這片 (含音訊) 留在 _pending 到下一場。
+    12-21 PC 修 (_pending_lock)：defer 整段在鎖裡，finally 的 take_pending 要等它記完才拿得到鎖 → 一起取走，_pending 清乾淨。"""
     kinds = [REAL[lang]] * (prior + 1)
     fakes, guard, _ = _setup_meeting(m, monkeypatch, kinds, prior)
     in_fm, go = threading.Event(), threading.Event()
@@ -602,11 +602,14 @@ def test_p6_defer_past_tail_check_appends_after_finally(m, monkeypatch, lang, pr
     guard.foreign_mode = fm
     th, box = V._start(lambda: V._feed(m, guard, fakes, prior))
     assert in_fm.wait(WAIT)
-    _run_finally(guard)
-    assert guard._pending == []
+    fin_done = threading.Event()
+    fin = threading.Thread(target=lambda: (_run_finally(guard), fin_done.set()), daemon=True)
+    fin.start()
+    assert not fin_done.wait(0.3)                     # defer 拿著鎖：finally 的 take_pending 等著
     go.set()
     out = V._join(th, box)
-    assert out.get("probe_deferred") is True and len(guard._pending) == 1 and guard._pending[0]["seq"] == prior
+    assert fin_done.wait(WAIT)
+    assert out.get("probe_deferred") is True and guard._pending == []   # 記下的那片被 finally 一起取走，沒留到下一場
     assert fakes.whisper_calls == []
 
 
@@ -630,9 +633,9 @@ def test_p6_defer_between_finally_lines_sequential(m, monkeypatch, lang):
 
 @pytest.mark.parametrize("lang", LANGS)
 def test_p6_finally_inside_drop_extra_early_theoretical(m, monkeypatch, lang):
-    """只在理論上 (要在 list comprehension 中間換執行緒)：觸發片判支援，worker 的 drop_extra_early 正在算 keep 時 finally take_pending()
-    → drop 回傳負數 (0－2)，再把 keep 寫回 _pending (finally 的丟棄被蓋掉)；worker 接著 take、照補前 2 片。不掉片、不補兩次、沒有例外，
-    最後 _pending 空 (只是 finally 那次沒丟到；回傳值沒人用)。"""
+    """原本只在理論上：worker 的 drop_extra_early 正在算 keep 時 finally take_pending() → 回傳負數、finally 的丟棄被蓋掉。
+    12-21 PC 修 (_pending_lock)：drop_extra_early 整段在鎖裡，finally 的 take_pending 等它做完 (回傳 4＝丟掉 4 片多記的)。
+    之後 finally 的 take 和 worker 補比對的 take 誰先拿到鎖都可以：前 2 片只會被補一次或被 finally 丟掉，不掉、不重複、沒有例外，最後 _pending 空。"""
     g = m.g
     kinds = [JUNK[lang]] * 6 + ["en"]
     fakes, guard, _ = _setup_meeting(m, monkeypatch, kinds, 6)
@@ -651,10 +654,14 @@ def test_p6_finally_inside_drop_extra_early_theoretical(m, monkeypatch, lang):
     guard.drop_extra_early = lambda *a: ret.append(real_drop(*a)) or ret[-1]
     th, box = V._start(lambda: V._feed(m, guard, fakes, 6))
     assert in_drop.wait(WAIT)
-    _run_finally(guard)
+    fin_done = threading.Event()
+    threading.Thread(target=lambda: (_run_finally(guard), fin_done.set()), daemon=True).start()
+    assert not fin_done.wait(0.3)                                         # drop 拿著鎖：finally 等著
     go.set()
     V._join(th, box)
-    assert ret == [-2] and sorted(fakes.whisper_calls) == [0, 1, 6] and guard._pending == []
+    assert fin_done.wait(WAIT)
+    assert ret == [4] and guard._pending == []
+    assert sorted(fakes.whisper_calls) in ([6], [0, 1, 6])               # finally 先拿到＝丟掉前 2 片；worker 先拿到＝補一次
 
 
 # =====================================================================================================================

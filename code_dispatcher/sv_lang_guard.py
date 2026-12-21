@@ -116,6 +116,11 @@ class ForeignLangGuard:
         # 前兩片本來就不可能換字 (foreign_mode 要 ≥3 票)，所以晚一點比對不影響即時稿用哪個字。
         self.whisper_ready = threading.Event()
         self._pending: List[Dict[str, Any]] = []
+        # 記片 (defer)、丟多記的 (drop_extra_early)、取出 (take_pending) 在同一把鎖裡 (Mac P231 R4／R2)：切片 worker 執行緒記片的同時，
+        # 事件迴圈的外層 finally 設 tail_only＋take_pending，原本 defer 剛過 tail_only 檢查時會把這片 append 到 finally 換上的新 list
+        # (留 1 片音訊到下一場)，換 list 時也可能掉片。鎖住之後：finally 先拿到鎖 → defer 進來時 tail_only 已是 True → 不記；
+        # defer 先拿到鎖 → finally 的 take_pending 等它記完再一起取走。
+        self._pending_lock = threading.Lock()
         self._deferred_total = 0   # 這場累計跳過幾片 (P221 #1：上限是每場不是每批)
         # 補比對過的片判外語幾片 (這場累計)：到 EXTRA_BACKFILL_MIN_FOREIGN 片多記的片才補 (extra_backfill_allowed；Mac P230 中1、P231 低1)
         self._backfill_foreign = 0
@@ -165,12 +170,13 @@ class ForeignLangGuard:
         12-19 Mac P221 #1：原本只看 len(_pending)，補完一批又能再跳 → 「跳、跳、當場、跳、跳…」，外語會議第 4、5 片即時稿
         出 SenseVoice 的亂碼、尾端那片永遠不補。12-19 晚：原本 Whisper 已載好 (whisper_ready) 就不跳，但載好後第一次推論慢，
         .228 那場第一段字 6.0 s → 改成不論載好沒都跳前兩片 (whisper_ready 留著給預載流程與測試看)。"""
-        if self._deferred_total >= (EARLY_DEFER_MAX if early else DEFER_MAX) or self.tail_only or self.foreign_mode():
-            return False
-        seq = self._deferred_total   # 這場第幾個記下的片 (0 起)；early 且 ≥ DEFER_MAX＝多記的 (_is_extra)
-        self._deferred_total += 1
-        self._pending.append({"audio": audio, "lang": sv_lang, "text": sv_text, "sv_out": sv_out, "t": self._memory.clock(),
-                              "early": bool(early), "seq": seq})   # early＝開頭標日／韓先記下的片 (wants_early_defer)；補比對判外語才投票、留 Whisper 文字
+        with self._pending_lock:
+            if self._deferred_total >= (EARLY_DEFER_MAX if early else DEFER_MAX) or self.tail_only or self.foreign_mode():
+                return False
+            seq = self._deferred_total   # 這場第幾個記下的片 (0 起)；early 且 ≥ DEFER_MAX＝多記的 (_is_extra)
+            self._deferred_total += 1
+            self._pending.append({"audio": audio, "lang": sv_lang, "text": sv_text, "sv_out": sv_out, "t": self._memory.clock(),
+                                  "early": bool(early), "seq": seq})   # early＝開頭標日／韓先記下的片 (wants_early_defer)；補比對判外語才投票、留 Whisper 文字
         if sv_out is not None:
             sv_out["probe_deferred"] = True
         return True
@@ -183,9 +189,10 @@ class ForeignLangGuard:
         低4：原本只數 early 片，中間夾一般 defer 的片會多補 1 片；現在照這場記下的順序 (seq) 算。"""
         if whisper_text is not None and whisper_verdict(sv_lang, sv_text, whisper_text) == "foreign":
             return 0
-        keep = [it for it in self._pending if not _is_extra(it)]
-        n = len(self._pending) - len(keep)
-        self._pending = keep
+        with self._pending_lock:
+            keep = [it for it in self._pending if not _is_extra(it)]
+            n = len(self._pending) - len(keep)
+            self._pending = keep
         return n
 
     def note_backfill_verdict(self, verdict: Optional[str]) -> None:
@@ -208,7 +215,8 @@ class ForeignLangGuard:
         """取出並清空待補比對的片 (照錄音順序)。多記的 early 片記下超過 EARLY_DEFER_TTL 秒就不補；
         前 DEFER_MAX 個記下的片不看時間 (＝8ddcef1；Mac P228 低5：原本連第一片都丟，外語會議第一片標 en 的片晚出現時開頭換不掉)。
         now：觸發片叫 Whisper 之前記的時間 (P230 R3：原本在觸發片 Whisper 之後才看時鐘，重載 5.5 s 時錄音上 85.5 s 的片也被丟)；沒給＝現在。"""
-        out, self._pending = self._pending, []
+        with self._pending_lock:
+            out, self._pending = self._pending, []
         if now is None:
             now = self._memory.clock()
         return [it for it in out
