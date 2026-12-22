@@ -119,12 +119,14 @@ def test_lazy_callback_cancels_premap_then_releases_and_warms(monkeypatch):
     task = asyncio.run_coroutine_threadsafe(_make_task(premap), loop).result(5)
     assert started.wait(5)
     done = threading.Event()
-    monkeypatch.setattr(mm, "_warm_whisper_for_lang_guard", lambda guard: (order.append("warm"), done.set()))
+    warmed = []
+    monkeypatch.setattr(mm, "_warm_whisper_for_lang_guard", lambda guard: (warmed.append(guard), order.append("warm"), done.set()))
     guard = g.ForeignLangGuard(clock=lambda: 0.0)
     fire = mm.lazy_npu_on_first_need(guard, loop, lambda: order.append("release"), lambda: task, wait_s=5.0)
     fire()
     assert done.wait(10)
     assert order == ["premap_cancelled", "release", "warm"] and task.done()
+    assert warmed == [guard]   # Mac P240 突變 Y3：要把這場的 guard 傳給先載 Whisper (P221 #4 tail_only 保護、設 whisper_ready)
     loop.call_soon_threadsafe(loop.stop)
     th.join(5)
 
@@ -166,3 +168,34 @@ def test_noise_length_slices_defer_without_firing_until_probe_now():
     assert guard.defer(AUDIO, "<|en|>", "The.", {}) is True and fired == []
     assert guard.defer(AUDIO, "<|en|>", "嗯。", {}) is False and fired == [1]
     assert g.need_triggers_npu("Okay.") and not g.need_triggers_npu("嗯。") and not g.need_triggers_npu("네.")
+
+
+def test_lazy_callback_skips_release_after_recording_ended(monkeypatch):
+    """Mac P240 低1 (PC 12-23)：等完取消預先整理時錄音已結束 (guard.tail_only) → 不卸 LLM、不載 Whisper (紀要要用 LLM)。"""
+    loop, th = _loop_in_thread()
+    order = []
+    monkeypatch.setattr(mm, "_warm_whisper_for_lang_guard", lambda guard: order.append("warm"))
+    guard = g.ForeignLangGuard(clock=lambda: 0.0)
+    guard.tail_only = True
+    fire = mm.lazy_npu_on_first_need(guard, loop, lambda: order.append("release"), lambda: None)
+    fire()
+    threading.Event().wait(0.5)
+    assert order == []
+    loop.call_soon_threadsafe(loop.stop)
+    th.join(5)
+
+
+def test_lazy_callback_premap_task_error_still_releases(monkeypatch):
+    """Mac P240 R6：查預先整理丟例外 → 當沒有，照樣卸 LLM、載 Whisper。"""
+    loop, th = _loop_in_thread()
+    order = []
+    done = threading.Event()
+    monkeypatch.setattr(mm, "_warm_whisper_for_lang_guard", lambda guard: (order.append("warm"), done.set()))
+
+    def boom():
+        raise RuntimeError("fake")
+    fire = mm.lazy_npu_on_first_need(g.ForeignLangGuard(clock=lambda: 0.0), loop, lambda: order.append("release"), boom)
+    fire()
+    assert done.wait(10) and order == ["release", "warm"]
+    loop.call_soon_threadsafe(loop.stop)
+    th.join(5)
