@@ -33,6 +33,15 @@
   (第 3 場名額外 1 片在 90 s 內成立、照補；第 1 場那個字是名額內的片補比對判不出外語，⑦ 原規則)。P237 (複審這次修正) 已派 Mac。
 - **OVERFLOW_MAX 4 夠不夠 (P236 R5，v40)**：現行藍牙 SV＋auto 馬來／法／西／阿各 2 場保留切片檔，外語會議成立前標日／韓的片 6／6、2／2、2／2、1／1；
   連同 v36／v37／v39 藍牙馬來文 11 場，名額外最多 1 片 → 4 片夠用。現行版這 2 場馬來文 cer_num 30.58／26.91%、諺文 48／48 (⑦ 要修的)。
+- **Mac P237 複審 ⑧ 的 P236 修正 (中0／低0／提醒10，建議採用) → 分支頭 2c2327b**：Mac 測試 2 個 patch 收進分支 (b315685、33ca602)。PC 修：
+  R1 外語會議成立時間改記觸發片叫 Whisper 之前的時間 (`take_pending(now)` 存 `_trig_t`；原本含 Whisper 時間，Pi 上名額外片時效少 12–16 s)、R2 註解、
+  R3／R4 `whisper_probe_npu` 也接住 RuntimeError 以外的例外回 None＋`_log.exception` (原本錄音中 OSError 讓觸發片連 SenseVoice 的字都不出、已取出的記下片全丟)、
+  R6 錄完補比對中取消就停 (傳 `_thread_cancellation_token.is_set`)、R10 測試改名。R7 (舊一場讀新 token，PHASE 2 同樣讀 self) 不改；R8 (日韓會議 90 s 內出現外語時名額外片照補) 寫已知限制。
+  Mac 的 meeting_minutes harness 從原始碼切段執行：抓不到 `_pipeline_worker` 開頭存的區域變數、假 manager 要補新用到的屬性。PC 全套 20663 passed。
+- **新提案 ⑨ proposal/sv-foreign-shortlatin＝01968f7** (疊在 ⑧ 2c2327b 上，沒合併)：外語會議已成立時，SenseVoice 標日／韓寫假名／諺文亂碼、Whisper 寫短拉丁字
+  (不到 3 個詞，`whisper_verdict` 判看不出來；例 v40 藍牙馬來文「バイクはスバゲルムさん。」→「Baikla, Sabagerumusana.」) 也換 Whisper，只換字不投票 (`short_latin_garbage`／`replace_ok`)。
+  .228 已存 148 份 SenseVoice 切片只命中那 1 片、日韓會議 0 誤中；v41 (71f0f2b) 全套 20449 passed、檔案直送 7 語言＝770fdf4 一字不差、藍牙馬來文 3 場 cer_num 7.49／7.00／7.14%、
+  諺文／假名 0／0／0，但 3 場沒有一片符合新規則 (實錄頻率低)。`.cc_scratch/verify/sv_foreign_shortlatin_note.md`；Mac P238 題目已備 (`.cc_scratch/mac_tasks_1222e.md`)。
 
 ## 12-21（週一）：Mac P228 交叉審修正、閒置保溫失敗的根因 (main eeee8f5，.228 服務 eeee8f5)
 - **Mac P228 (35592bf..c1f307c＋提案 v1) 中 1／低 5／提醒 8**，主線收 低1／低2／低3＋R6 (aeba900／b2ddfa0／7f03c40)，Mac 兩個測試檔 (ca289d8／ffe1482)：
