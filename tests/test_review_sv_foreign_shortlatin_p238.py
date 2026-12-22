@@ -119,6 +119,9 @@ UNIT = [
     ("ja_no_kana", "<|ja|>", "ja riika.", "Baikla, Sabagerumusana.", False, False),  # 沒有假名／諺文：不算 (2 個詞 whisper_verdict 也是 None)
     ("ko_one_hangul", "<|ko|>", "ja리riika.", "Silakan hantarkan.", True, True),      # PC 的 v39 例子：只有 1 個諺文
     ("ja_empty_w", "<|ja|>", "あ。", "", False, False),
+    ("zh_tag_kana", "<|zh|>", "バイクはスバゲルムさん。", "Baikla, Sabagerumusana.", False, False),   # 標 zh／yue／en 但字裡有假名：不是這條規則
+    ("yue_tag_kana", "<|yue|>", "본, 그 소라 해.", "Silakan hantarkan.", False, False),
+    ("en_tag_kana", "<|en|>", "괜찮아요.", "Okay, thanks.", False, False),
 ]
 
 
@@ -501,3 +504,60 @@ def test_r6_cancel_midway_stops_backfill(m, monkeypatch, lang):
     box["run"] = run
     Q._end(m, run)
     assert run.fakes.whisper_calls[run.n_live:] == [6] and run.guard._overflow == []
+
+
+# =====================================================================================================================
+# 突變 S3a／S3b 存活後補的：refine 的 short 窗＝前後各 REFINE_WINDOW 個有判斷的片、不含自己
+# =====================================================================================================================
+
+def _rs(kind_lang, kind):
+    """refine_whisper_choices 的一片：kind＝F (判外語)、ok (判支援)、S (短拉丁字)。"""
+    if kind == "F":
+        return {"sv_lang": "<|en|>", "sv_text": T.EN_JUNK, "wtext": "Encik Wang akan hantar laporan minggu depan."}
+    if kind == "ok":
+        return {"sv_lang": "<|en|>", "sv_text": T.EN, "wtext": T.EN}
+    return {"sv_lang": SHORT_SV[kind_lang][0], "sv_text": SHORT_SV[kind_lang][1], "wtext": SHORT_W[kind_lang]}
+
+
+@pytest.mark.parametrize("lang", L3)
+def test_m_refine_short_window_excludes_self(m, lang):
+    """前 F F ok、後 F ok：不含自己 3／5＝60% → 選；自己也算一格 (3／6) 就不選。"""
+    sl = [_rs(lang, k) for k in ("F", "F", "ok", "S", "F", "ok")]
+    assert 3 in m.g.refine_whisper_choices(sl)
+
+
+@pytest.mark.parametrize("lang", L3)
+def test_m_refine_short_window_four_after(m, lang):
+    """短片在最前面，後面 ok ok F F F：窗只到後面第 4 個 (2／4 外語) → 不選；多看 1 個 (3／5) 就會選。
+    對照：後面 ok F F F ok → 前 4 個就 3／4 → 選。"""
+    sl = [_rs(lang, k) for k in ("S", "ok", "ok", "F", "F", "F")]
+    assert 0 not in m.g.refine_whisper_choices(sl)
+    sl2 = [_rs(lang, k) for k in ("S", "ok", "F", "F", "F", "ok")]
+    assert 0 in m.g.refine_whisper_choices(sl2)
+
+
+@pytest.mark.parametrize("lang", L3)
+def test_m_refine_short_needs_three_foreign(m, lang):
+    """突變 S12 (門檻 3→2)：前面只有 2 片判外語 (2／2＝100%) → 不選 (判外語的兩片自己也不到 3 片)。"""
+    sl = [_rs(lang, k) for k in ("F", "F", "S")]
+    assert m.g.refine_whisper_choices(sl) == []
+
+
+@pytest.mark.parametrize("lang", L3)
+def test_m_decide_short_needs_foreign_mode(m, lang):
+    """突變 S15：外語模式沒成立時 decide 對短拉丁字的片回 None (真的切片流程裡外語模式沒成立時日／韓片不會當場比對，
+    只有直接呼叫 decide 看得到)。"""
+    guard = m.g.ForeignLangGuard(clock=lambda: 0.0)
+    assert guard.decide(SHORT_SV[lang][0], SHORT_SV[lang][1], SHORT_W[lang]) is None and not guard.foreign_mode()
+
+
+@pytest.mark.parametrize("lang", L3)
+def test_m_overflow_short_slice_backfilled_and_replaced(m, monkeypatch, lang):
+    """突變 S11 (backfill_overflow 改回 whisper_verdict)：記片名額外的片 (第 7、8 片) 是短拉丁字 → 錄完補比對寫 wtext、錄完補換換掉、
+    高精度稿也選；off 留亂碼 (錄完多 2 次 Whisper 兩邊一樣)。"""
+    kinds = [f"o_h{i}_{lang}" for i in range(6)] + [f"x_s_{lang}"] * 2 + [("o_trig_en" if lang == "en" else "o_trig_ms")] + ["o_ms"] * 3
+    new, off = _both(m, monkeypatch, kinds)
+    assert new.kept == off.kept == [6, 7]
+    assert new.fakes.whisper_calls == off.fakes.whisper_calls and new.fakes.whisper_calls[new.n_live:] == [6, 7]
+    assert _diff(new, off) == [6, 7] and _segmap(new)[6] == SHORT_W[lang]
+    assert {6, 7} <= set(new.refine) and not ({6, 7} & set(off.refine))
