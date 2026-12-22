@@ -113,6 +113,30 @@ def whisper_verdict(sv_lang: str, sv_text: str, whisper_text: str) -> Optional[s
     return "foreign" if overlap < OVERLAP_FOREIGN else None
 
 
+# 12-22 提案 (sv-foreign-shortlatin)：外語會議已成立時，SenseVoice 標日／韓、寫出假名／諺文亂碼，Whisper 寫拉丁字母但不到 3 個詞
+# (whisper_verdict 判「看不出來」，例 藍牙馬來文「バイクはスバゲルムさん。」→ Whisper「Baikla, Sabagerumusana.」) 也換成 Whisper 的字。
+# 只用在換字 (decide 的回傳、錄完補換、名額外補比對)，不投票；外語會議沒成立時不換。真的日／韓文 Whisper 會寫日／韓文，不會走到這裡。
+_KANA_HANGUL_RE = re.compile(r"[぀-ヿ가-힯]")
+SHORT_LATIN_MIN_LETTERS = 8
+
+
+def short_latin_garbage(sv_lang: str, sv_text: str, whisper_text: str) -> bool:
+    """SenseVoice 標日／韓、字裡有假名／諺文，Whisper 寫的 (≥ SHORT_LATIN_MIN_LETTERS 個字母、八成以上是拉丁字母) 被 whisper_verdict 判看不出來。"""
+    if sv_lang not in EARLY_DEFER_LANGS or not _KANA_HANGUL_RE.search(sv_text or ""):
+        return False
+    if whisper_verdict(sv_lang, sv_text, whisper_text) is not None:
+        return False
+    w = whisper_text or ""
+    letters = _LETTER_RE.findall(w)
+    n_latin = len(_LATIN_RE.findall(w))
+    return n_latin >= SHORT_LATIN_MIN_LETTERS and n_latin >= 0.8 * len(letters)
+
+
+def replace_ok(sv_lang: str, sv_text: str, whisper_text: str) -> bool:
+    """外語會議已成立時，這片要不要換成 Whisper 的字：判外語，或 short_latin_garbage。"""
+    return whisper_verdict(sv_lang, sv_text, whisper_text) == "foreign" or short_latin_garbage(sv_lang, sv_text, whisper_text)
+
+
 class ForeignLangGuard:
     """一場會議的即時稿用：決定哪些片要另外用 Whisper 比對（should_probe），比對後要不要改用 Whisper 的文字（decide）。"""
 
@@ -276,7 +300,9 @@ class ForeignLangGuard:
             self._foreign_on_times.append(self._trig_t if self._trig_t is not None else self._memory.clock())
         if at is None:
             self._trig_t = None   # 觸發片自己的票 (沒給 at) 是這次觸發的最後一票
-        return "whisper" if verdict == "foreign" and now_fm else None
+        if not now_fm:
+            return None
+        return "whisper" if verdict == "foreign" or short_latin_garbage(sv_lang, sv_text, whisper_text) else None
 
 
 def retro_foreign_segments(guard: Optional["ForeignLangGuard"], segments: List[str], recs: Sequence[Dict[str, Any]],
@@ -293,7 +319,7 @@ def retro_foreign_segments(guard: Optional["ForeignLangGuard"], segments: List[s
             continue
         if min_s is not None and int(rec.get("s", 0) or 0) < min_s:   # 錄音中補換只看遺忘窗內的段落 (P223 #4)
             continue
-        if whisper_verdict(rec.get("lang", ""), rec.get("text", ""), w) != "foreign":
+        if not replace_ok(rec.get("lang", ""), rec.get("text", ""), w):   # 判外語，或日／韓標記的亂碼配短拉丁字 (12-22 提案)
             continue
         t = clean(w.strip())
         if t:
@@ -351,12 +377,15 @@ def refine_whisper_choices(slices: Sequence[Dict[str, Any]]) -> List[int]:
     if not ENABLED:
         return []
     judged = []
+    short = []   # 12-22 提案：日／韓標記的假名／諺文亂碼配短拉丁字 (判看不出來，不算進別片的窗)
     for k, s in enumerate(slices):
         if s.get("wtext") is None:
             continue
         v = whisper_verdict(s.get("sv_lang", ""), s.get("sv_text", ""), s["wtext"])
         if v:
             judged.append((k, v))
+        elif short_latin_garbage(s.get("sv_lang", ""), s.get("sv_text", ""), s["wtext"]):
+            short.append(k)
     out = []
     for j, (k, v) in enumerate(judged):
         if v != "foreign":
@@ -365,7 +394,14 @@ def refine_whisper_choices(slices: Sequence[Dict[str, Any]]) -> List[int]:
         n = win.count("foreign")
         if n >= 3 and n >= 0.6 * len(win):
             out.append(k)
-    return out
+    for k in short:
+        # 前後各 REFINE_WINDOW 個有判斷的片 (不含自己) 照同一個門檻：至少 3 片、六成以上判外語才換
+        j = sum(1 for kk, _ in judged if kk < k)
+        win = [x for _, x in judged[max(0, j - REFINE_WINDOW):j + REFINE_WINDOW]]
+        n = win.count("foreign")
+        if n >= 3 and n >= 0.6 * len(win):
+            out.append(k)
+    return sorted(out)
 
 
 def pseudo_tokens(text: str, start: float, end: float):

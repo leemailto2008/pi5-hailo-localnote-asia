@@ -877,7 +877,7 @@ def _backfill_deferred_probes(lang_guard: Any, now: Optional[float] = None) -> i
     retro_foreign_segments 與高精度稿 (寫回那片的 sv_out，以及 meeting_minutes 掛在 sv_out["_rec"] 的切片紀錄)；已出的即時稿不改。
     回傳補了幾片。now：觸發片叫 Whisper 之前記的時間 (多記片的 TTL 用)。
     多記的片 (sv_lang_guard._is_extra) 要 extra_backfill_allowed() (補比對的片已有判外語的) 才補，不然丟掉不叫 Whisper (Mac P230 中1)。"""
-    from sv_lang_guard import _is_extra, whisper_verdict
+    from sv_lang_guard import _is_extra, short_latin_garbage, whisper_verdict
     n = 0
     take = getattr(lang_guard, "take_pending", None)
     allowed = getattr(lang_guard, "extra_backfill_allowed", None)
@@ -897,6 +897,14 @@ def _backfill_deferred_probes(lang_guard: Any, now: Optional[float] = None) -> i
             # 12-21 Mac P228 低1：開頭標日／韓先記下的片，補比對判支援 (真的日／韓文) 時不投票、不留 Whisper 文字，
             # 和 8ddcef1 以前一樣 (不然日／韓文會議的支援票會稀釋後面一段外語，高精度稿一片都不換)；只有判外語才算數。
             if verdict != "foreign":
+                if short_latin_garbage(item["lang"], item["text"], wtext):
+                    # 12-22 提案：假名／諺文亂碼配短拉丁字 (判看不出來)：不投票，只留 Whisper 文字 (外語會議成立時錄完補換才用)
+                    out = item.get("sv_out")
+                    if out is not None:
+                        out["wtext"] = wtext
+                        rec = out.get("_rec")
+                        if isinstance(rec, dict):
+                            rec["wtext"] = wtext
                 continue
         out = item.get("sv_out")
         if out is not None:
@@ -926,7 +934,7 @@ def backfill_overflow(lang_guard: Any, should_stop: Optional[Callable[[], bool]]
     kept = len(items)
     if in_window is not None:   # P236 低2：留下後 EARLY_DEFER_TTL 內外語會議沒成立的片不補 (日／韓文會議結尾才出現外語)
         items = [it for it in items if in_window(it)]
-    from sv_lang_guard import whisper_verdict
+    from sv_lang_guard import replace_ok
     n = 0
     for item in items:
         if should_stop is not None and should_stop():   # Mac P237 R6：補比對進行中取消 (to_thread 被取消後執行緒照跑) 就不再叫 Whisper
@@ -941,7 +949,7 @@ def backfill_overflow(lang_guard: Any, should_stop: Optional[Callable[[], bool]]
         if probe is None:
             continue
         wtext = probe["text"]
-        if whisper_verdict(item["lang"], item["text"], wtext) != "foreign":
+        if not replace_ok(item["lang"], item["text"], wtext):   # 判外語，或假名／諺文亂碼配短拉丁字 (12-22 提案)
             continue
         out = item.get("sv_out")
         if out is not None:
