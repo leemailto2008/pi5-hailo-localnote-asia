@@ -550,7 +550,7 @@ def test_i3_chinese_meeting_same_fields(m, monkeypatch, mid, delay):
     """中文會議 (整場 zh、中段一片標 en／中文被標 ko／真英日韓)：兩版欄位相同；5e7488d 在那片才觸發 (之前 LLM 留在 NPU)。"""
     kinds = zh_meeting(mid=mid)
     pre, post = _pair(m, monkeypatch, kinds, delay)
-    if m.g.need_triggers_npu(K[mid][1]):
+    if m.g.need_triggers_npu(X[mid][1]):
         assert post.fires and post.fires[0][0] == 12
     else:   # PC 12-23 P239 低1：zh_en「OK」是底噪長度 → 不觸發 (LLM 整場留在 NPU)
         assert post.fires == []
