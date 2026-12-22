@@ -516,6 +516,7 @@ class _Race:
     def fire(self, monkeypatch, cancel=True, release_first=False):
         def ensure():
             self.order.append("release")
+            self.done_at_release = self.task.done()
             self.llm_released[0] = True
             self.hailo.restart()
 
@@ -576,7 +577,8 @@ def _run_race(monkeypatch, stage, cancel=True, fail_first=False):
         return {"npu": r.hailo.npu(), "loads_after_restart": r.hailo.loads_after_restart,
                 "posts_after_restart": [p for p in r.hailo.posts if p[1] >= 1],
                 "notes": list(r.self_._premap_notes), "prefix": r.self_._premap_prefix,
-                "task_done": r.task.done(), "cancelled": r.task.cancelled(), "order": list(r.order)}
+                "task_done": r.task.done(), "cancelled": r.task.cancelled(), "order": list(r.order),
+                "done_at_release": getattr(r, "done_at_release", None)}
     finally:
         r.close()
 
@@ -591,6 +593,7 @@ def test_p2_trigger_at_each_premap_stage_whisper_wins(monkeypatch, stage):
     res = _run_race(monkeypatch, stage, fail_first=(stage == "retry_sleep"))
     assert res["npu"] == "whisper" and res["loads_after_restart"] == 0 and res["posts_after_restart"] == []
     assert res["task_done"] and res["order"] == ["release", "warm"]
+    assert res["done_at_release"] is True      # 卸 LLM 時預先整理已經真的結束 (不只是送了 cancel)
     if stage == "after_complete":
         assert len(res["notes"]) == 1 and len(res["prefix"]) > 0
     else:
@@ -1165,3 +1168,40 @@ def test_guard_disabled_never_fires(monkeypatch):
     seq = _seq(("ms", 5), ("ja", 2))
     r = _meeting(monkeypatch, seq)
     assert r["fired"] == [] and r["npu"].whisper_calls == []
+
+
+def test_r_tail_hold_none_spawns_stt_child_when_never_fired(monkeypatch):
+    """提醒：沒觸發的場次 (中文會議) 整場沒起過 stt_worker 子行程；錄完的 hold(None) (meeting_minutes 錄完／finally) 會先 _ensure()
+    起一個子行程 (Popen) 只為了把閒置改回預設。90d1718 開錄就 hold(600, warm) 起好了；語系固定 zh 沒有 guard、不叫 hold。"""
+    w = stw.SttWorker()
+    spawned = []
+
+    class _Pipe:
+        def write(self, b):
+            raise BrokenPipeError("fake：不真的起子行程")
+
+        def flush(self):
+            pass
+
+    class P:
+        stdin = _Pipe()
+        stdout = None
+
+        def poll(self):
+            return None
+    monkeypatch.setattr(w, "_ensure", lambda: spawned.append(1) or P())   # 真的 _call 會先叫 _ensure (Popen)
+    assert w._proc is None
+    assert w.hold(None) is False
+    assert spawned == [1]
+    assert "lang_guard_hold_task = asyncio.create_task(asyncio.to_thread(_stt.hold, None))" in MM_SRC
+
+
+@pytest.mark.parametrize("lang,early", [("<|en|>", False), ("<|ja|>", True), ("<|ko|>", True), ("<|yue|>", False)])
+def test_guard_tail_only_direct_defer_no_fire(lang, early):
+    """直接叫 defer() (tail_only)：不觸發。錄音流程裡 tail_only 時只有外語模式才會叫 defer，而外語模式一定已觸發過，
+    所以「tail_only 也觸發」在 bade9d5 的流程上看不出差別；疊上 ⑦⑧ 有別條路叫 defer 時才會有差 (見報告)。"""
+    guard = g.ForeignLangGuard(clock=lambda: 0.0)
+    n = []
+    guard.on_first_need = lambda: n.append(1)
+    guard.tail_only = True
+    assert guard.defer(_audio(0), lang, "x", {}, early=early) is False and n == []
