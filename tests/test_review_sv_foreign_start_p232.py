@@ -528,17 +528,18 @@ def test_p4_live_translation_not_fed_inserted_segments(m, monkeypatch):
 # P232 低2：12-21 PC 修 (插回搬到 save_live_asr 之前)，strict xfail 拿掉
 @pytest.mark.parametrize("lang", L3)
 def test_p4_stage_cer_misses_inserted_sentence_as_saved(m, monkeypatch, lang):
-    """低2 的影響 (會過)：分階段 CER (tools/e2e/stage_cer.sv_stages) 從存檔重組即時稿，use＝whisper 的片才用 wtext。
-    照現在的存檔 (沒有 use) → S1 沒有插回的那句；插回後記憶體裡的 rec (有 use) 才有 → 工具算的和實際即時稿不一樣。"""
+    """低2 (21702a9 已修，Mac P233 R9 更新說明)：分階段 CER (tools/e2e/stage_cer.sv_stages) 從存檔重組即時稿，use＝whisper 的片才用 wtext。
+    插回現在在 save_live_asr 之前，存檔的 rec 就是記憶體裡這個 (有 use) → S1 有插回的那句；只有舊版存檔 (沒有 use，這裡手動拿掉模擬) 才少一句。
+    實際存檔內容另見 P233 test_p4_saved_file_has_inserted_use。"""
     monkeypatch.syspath_prepend(str(T.E2E))
     import stage_cer
     run = _run_real(m, monkeypatch, [f"{lang}_noise_es", JUNK[lang]] + [JUNK[lang]] * 4 + ["en_es"] * 3)
-    assert run.inserted == [0]
-    as_saved = [dict(s, use=None) if i == 0 else s for i, s in enumerate(run.slices)]
-    as_saved[0].pop("use")
-    s1_saved = stage_cer.sv_stages(as_saved, None)[0]["S1"]
-    s1_mem = stage_cer.sv_stages(run.slices, None)[0]["S1"]
-    assert s1_mem.count(T.ES_WH) == s1_saved.count(T.ES_WH) + 1
+    assert run.inserted == [0] and run.slices[0].get("use") == "whisper"
+    s1_saved = stage_cer.sv_stages(run.slices, None)[0]["S1"]
+    old_saved = [dict(s) for s in run.slices]
+    old_saved[0].pop("use")
+    s1_old = stage_cer.sv_stages(old_saved, None)[0]["S1"]
+    assert s1_saved.count(T.ES_WH) == s1_old.count(T.ES_WH) + 1 and s1_saved.count(T.ES_WH) >= 1
 
 
 # =====================================================================================================================
