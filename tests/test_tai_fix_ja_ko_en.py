@@ -3,6 +3,8 @@
 import os
 import sys
 
+import pytest
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for p in (os.path.join(ROOT, "code_dispatcher"), os.path.join(ROOT, "telegram_agent"), ROOT):
     if p not in sys.path:
@@ -11,8 +13,18 @@ for p in (os.path.join(ROOT, "code_dispatcher"), os.path.join(ROOT, "telegram_ag
 import summary_utils as su  # noqa: E402
 
 
+def test_full_path_japanese_sentence_untouched():
+    """實際路徑 (to_taiwan_traditional，要 OpenCC)：整句是日文時不轉繁、也不套台灣用字修正 → 「臺」照原文留著 (12-22 .228 實測)；
+    中文句子照樣 臺→台。下面幾條測的是修正函式本身 (_taiwan_usage_fixes)，日文句子實際上不會走到。"""
+    pytest.importorskip("opencc")
+    ja = "台風が来るので臺の上に置きます。"
+    assert su.to_taiwan_traditional(ja) == ja
+    assert su.to_taiwan_traditional("臺灣大學") == "台灣大學"
+    assert su.to_taiwan_traditional("Taiwan 臺北 meeting") == "Taiwan 台北 meeting"
+
+
 def test_japanese_tai_uses_standard_shinjitai():
-    # 日文常用字是「台」(臺是舊字體)：換成台是日文的標準寫法；本來就是台的不動
+    # (修正函式本身) 日文常用字是「台」(臺是舊字體)：換成台是日文的標準寫法；本來就是台的不動
     assert su._taiwan_usage_fixes("台風が来るので臺の上に置きます。") == "台風が来るので台の上に置きます。"
     assert su._taiwan_usage_fixes("東京タワーは展望台があります") == "東京タワーは展望台があります"
     assert su._taiwan_usage_fixes("台湾の工場で五百台を出荷します。") == "台湾の工場で五百台を出荷します。"
