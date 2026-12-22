@@ -161,9 +161,10 @@ MEETINGS = {
     "zh_3en": (_seq(("zh", 10), ("en", 3), ("zh", 7)), 10, 3),
     "zh_1ja": (_seq(("zh", 10), ("ja", 1), ("zh", 9)), 10, 0),
     "zh_1ko": (_seq(("zh", 10), ("ko", 1), ("zh", 9)), 10, 0),
-    "zh_noise_en": (_seq(("zh", 10), ("noise_en", 1), ("zh", 9)), 10, 0),
-    "zh_noise_ja": (_seq(("zh", 10), ("noise_ja", 1), ("zh", 9)), 10, 0),
-    "zh_noise_ko": (_seq(("zh", 10), ("noise_ko", 1), ("zh", 9)), 10, 0),
+    # PC 12-23 修 P239 低1：底噪長度 (SenseVoice 原文去標點 ≤3 字) 的片照舊先記下、但不觸發
+    "zh_noise_en": (_seq(("zh", 10), ("noise_en", 1), ("zh", 9)), None, 0),
+    "zh_noise_ja": (_seq(("zh", 10), ("noise_ja", 1), ("zh", 9)), None, 0),
+    "zh_noise_ko": (_seq(("zh", 10), ("noise_ko", 1), ("zh", 9)), None, 0),
     "ja_all": (_seq(("ja", 20)), 0, 0),
     "ko_all": (_seq(("ko", 20)), 0, 0),
     "en_all": (_seq(("en", 20)), 0, None),
@@ -185,7 +186,7 @@ def test_p1_no_whisper_call_while_llm_on_npu(monkeypatch, name):
         assert len(r["npu"].whisper_calls) == n_whisper
 
 
-@pytest.mark.parametrize("name", ["zh_1en", "zh_2en", "zh_1ja", "zh_1ko", "zh_noise_en", "zh_noise_ja", "zh_noise_ko", "ja_all", "ko_all"])
+@pytest.mark.parametrize("name", ["zh_1en", "zh_2en", "zh_1ja", "zh_1ko", "ja_all", "ko_all"])
 def test_p1_fires_but_whisper_never_used(monkeypatch, name):
     """低1 的重現：觸發了 (輪流模式會停預先整理、卸 4B、載 Whisper)，但整場一次都沒用到 Whisper。
     第一、二個要比對的片只先記下 (defer)，要到第 3 個要比對的片才補比對；中文會議只有 1～2 片標 en／ja／ko (含底噪) 時，
@@ -196,10 +197,17 @@ def test_p1_fires_but_whisper_never_used(monkeypatch, name):
     assert all(o["wtext"] is None for o in r["outs"])
 
 
+@pytest.mark.parametrize("name", ["zh_noise_en", "zh_noise_ja", "zh_noise_ko"])
+def test_p1_noise_length_slice_does_not_fire(monkeypatch, name):
+    """PC 12-23 修 P239 低1：中文會議裡標 en／ja／ko 的底噪 (「.」等 ≤3 字) 不觸發 → LLM 留在 NPU、錄完不必重載。"""
+    r = _meeting(monkeypatch, MEETINGS[name][0])
+    assert r["fired"] == [] and r["npu"].whisper_calls == []
+
+
 def test_p1_early_defer_ja_ko_anywhere_not_only_at_start(monkeypatch):
     """「開頭標日／韓先記下」其實不限開頭：wants_early_defer 只看名額 (_deferred_total < DEFER_MAX)，
-    中文會議第 60 片才第一次出現標 ja 的底噪也會觸發。"""
-    seq = _seq(("zh", 60), ("noise_ja", 1), ("zh", 5))
+    中文會議第 60 片才第一次出現標 ja 的片也會觸發 (底噪長度的片 PC 12-23 起不觸發，這裡用真的日文句子)。"""
+    seq = _seq(("zh", 60), ("ja", 1), ("zh", 5))
     r = _meeting(monkeypatch, seq)
     assert r["fired"] == [60]
 
@@ -271,13 +279,31 @@ def test_p1_random_invariants_and_equivalence_with_eager(monkeypatch):
         eager = _meeting(monkeypatch, seq, lazy=False, tail_from=tail)
         assert [c for c in lazy["npu"].whisper_calls if c[1]] == []
         assert len(lazy["fired"]) <= 1
-        first = next((i for i, k in enumerate(seq) if K[k][0] in ("<|en|>", "<|yue|>", "<|ja|>", "<|ko|>")
-                      and (tail is None or i < tail)), None)
+        first = _expected_first_fire(seq, tail)
         assert lazy["fired"] == ([] if first is None else [first])
         assert lazy["texts"] == eager["texts"] and lazy["outs"] == eager["outs"] and lazy["fm"] == eager["fm"]
         n_fired += bool(lazy["fired"])
         n_never += bool(lazy["fired"]) and not lazy["npu"].whisper_calls
     assert n_fired > 50 and n_never > 0
+
+
+def _expected_first_fire(seq, tail):
+    """PC 12-23 修 P239 低1 後的觸發位置：要比對 (en／yue) 或開頭標日／韓先記下 (名額內) 的片經過 defer()；
+    底噪長度的片只先記下時不觸發，名額滿 (這片要當場叫 Whisper) 時照樣觸發；名額滿後標日／韓的片不經過 defer()。"""
+    total = 0
+    for i, k in enumerate(seq):
+        if tail is not None and i >= tail:
+            return None
+        lang, text = K[k][0], K[k][1]
+        if lang in ("<|en|>", "<|yue|>"):
+            if total >= g.DEFER_MAX or g.need_triggers_npu(text):
+                return i
+            total += 1
+        elif lang in ("<|ja|>", "<|ko|>") and total < g.DEFER_MAX:
+            if g.need_triggers_npu(text):
+                return i
+            total += 1
+    return None
 
 
 def test_p1_whisper_probe_with_llm_on_npu_returns_none(monkeypatch):
@@ -299,11 +325,11 @@ def test_p1_callback_none_same_decisions(monkeypatch):
     assert texts == a["texts"] and guard.foreign_mode() == a["guard"].foreign_mode()
 
 
-def test_p1_fire_check_then_set_not_atomic():
-    """提醒：_fire_first_need 的「看 _need_fired、再設 True」沒有鎖。現在 defer() 只在單一即時切片執行緒呼叫，不會兩次；
-    這裡用兩條執行緒在讀完之後停住，證明同時呼叫會觸發兩次 (疊合 ⑦ 的記片鎖時要放在鎖內，見報告)。"""
+def test_p1_fire_check_then_set_atomic():
+    """P239 R9 (PC 12-23 修)：原本 _fire_first_need 的「看 _need_fired、再設 True」沒有鎖，兩條執行緒同時呼叫會觸發兩次。
+    現在看了再設在 _need_lock 裡 (回呼在鎖外叫)：讀 _need_fired 時故意慢 0.1 s，兩條執行緒同時進也只觸發一次。"""
     guard = g.ForeignLangGuard(clock=lambda: 0.0)
-    gate, n = threading.Barrier(2, timeout=5), []
+    n = []
 
     orig_cls = type(guard)
 
@@ -312,7 +338,7 @@ def test_p1_fire_check_then_set_not_atomic():
         def _need_fired(self):
             v = self.__dict__.get("_nf", False)
             if threading.current_thread().name.startswith("p239-"):
-                gate.wait()
+                threading.Event().wait(0.1)
             return v
 
         @_need_fired.setter
@@ -325,7 +351,7 @@ def test_p1_fire_check_then_set_not_atomic():
         t.start()
     for t in ths:
         t.join(5)
-    assert len(n) == 2
+    assert len(n) == 1
 
 
 # ============================================================ 請看 2：競態 (預先整理 × 觸發時機)
@@ -739,7 +765,8 @@ def _refresh_env(monkeypatch, hailo, restart_hold):
     return stt_lock, lb
 
 
-@pytest.mark.xfail(strict=True, reason="低2：錄音中續命已通過 /api/ps 檢查、送出前觸發的重啟拿著 stt 鎖 → prewarm 等重啟完才送 → 4B 載回 NPU")
+@pytest.mark.xfail(strict=True, reason="低2：錄音中續命已通過 /api/ps 檢查、送出前觸發的重啟拿著 stt 鎖 → prewarm 等重啟完才送 → 4B 載回 NPU。"
+                                       "PC 12-23 在 main 修 (錄音中續命只看 _next_meeting_keeps_llm，語系自動不續命，這條路不會發生)；npu_share 這層的交錯照舊")
 def test_p2_keep_warm_refresh_races_trigger_restart(monkeypatch):
     """錄音中續命 (0003 起 SenseVoice＋語系自動也做) 和觸發的重啟交錯：
     ① 續命執行緒：alt_llm_refresh_while_recording 回 True (LLM 還在、快到期、/api/ps 有) → prewarm_hailo 健康檢查通過；
@@ -994,11 +1021,14 @@ def test_main_warm_llm_exclusions(warm_env, what):
 
 
 def test_main_keep_warm_loop_uses_warm_llm():
-    """閒置保溫與錄音中續命都改用 _next_meeting_warm_llm；網頁「常駐 NPU」照舊 _next_meeting_keeps_llm (不在這個迴圈)。"""
+    """閒置保溫用 _next_meeting_warm_llm；錄音中續命照舊只看 _next_meeting_keeps_llm (PC 12-23 修 P239 低2：語系自動錄音中不續命，
+    續命判斷通過後被觸發的重啟插進來就會把 4B 載回 NPU)。"""
     tree = ast.parse(MAIN_SRC)
     node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_alt_llm_keep_warm_loop")
     src = ast.get_source_segment(MAIN_SRC, node)
-    assert src.count("_next_meeting_warm_llm()") == 2 and "_next_meeting_keeps_llm()" not in src
+    assert src.count("_next_meeting_warm_llm()") == 1
+    assert "alt_llm_refresh_while_recording(_next_meeting_keeps_llm())" in src
+    assert "alt_llm_warm_needed(_next_meeting_warm_llm()" in src
 
 
 # ============================================================ 請看 3：外語會議開頭的時間 (假時鐘模型)
@@ -1143,7 +1173,7 @@ def test_p4_llm_must_load_now_before_release_thread_finishes(monkeypatch):
 
 
 # ============================================================ sv_lang_guard：回呼本身
-@pytest.mark.parametrize("kind", ["en", "ja", "ko", "ms", "noise_ko"])
+@pytest.mark.parametrize("kind", ["en", "ja", "ko", "ms"])   # noise_ko (底噪長度) PC 12-23 起不觸發，見 test_p1_noise_length_slice_does_not_fire
 def test_guard_fire_once_and_error_swallowed(monkeypatch, capsys, kind):
     lang, text, _w, _e = K[kind]
     guard = g.ForeignLangGuard(clock=lambda: 0.0)
@@ -1162,11 +1192,11 @@ def test_guard_fire_once_and_error_swallowed(monkeypatch, capsys, kind):
 def test_guard_fire_when_defer_quota_full_still_once():
     """名額滿 (_deferred_total ≥ DEFER_MAX) 之後才掛回呼：第一次 defer (回 False) 照樣觸發一次。"""
     guard = g.ForeignLangGuard(clock=lambda: 0.0)
-    guard.defer(_audio(0), "<|en|>", "x", {})
-    guard.defer(_audio(1), "<|en|>", "x", {})
+    guard.defer(_audio(0), "<|en|>", "first slice", {})
+    guard.defer(_audio(1), "<|en|>", "second slice", {})
     n = []
     guard.on_first_need = lambda: n.append(1)
-    assert guard.defer(_audio(2), "<|en|>", "x", {}) is False and n == [1]
+    assert guard.defer(_audio(2), "<|en|>", "third slice", {}) is False and n == [1]
 
 
 def test_guard_disabled_never_fires(monkeypatch):

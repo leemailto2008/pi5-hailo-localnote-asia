@@ -145,6 +145,17 @@ def replace_ok(sv_lang: str, sv_text: str, whisper_text: str) -> bool:
     return whisper_verdict(sv_lang, sv_text, whisper_text) == "foreign" or short_latin_garbage(sv_lang, sv_text, whisper_text)
 
 
+# 提案 svauto-lazy-npu (Mac P239 低1)：SenseVoice 原文去掉標點／空白後 ≤ 3 個字的片 (底噪長度，同 refine_transcript.SV_NOISE_MAX_CHARS；
+# 中文會議裡標 en 的「.」「The.」「嗯。」這種) 照舊先記下，但不觸發卸 LLM、載 Whisper。.228 已存 139 份中文為主場次：
+# 第 1 個要比對的片就觸發會卸 LLM 55 場，不算底噪長度的片 40 場 (第 2 片才觸發 29 場，但外語會議開頭的比對要多等約 6 s，沒採用)。
+LAZY_NEED_MIN_CHARS = 4
+
+
+def need_triggers_npu(sv_text: str) -> bool:
+    """這個要比對的片要不要觸發 on_first_need：SenseVoice 原文去標點後 ≥ LAZY_NEED_MIN_CHARS 個字。"""
+    return len(re.sub(r"[\W_]+", "", sv_text or "")) >= LAZY_NEED_MIN_CHARS
+
+
 class ForeignLangGuard:
     """一場會議的即時稿用：決定哪些片要另外用 Whisper 比對（should_probe），比對後要不要改用 Whisper 的文字（decide）。"""
 
@@ -161,6 +172,7 @@ class ForeignLangGuard:
         # 輪流模式下 LLM 就能留在 NPU、錄音中照樣預先整理 (v43：語系自動紀要 220.8 s vs 固定中文 84.3 s)。
         self.on_first_need: Optional[Callable[[], None]] = None
         self._need_fired = False
+        self._need_lock = threading.Lock()   # Mac P239 R9：看了再設要在鎖裡 (兩條執行緒同時進 defer 不會觸發兩次)
         self._pending: List[Dict[str, Any]] = []
         # 記片 (defer)、丟多記的 (drop_extra_early)、取出 (take_pending) 在同一把鎖裡 (Mac P231 R4／R2)：切片 worker 執行緒記片的同時，
         # 事件迴圈的外層 finally 設 tail_only＋take_pending，原本 defer 剛過 tail_only 檢查時會把這片 append 到 finally 換上的新 list
@@ -224,26 +236,34 @@ class ForeignLangGuard:
         12-19 Mac P221 #1：原本只看 len(_pending)，補完一批又能再跳 → 「跳、跳、當場、跳、跳…」，外語會議第 4、5 片即時稿
         出 SenseVoice 的亂碼、尾端那片永遠不補。12-19 晚：原本 Whisper 已載好 (whisper_ready) 就不跳，但載好後第一次推論慢，
         .228 那場第一段字 6.0 s → 改成不論載好沒都跳前兩片 (whisper_ready 留著給預載流程與測試看)。"""
-        if not self.tail_only:
-            self._fire_first_need()   # 要比對 (或開頭記下) 的片一定先經過這裡 (voice_pipeline.speech_to_text_live；提案 svauto-lazy-npu)
+        # 要比對 (或開頭記下) 的片一定先經過這裡 (voice_pipeline.speech_to_text_live；提案 svauto-lazy-npu)。
+        # 底噪長度的片只先記下時不觸發 (P239 低1)，這片要當場叫 Whisper (名額滿或外語模式) 時照樣觸發；
+        # 判斷在記片鎖裡、回呼在鎖外叫 (P239 R9／P240)，回 False (呼叫端當場叫 Whisper) 之前一定已觸發。
         with self._pending_lock:
-            if self._deferred_total >= (EARLY_DEFER_MAX if early else DEFER_MAX) or self.tail_only or self.foreign_mode():
-                return False
-            seq = self._deferred_total   # 這場第幾個記下的片 (0 起)；early 且 ≥ DEFER_MAX＝多記的 (_is_extra)
-            self._deferred_total += 1
-            self._pending.append({"audio": audio, "lang": sv_lang, "text": sv_text, "sv_out": sv_out, "t": self._memory.clock(),
-                                  "early": bool(early), "seq": seq})   # early＝開頭標日／韓先記下的片 (wants_early_defer)；補比對判外語才投票、留 Whisper 文字
+            probe_now = self._deferred_total >= (EARLY_DEFER_MAX if early else DEFER_MAX) or self.foreign_mode()
+            fire = not self.tail_only and (probe_now or need_triggers_npu(sv_text))
+            deferred = not (probe_now or self.tail_only)
+            if deferred:
+                seq = self._deferred_total   # 這場第幾個記下的片 (0 起)；early 且 ≥ DEFER_MAX＝多記的 (_is_extra)
+                self._deferred_total += 1
+                self._pending.append({"audio": audio, "lang": sv_lang, "text": sv_text, "sv_out": sv_out, "t": self._memory.clock(),
+                                      "early": bool(early), "seq": seq})   # early＝開頭標日／韓先記下的片 (wants_early_defer)；補比對判外語才投票、留 Whisper 文字
+        if fire:
+            self._fire_first_need()
+        if not deferred:
+            return False
         if sv_out is not None:
             sv_out["probe_deferred"] = True
         return True
 
     def _fire_first_need(self) -> None:
         """第一次要用 Whisper：呼叫 on_first_need 一次 (之後不再呼叫)。回呼丟例外只印出來 (即時切片照常)。"""
-        cb = self.on_first_need
-        if cb is None or self._need_fired:
-            return
-        self._need_fired = True
-        try:
+        with self._need_lock:
+            cb = self.on_first_need
+            if cb is None or self._need_fired:
+                return
+            self._need_fired = True
+        try:   # 回呼在鎖外呼叫 (它只開執行緒，但不在鎖裡叫外部程式碼)
             cb()
         except Exception as e:   # noqa: BLE001 — 回呼失敗不能讓即時切片失敗；第一次比對時 stt_worker 照舊自己載 Whisper
             print(f"[LangGuard] 第一次要比對：載入 Whisper 的回呼失敗，照舊比對時才載：{e!r}")

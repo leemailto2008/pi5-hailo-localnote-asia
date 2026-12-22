@@ -1924,8 +1924,10 @@ def _next_meeting_keeps_llm() -> bool:
 
 
 def _next_meeting_warm_llm() -> bool:
-    """閒置保溫／錄音中續命要不要讓 LLM 留在 NPU：_next_meeting_keeps_llm()，或提案 svauto-lazy-npu 開著
+    """閒置保溫要不要讓 LLM 留在 NPU：_next_meeting_keeps_llm()，或提案 svauto-lazy-npu 開著
     (meeting_minutes.LANG_GUARD_LAZY_NPU) 時的 SenseVoice＋語系自動 (開錄不卸 LLM，第一次要比對外語才卸；中文會議多半整場不必比對)。
+    只用在閒置保溫；錄音中續命照舊只看 _next_meeting_keeps_llm (Mac P239 低2：續命判斷通過後觸發的重啟拿著 stt 鎖，
+    prewarm 等重啟完才送 1 token 請求 → 4B 載回 NPU、Whisper 開不了，那場外語換不了。語系自動錄音中有預先整理的請求，4B 本來就不會閒置到期)。
     網頁「常駐 NPU」照舊用 _next_meeting_keeps_llm 的條件：語系自動的場次錄音中翻譯照舊不開 (翻到一半可能要讓出 NPU)。"""
     if _next_meeting_keeps_llm():
         return True
@@ -1958,7 +1960,7 @@ def _alt_llm_keep_warm_loop() -> None:
         try:
             pause = _npu_pause_reason()
             if pause == "recording":   # 錄音中只續命 (LLM 還在才送)，不載入
-                if not npu_share.alt_llm_refresh_while_recording(_next_meeting_warm_llm()):
+                if not npu_share.alt_llm_refresh_while_recording(_next_meeting_keeps_llm()):   # P239 低2：語系自動不續命
                     continue
                 what, wait_s = "錄音中續命", 5.0
             elif npu_share.alt_llm_warm_needed(_next_meeting_warm_llm(), pause is not None):

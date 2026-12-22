@@ -155,3 +155,14 @@ def test_record_start_wiring_static():
     assert i < j < k
     assert "alt_llm_resident=lambda: not llm_released[0] and lang_guard is None" in src
     assert "lambda: self._premap_task if premap_alt[0] else None" in src[j:k]   # 共用模式的預先整理不停
+
+
+def test_noise_length_slices_defer_without_firing_until_probe_now():
+    """Mac P239 低1 (PC 12-23)：底噪長度 (≤3 字) 的要比對片只先記下時不觸發；第 3 片要當場叫 Whisper 時照樣觸發 (觸發一定在第一次叫 Whisper 之前)。"""
+    guard = g.ForeignLangGuard(clock=lambda: 0.0)
+    fired = []
+    guard.on_first_need = lambda: fired.append(1)
+    assert guard.defer(AUDIO, "<|en|>", ".", {}) is True and fired == []
+    assert guard.defer(AUDIO, "<|en|>", "The.", {}) is True and fired == []
+    assert guard.defer(AUDIO, "<|en|>", "嗯。", {}) is False and fired == [1]
+    assert g.need_triggers_npu("Okay.") and not g.need_triggers_npu("嗯。") and not g.need_triggers_npu("네.")
