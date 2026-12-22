@@ -171,11 +171,12 @@ def test_i1_pc_example_noise_heads_overflow_no_trigger(m, monkeypatch, L, F):
     """PC 原文的例子：開頭 6 片標日／韓都是底噪長度 (只記下、不觸發)，之後名額外 4 片 (keep_overflow，不經過 defer、不觸發)，
     之後沒有要當場比對的片 → 整場不觸發、LLM 從沒卸、Whisper 0 次；不是外語會議 → backfill_overflow 直接丟掉、不叫 Whisper。
     和 846cc18 欄位相同 (846cc18 也是 0 次 Whisper)。「名額外的片要錄完補比對、但 LLM 從沒卸過」不會發生：
-    補比對要 foreign_mode()，外語模式要 3 票，票要 Whisper 的字，Whisper 的字要觸發後才有 (請看 1 的真值表)。"""
+    補比對要 foreign_mode()，外語模式要 3 票，票要 Whisper 的字，Whisper 的字要觸發後才有 (請看 1 的真值表)。
+    PC 12-23 修 P241 低1／P242 低1 後：第 2 片 (用掉最後一個 DEFER_MAX 名額) 就觸發 (卸 LLM)；整場沒有要當場比對的片，Whisper 照樣 0 次、欄位相同。"""
     kinds = [_nhead(L, F)] * 6 + [R._head(L, F)] * 4 + ["zh"] * 3
     for d in DELAYS:
         pre, post = _pair(m, monkeypatch, kinds, d)
-        assert post.fires == [] and post.fakes.whisper_calls == [] and post.fakes.npu == []
+        assert post.fires == [(1, 12.4)] and post.fakes.whisper_calls == [] and post.fakes.npu == []
         assert post.kept == [6, 7, 8, 9] and R._fields(post)["kept_backfilled"] == [] and not post.fm_end
         assert R._fields(post) == R._fields(pre)
 
@@ -183,11 +184,12 @@ def test_i1_pc_example_noise_heads_overflow_no_trigger(m, monkeypatch, L, F):
 @pytest.mark.parametrize("L,F", [("ja", "ms"), ("ko", "es"), ("en", "fr")])
 def test_i1_pc_example_with_later_trigger(m, monkeypatch, L, F):
     """同上，但後面有標 en 的外語片 (當場比對)：那片才觸發，名額內 6 片在觸發後才補比對 (Whisper 等載好)，外語會議成立，
-    名額外 4 片錄完補比對時 NPU 上是 Whisper；欄位和 846cc18 相同 (延遲 0／13 s；60 s 見 test_i3_window_shrinks_when_all_heads_noise)。"""
+    名額外 4 片錄完補比對時 NPU 上是 Whisper；欄位和 846cc18 相同 (延遲 0／13 s；60 s 見 test_i3_window_shrinks_when_all_heads_noise)。
+    PC 12-23 修正後：第 2 片 (用掉最後一個 DEFER_MAX 名額) 就觸發。"""
     kinds = [_nhead(L, F)] * 6 + [R._head(L, F)] * 4 + [R._trig(L, F)] * 3
     for d in (0.0, 13.0):
         pre, post = _pair(m, monkeypatch, kinds, d)
-        assert len(post.fires) == 1 and post.fires[0][0] == 10
+        assert len(post.fires) == 1 and post.fires[0][0] == 1
         assert _calls_ok(post) and post.fakes.whisper_calls
         assert R._fields(post)["kept_backfilled"] == [6, 7, 8, 9] and post.fm_end
         assert R._fields(post) == R._fields(pre)
@@ -369,7 +371,8 @@ def test_i2_forced_interleave_fires_exactly_once(m, la, lb):
 
 @pytest.mark.parametrize("lang", L4)
 def test_i2_noise_then_full_never_zero(m, lang):
-    """A 是底噪長度 (只記下、不觸發)、B 名額滿要當場比對 (觸發)：兩條執行緒任一順序，回呼都剛好 1 次；B 回 False 時已觸發。"""
+    """A 是底噪長度、B 名額滿要當場比對：兩條執行緒任一順序，回呼都剛好 1 次；B 回 False 時已觸發。
+    PC 12-23 修 P241 低1／P242 低1 後：先跑的那片記下時用掉最後一個名額 (≥ DEFER_MAX) → 記下時就觸發。"""
     sv_lang, short, _ = TXT[lang]
     early = sv_lang in ("<|ja|>", "<|ko|>")
     for order in ("AB", "BA"):
@@ -386,7 +389,7 @@ def test_i2_noise_then_full_never_zero(m, lang):
             t.start()
             t.join(5)
         first, second = order
-        assert rets[first] is True and rets[first + "_calls"] == 0      # 第一片記下 (底噪長度不觸發)
+        assert rets[first] is True and rets[first + "_calls"] == 1      # 第一片記下、用掉最後一個名額 → 觸發
         assert rets[second] is False and rets[second + "_calls"] == 1   # 第二片名額滿 → 觸發後才回 False
         assert calls == [1]
 
@@ -453,9 +456,10 @@ def test_i2_defer_structure_static(m):
     w = body[i_with]
     assert ast.unparse(w.items[0].context_expr) == "self._pending_lock"
     names = [ast.unparse(s.targets[0]) for s in w.body if isinstance(s, ast.Assign)]
-    assert names[:5] == ["full", "tail", "fm", "deferred", "fire"]
+    assert names[:6] == ["full", "tail", "fm", "deferred", "fills_quota", "fire"]
     assert ast.unparse(w.body[2].value) == "not full and (not tail) and self.foreign_mode()"
-    assert ast.unparse(w.body[4].value) == "not tail and (full or fm or long_enough)"
+    assert ast.unparse(w.body[4].value) == "deferred and self._deferred_total + 1 >= DEFER_MAX"   # PC 12-23 P241 低1／P242 低1
+    assert ast.unparse(w.body[5].value) == "not tail and (full or fm or long_enough or fills_quota)"
     assert "need_triggers_npu" not in ast.unparse(w) and "_fire_first_need" not in ast.unparse(w)
     ff = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "_fire_first_need")
     fb = [s for s in ff.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
@@ -517,15 +521,14 @@ def test_i3_six_groups_unchanged(m, monkeypatch, L, delay, early_call):
 def test_i3_six_groups_noise_head(m, monkeypatch, L, delay, early_call, k):
     """開頭 k (1～3) 片是底噪長度、第 k 片 (夠長) 才觸發：6 組 × 日韓英 (外語＝馬來文；英＝英文被標 ko)，欄位 (含補上的名額外片)
     都和 846cc18 相同。外語會議成立時間：只有「延遲 60 s＋觸發前有片當場比對」那組晚 (k＝1／2／3 → 晚 0／5.2／11.2 s，觸發晚 k 片)，
-    其他 5 組相同；離 90 s 時效還有餘裕 (門檻見 test_i3_window_cut_thresholds)。"""
+    其他 5 組相同；離 90 s 時效還有餘裕 (門檻見 test_i3_window_cut_thresholds)。
+    PC 12-23 修 P241 低1／P242 低1 後：第 2 片 (用掉最後一個 DEFER_MAX 名額) 一定觸發 → k＝1～3 都在第 1 片觸發，
+    6 組外語會議成立時間都和修正前 (5e7488d，第 1 片就觸發) 相同。"""
     pre, post = _pair(m, monkeypatch, ovf_noise(L, "ms", early_call, k), delay)
-    assert post.fires and post.fires[0][0] == k
+    assert post.fires and post.fires[0][0] == 1
     assert R._fields(post) == R._fields(pre) and R._fields(post)["kept_backfilled"] == post.kept
     tp, tq = R._timing(pre), R._timing(post)
-    if delay == 60.0 and early_call:
-        assert round(tq["on"][0] - tp["on"][0], 1) == {1: 0.0, 2: 5.2, 3: 11.2}[k]
-    else:
-        assert tq["on"] == tp["on"]
+    assert tq["on"] == tp["on"]
 
 
 def _all_noise_cut(L, gap):
@@ -540,13 +543,11 @@ def _keep_overflow_fires(m):
     return "self._fire_first_need()" in src[src.index("def keep_overflow("):src.index("def overflow_in_window(")]
 
 
-@pytest.mark.xfail(strict=True, reason="P242 低1：開頭 6 片都是底噪長度時名額內不觸發，第一個當場比對的片 (第 9～11 片) 才觸發、等 Whisper，"
-                                       "緊跟的觸發片 _trig_t 被拖到延遲之後 → 名額外的片 (第 6 片) 90 s 時效在延遲 60 s 就過了；"
-                                       "846cc18 (開錄就載) 要 129 s、5e7488d (第 1 片就觸發) 要約 125 s")
 @pytest.mark.parametrize("gap", [4, 5], ids=["short_at_11", "short_at_12"])
 @pytest.mark.parametrize("L", ["ja", "ko", "en"])
 def test_i3_window_shrinks_when_all_heads_noise(m, monkeypatch, L, gap):
-    """PC 補充的推論「⑩ 不會縮短 ⑧ 的 90 s 時效」在 P239 低1 修正後不再成立：延遲 60 s (PC 估的最壞) 時 846cc18 補上、4e04113 沒補。"""
+    """PC 補充的推論「⑩ 不會縮短 ⑧ 的 90 s 時效」在 P239 低1 修正後不再成立：延遲 60 s (PC 估的最壞) 時 846cc18 補上、4e04113 沒補。
+    (原 strict xfail「P242 低1」；PC 12-23 修正後第 2 片 (用掉最後一個 DEFER_MAX 名額) 就觸發，延遲 60 s 照樣補上。)"""
     pre, post = _pair(m, monkeypatch, _all_noise_cut(L, gap), 60.0)
     assert pre.kept == post.kept == [6] and R._fields(pre)["kept_backfilled"] == [6]
     assert R._fields(post)["kept_backfilled"] == [6]
@@ -572,13 +573,14 @@ def _threshold(m, monkeypatch, kinds, version, hi=200):
 @pytest.mark.parametrize("L", ["ja", "ko", "en"])
 def test_i3_window_cut_thresholds(m, monkeypatch, L):
     """反例要的延遲 (報告的數字)：開頭 6 片都是底噪長度時，short 每晚 1 片 (6 s)，4e04113 的門檻少 6 s (81／75／69／63／57 s)；
-    846cc18 一律 129 s。開頭只有前 k 片底噪 (第 k 片觸發)：k＝3 → 105 s、k＝5 → 93 s (都 > 60 s)。"""
+    846cc18 一律 129 s。開頭只有前 k 片底噪 (第 k 片觸發)：k＝3 → 105 s、k＝5 → 93 s (都 > 60 s)。
+    PC 12-23 修 P241 低1／P242 低1 後 (第 2 片就觸發)：一律 117 s＝846cc18 的 129 s 少第 1 片的 12.4 s，不再隨 short 的位置變短。"""
     if _keep_overflow_fires(m):
         pytest.skip("候選修正已套用 (名額外片留下就觸發)，門檻數字不適用")
     got = [_threshold(m, monkeypatch, _all_noise_cut(L, g), "post") for g in range(5)]
-    assert got == [81, 75, 69, 63, 57]
+    assert got == [117] * 5
     assert _threshold(m, monkeypatch, _all_noise_cut(L, 4), "pre") == 129
-    for k, want in ((3, 105), (5, 93)):
+    for k, want in ((3, 117), (5, 117)):
         kinds = [_nhead(L, "ms")] * k + [R._head(L, "ms")] * (6 - k) + [R._head(L, "ms")] + ["short"] + [R._trig(L, "ms")] * 3
         assert _threshold(m, monkeypatch, kinds, "post") == want
 
@@ -588,20 +590,23 @@ def test_i3_noise_head_delays_whisper_vs_5e7488d(m, monkeypatch, lang):
     """底噪長度的片不觸發的代價 (和修正前 5e7488d 比；用 P240 的 post＝觸發後 delay 秒載好)：
     中＝中文會議中段標 en 的「嗯。」＋「OK」(2 片都只記下)：整場不觸發 (5e7488d 會在第一片觸發、卸 LLM)；第 3 片底噪長度的要比對片
     名額滿要當場比對 → 照樣觸發；
-    日／韓／英＝外語會議開頭 2 片底噪長度：第 2 片 (夠長) 才觸發，第一個當場比對的片等 Whisper 多 1 片的時間。欄位和 846cc18 相同。"""
+    日／韓／英＝外語會議開頭 2 片底噪長度：第 2 片 (夠長) 才觸發，第一個當場比對的片等 Whisper 多 1 片的時間。欄位和 846cc18 相同。
+    PC 12-23 修 P241 低1／P242 低1 後：第 2 個記下的片 (用掉最後一個 DEFER_MAX 名額) 就觸發。中文會議那 2 片 (「嗯。」「OK」) 現在
+    第 16 片觸發、卸 LLM (之前整場不觸發)，Whisper 0 次、欄位相同；第 3 片要當場比對時 Whisper 已載好。日／韓／英第 1 片觸發。
+    (.228 已存 139 份中文為主場次沒有一份是兩片底噪用完名額，verify/quota_noise_count.py。)"""
     if lang == "zh":
         kinds = R.zh_meeting(mid="n_zh")
         kinds[16] = "zh_en"
         pre, post = _pair(m, monkeypatch, kinds, 13.0)
-        assert post.fires == [] and post.fakes.whisper_calls == [] and R._fields(post) == R._fields(pre)
+        assert post.fires == [(16, 102.4)] and post.fakes.whisper_calls == [] and R._fields(post) == R._fields(pre)
         kinds[20] = "n_zh"
         pre, post = _pair(m, monkeypatch, kinds, 13.0)
-        assert post.fires == [(20, 126.4)] and _calls_ok(post) and R._fields(post) == R._fields(pre)
+        assert post.fires == [(16, 102.4)] and _calls_ok(post) and R._fields(post) == R._fields(pre)
         return
     L = lang
     kinds = [_nhead(L, "fr")] * 2 + R.foreign_meeting(L, "fr", n_head=4, first_en=False)
     pre, post = _pair(m, monkeypatch, kinds, 13.0)
-    assert post.fires[0][0] == 2 and _calls_ok(post) and R._fields(post) == R._fields(pre)
+    assert post.fires[0][0] == 1 and _calls_ok(post) and R._fields(post) == R._fields(pre)
 
 
 # =====================================================================================================================
@@ -628,24 +633,19 @@ def test_i4_tail_flip_race_with_noise_pending(m, monkeypatch, lang):
     前面記下的片補比對也全回 None (NPU 上是 LLM)。846cc18 Whisper 開錄就載好、5e7488d 第一片就觸發，這幾片都有 Whisper 的字。
     中＝標 en 的「嗯。」×2＋「OK」：Whisper 寫的也是中文／OK，沒有票 → 即時稿、票、錄完的稿相同，只差存檔的 wtext。
     日／韓／英＝外語被標 ja／ko 的底噪長度片×2＋標 en 的外語：846cc18 這 3 片都判外語 → 外語模式成立、即時稿補換開頭 2 片；
-    4e04113 不換 (P239 低1 修正後才有的差別，窗只有 should_probe 到 defer 拿鎖之間；提醒)。"""
+    4e04113 不換 (P239 低1 修正後才有的差別，窗只有 should_probe 到 defer 拿鎖之間；提醒)。
+    PC 12-23 修 P241 低1／P242 低1 後：第 2 個記下的底噪片 (用掉最後一個 DEFER_MAX 名額) 就觸發，尾端那片和補比對都在 Whisper 上，
+    欄位 (含存檔的 wtext、票、即時稿補換) 和 846cc18 相同。"""
     if lang == "zh":
         kinds = ["zh"] * 8 + ["n_zh", "n_zh", "zh_en"]
     else:
         kinds = ["zh"] * 4 + [_nhead(lang, "fr")] * 2 + [R._trig(lang, "fr")]
     at = len(kinds) - 1
     pre, post = _pair(m, monkeypatch, kinds, 13.0, flip_tail_at=at)
-    assert post.fires == []
-    assert post.fakes.npu and all(w == "LLM" for _, w in post.fakes.npu)
+    assert len(post.fires) == 1 and post.fires[0][0] == at - 1
+    assert post.fakes.npu and all(w == "Whisper" for _, w in post.fakes.npu)
     assert all(w == "Whisper" for _, w in pre.fakes.npu)
-    fp, fq = R._fields(pre), R._fields(post)
-    if lang == "zh":
-        assert fq["live"] == fp["live"] and fq["votes"] == fp["votes"] and fq["final"] == fp["final"]
-        assert [w for w, _ in fq["saved_w"] if w] == [] and [w for w, _ in fp["saved_w"] if w]   # 只差存檔的 wtext
-        return
-    assert fq["votes"] == [] and fp["votes"] == ["foreign"] * 3 and fp["n_on"] == 1
-    assert fq["live"][4:6] == [NX[_nhead(lang, "fr")][1]] * 2
-    assert fp["live"][4:6] == [F_W["fr"] if lang != "en" else NX["n_en_en"][2]] * 2
+    assert R._fields(post) == R._fields(pre)
 
 
 @pytest.mark.parametrize("lang", L4)

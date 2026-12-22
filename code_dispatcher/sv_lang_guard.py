@@ -246,7 +246,10 @@ class ForeignLangGuard:
             tail = self.tail_only
             fm = not full and not tail and self.foreign_mode()
             deferred = not (full or tail or fm)
-            fire = not tail and (full or fm or long_enough)
+            # Mac P241 低1／P242 低1：這片用掉最後一個 DEFER_MAX 名額 (之後一般要比對的片就要當場叫 Whisper) 時不管長度都觸發；
+            # 只看長度時前兩片都是底噪會不觸發，觸發延到「同一片就要叫 Whisper」(零提前量：LLM 還在 NPU 上，補比對丟票或卡住，⑧ 的 90 s 時效被吃掉)。
+            fills_quota = deferred and self._deferred_total + 1 >= DEFER_MAX
+            fire = not tail and (full or fm or long_enough or fills_quota)
             if deferred:
                 seq = self._deferred_total   # 這場第幾個記下的片 (0 起)；early 且 ≥ DEFER_MAX＝多記的 (_is_extra)
                 self._deferred_total += 1

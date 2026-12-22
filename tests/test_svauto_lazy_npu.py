@@ -159,14 +159,16 @@ def test_record_start_wiring_static():
     assert "lambda: self._premap_task if premap_alt[0] else None" in src[j:k]   # 共用模式的預先整理不停
 
 
-def test_noise_length_slices_defer_without_firing_until_probe_now():
-    """Mac P239 低1 (PC 12-23)：底噪長度 (≤3 字) 的要比對片只先記下時不觸發；第 3 片要當場叫 Whisper 時照樣觸發 (觸發一定在第一次叫 Whisper 之前)。"""
+def test_noise_length_slices_fire_when_filling_quota():
+    """Mac P239 低1 (PC 12-23)：底噪長度 (≤3 字) 的要比對片只先記下時不觸發；Mac P241 低1／P242 低1：用掉最後一個 DEFER_MAX 名額的片
+    不管長度都觸發 (下一個要比對的片就要當場叫 Whisper，觸發要早至少一片，不然 LLM 還在 NPU 上就叫 Whisper)。
+    原本 (觸發一定在第一次叫 Whisper 之前)。"""
     guard = g.ForeignLangGuard(clock=lambda: 0.0)
     fired = []
     guard.on_first_need = lambda: fired.append(1)
     assert guard.defer(AUDIO, "<|en|>", ".", {}) is True and fired == []
-    assert guard.defer(AUDIO, "<|en|>", "The.", {}) is True and fired == []
-    assert guard.defer(AUDIO, "<|en|>", "嗯。", {}) is False and fired == [1]
+    assert guard.defer(AUDIO, "<|en|>", "The.", {}) is True and fired == [1]    # 用掉最後一個名額
+    assert guard.defer(AUDIO, "<|en|>", "嗯。", {}) is False and fired == [1]    # 只觸發一次
     assert g.need_triggers_npu("Okay.") and not g.need_triggers_npu("嗯。") and not g.need_triggers_npu("네.")
 
 

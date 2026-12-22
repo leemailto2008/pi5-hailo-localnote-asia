@@ -289,7 +289,8 @@ def test_p1_random_invariants_and_equivalence_with_eager(monkeypatch):
 
 def _expected_first_fire(seq, tail):
     """PC 12-23 修 P239 低1 後的觸發位置：要比對 (en／yue) 或開頭標日／韓先記下 (名額內) 的片經過 defer()；
-    底噪長度的片只先記下時不觸發，名額滿 (這片要當場叫 Whisper) 時照樣觸發；名額滿後標日／韓的片不經過 defer()。"""
+    底噪長度的片只先記下時不觸發，名額滿 (這片要當場叫 Whisper) 時照樣觸發；名額滿後標日／韓的片不經過 defer()。
+    Mac P241 低1／P242 低1 (PC 12-23)：用掉最後一個 DEFER_MAX 名額的片 (第 DEFER_MAX 個記下的) 不管長度都觸發。"""
     total = 0
     for i, k in enumerate(seq):
         if tail is not None and i >= tail:
@@ -297,11 +298,11 @@ def _expected_first_fire(seq, tail):
         lang, text = K[k][0], K[k][1]
         early_max = getattr(g, "EARLY_DEFER_MAX", g.DEFER_MAX)   # 疊在 ⑦ 上時開頭標日／韓的名額是 EARLY_DEFER_MAX
         if lang in ("<|en|>", "<|yue|>"):
-            if total >= g.DEFER_MAX or g.need_triggers_npu(text):
+            if total + 1 >= g.DEFER_MAX or g.need_triggers_npu(text):
                 return i
             total += 1
         elif lang in ("<|ja|>", "<|ko|>") and total < early_max:
-            if g.need_triggers_npu(text):
+            if total + 1 >= g.DEFER_MAX or g.need_triggers_npu(text):
                 return i
             total += 1
     return None
