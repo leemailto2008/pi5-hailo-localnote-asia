@@ -5,10 +5,9 @@ import sys
 
 import pytest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-for p in (os.path.join(ROOT, "code_dispatcher"), os.path.join(ROOT, "telegram_agent"), ROOT):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+# 只加 code_dispatcher (和 test_summary_tw_fixes_xitong 一樣)：原本連 telegram_agent 一起插到最前面，
+# 後面的測試 import voice_pipeline 會拿到 telegram_agent 的同名模組 (12-22 .228 上 test_summary_utils 兩條因此失敗)
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "code_dispatcher"))
 
 import summary_utils as su  # noqa: E402
 
