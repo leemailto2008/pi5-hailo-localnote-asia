@@ -18,7 +18,7 @@ def test_engine_and_languages():
     assert al.sv_language("zh") == "zh" and al.sv_language("auto") == "auto" and al.sv_language("fr") == "auto"
     assert al.whisper_language("auto") is None and al.whisper_language("es") == "es"
     assert set(al.ASR_LANG_CHOICES) == {"auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "ms", "ar"}
-    assert al.live_engine_for("sensevoice", "ko") == "whisper" and al.sv_language("ko") == "ko" and al.whisper_language("ko") == "ko"
+    assert al.live_engine_for("sensevoice", "ko") == "qwen06" and al.sv_language("ko") == "ko" and al.whisper_language("ko") == "ko"
     assert al.live_engine_for("sensevoice", "ja") == "sensevoice" and al.sv_language("ja") == "ja" and al.whisper_language("ja") == "ja"
     assert al.live_engine_for("sensevoice", "ar") == "qwen06" and al.live_engine_for("sensevoice", "ms") == "whisper"
     assert al.whisper_language("ar") == "ar" and al.whisper_language("ms") == "id" and al.sv_language("ar") == "auto"
@@ -27,7 +27,7 @@ def test_engine_and_languages():
 
 @pytest.mark.parametrize("lang", ["auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "ms", "ar"])
 def test_engine_rule_per_language(lang):
-    """12-07 Andrew：語系不綁定引擎，四種都可選。選 SenseVoice 時：SV_LANG_ENGINE 的語系 (韓→Whisper、法西阿→Qwen0.6B，依語系矩陣) 改用表上的引擎，
+    """12-07 Andrew：語系不綁定引擎，四種都可選。選 SenseVoice 時：SV_LANG_ENGINE 的語系 (韓法西阿→Qwen0.6B，依語系矩陣；韓文 12-22 Mac P235 中1 從 Whisper 改) 改用表上的引擎，
     其他 SenseVoice 不支援的語系 (ms) 改用 Whisper。"""
     assert al.locked_engine(lang) is None
     for pref in ("whisper", "qwen06", "qwen17"):
@@ -39,7 +39,7 @@ def test_engine_rule_per_language(lang):
 
 def test_sv_lang_engine_table():
     """依語系預設的表要和 .cc_scratch/verify/engine_default_proposal.md 一致；表上的引擎都支援該語系。"""
-    assert al.SV_LANG_ENGINE == {"ko": "whisper", "fr": "qwen06", "es": "qwen06", "ar": "qwen06"}
+    assert al.SV_LANG_ENGINE == {"ko": "qwen06", "fr": "qwen06", "es": "qwen06", "ar": "qwen06"}
     for lang, eng in al.SV_LANG_ENGINE.items():
         assert al.engine_supports(eng, lang)
 

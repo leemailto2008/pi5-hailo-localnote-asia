@@ -95,11 +95,12 @@ def locked_engine(lang: str) -> Optional[str]:
 
 # 依語系的即時稿預設引擎 (提案分支，等 Andrew 決定；.cc_scratch/verify/engine_default_proposal.md)：選 SenseVoice (預設) 時，
 # 語系矩陣 (檔案直送 1 場＋藍牙、USB 各 3 場中位數) 量出別的即時引擎明顯較好的語系改用它。
-# 韓文 Whisper 三種收音都比 SenseVoice 少錯 (−2.6／−1.4／−3.7 點；和 Qwen3-ASR-0.6B 平均同分，Whisper 錄完少等約 5 s、不吃 CPU)；
+# 韓文 Qwen3-ASR-0.6B 三種收音都比 SenseVoice 少錯 (−1.9／−1.0／−4.7 點)；Whisper 平均同分，但 Whisper 在 NPU 上，輪流模式錄音一開始就要卸 LLM、
+# 錄音中翻譯不做、錄完要重載 LLM (12-22 Mac P235 中1) → 改 Qwen0.6B (CPU 2、3，錄完多等約 10 s)。
 # 法西阿 SenseVoice 不支援 (原本退 Whisper)，Qwen3-ASR-0.6B 每種收音都比 Whisper 少錯 (法 −2.8／−9.8／−7.0、阿 −3.1／−11.4／−5.7、西 −0.3～−0.4)。
-# 這台沒裝 Qwen3-ASR 時 voice_pipeline.live_asr_engine 會退回 Whisper (＝原本的行為)。中英日粵馬來照舊。
-# 注意：網頁「SenseVoice」既是預設也是手動選項，分不出來；選 SenseVoice＋韓文一樣會用 Whisper (網頁提示會寫)。
-SV_LANG_ENGINE = {"ko": "whisper", "fr": "qwen06", "es": "qwen06", "ar": "qwen06"}
+# 這台沒裝 Qwen3-ASR 時 voice_pipeline.live_asr_engine 會退回 Whisper (法西阿＝原本的行為；韓文原本是 SenseVoice，沒裝 Qwen 的盒子改 Whisper)。中英日粵馬來照舊。
+# 注意：網頁「SenseVoice」既是預設也是手動選項，分不出來；選 SenseVoice＋韓文一樣會用 Qwen3-ASR-0.6B (網頁提示會寫)。
+SV_LANG_ENGINE = {"ko": "qwen06", "fr": "qwen06", "es": "qwen06", "ar": "qwen06"}
 
 
 def live_engine_for(engine: str, lang: str) -> str:
