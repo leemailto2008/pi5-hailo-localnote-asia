@@ -280,10 +280,10 @@ def test_p3_common_hallucinations(m, w, n_latin, by_rule, before):
 CHARS = [
     # (id, sv_text, 有沒有算進假名／諺文)
     ("hiragana", "ありがとう", True), ("katakana", "バイク", True), ("hangul_syllable", "감사", True),
-    ("halfwidth_katakana", "ﾊﾞｲｸ", False),     # 半形片假名「ﾊﾞｲｸ」(U+FF8A U+FF9E U+FF72 U+FF78)
-    ("compat_jamo", "ㅋㅋ", False),                       # 諺文相容字母「ㅋㅋ」(U+314B)
-    ("hangul_jamo", "가", False),                       # 諺文字母 (Jamo) ᄀ＋ᅡ (U+1100 U+1161)
-    ("kata_ext", "ㇰㇱ", False),                          # 片假名音標擴充 (U+31F0 U+31F1)
+    ("halfwidth_katakana", "\uff8a\uff9e\uff72\uff78", False),     # 半形片假名 (U+FF8A U+FF9E U+FF72 U+FF78，讀音 baiku)
+    ("compat_jamo", "\u314b\u314b", False),                       # 諺文相容字母 U+314B 兩個 (韓文網路的笑聲)
+    ("hangul_jamo", "\u1100\u1161", False),                       # 諺文字母 (Jamo) U+1100＋U+1161
+    ("kata_ext", "\u31f0\u31f1", False),                          # 片假名音標擴充 (U+31F0 U+31F1)
     ("kata_middle_dot_only", "A・B", True),                   # 只有片假名中點「・」(U+30FB)：也算假名
     ("prolonged_only", "ー", True),                           # 只有長音「ー」(U+30FC)：也算
     ("kanji_only", "日本語", False),
@@ -306,21 +306,21 @@ def test_p3_latin_letter_metrics(m):
     assert g.short_latin_garbage("<|ja|>", "あ。", "12345678 90.") is False
     assert g.short_latin_garbage("<|ja|>", "あ。", "Été déjà.") is False      # 「Été déjà.」7 個字母
     assert g.short_latin_garbage("<|ja|>", "あ。", "Été déjàs.") is True      # 8 個
-    fw = "Ｔｈａｎｋ ｙｏｕ"                                    # 全形「Ｔｈａｎｋ ｙｏｕ」
+    fw = "\uff34\uff48\uff41\uff4e\uff4b \uff59\uff4f\uff55"   # 全形拉丁字母 Thank you (U+FF34 起)
     assert g.whisper_verdict("<|ja|>", "あ。", fw) == "foreign" and g.short_latin_garbage("<|ja|>", "あ。", fw) is False
-    times = "×" * 8                                                                          # 乘號 ×8 (不是字母)
+    times = "\u00d7" * 8                                                                     # 乘號 U+00D7 八個 (不是字母)
     assert g._LETTER_RE.findall(times) == [] and len(g._LATIN_RE.findall(times)) == 8
     assert g.short_latin_garbage("<|ja|>", "あ。", times) is True                                  # 0 個字母也算「8 個拉丁字母」
 
 
 def _rand_text(rnd):
-    parts = ["ab", "Thank", "you", "Été", "×", "÷", "12", "ア", "가", "日本", ".", ",", " ", "'", "ㅋ", "ﾊ", "Ｔ", "ส", "Я"]
+    parts = ["ab", "Thank", "you", "Été", "\u00d7", "\u00f7", "12", "ア", "가", "日本", ".", ",", " ", "'", "\u314b", "\uff8a", "\uff34", "\u0e2a", "\u042f"]   # 乘號、除號、相容字母、半形片假名、全形 T、泰、西里爾
     return "".join(rnd.choice(parts) for _ in range(rnd.randint(0, 9)))
 
 
 def test_p3_ratio_clause_never_decides(m):
-    """short_latin_garbage 最後的「n_latin ≥ 0.8 × 字母數」從來不起作用：whisper_verdict 是 None 時，字母 ≥ 4 就已經過了同一個 0.8
-    (不然回 ok)；字母 < 4 時 n_latin ≥ 8 一定 ≥ 0.8 × 字母數。SEED_STR 組隨機字串 (含乘號、全形、泰、西里爾) 驗。"""
+    """short_latin_garbage 最後的「n_latin ≥ 0.8 倍字母數」從來不起作用：whisper_verdict 是 None 時，字母 ≥ 4 就已經過了同一個 0.8
+    (不然回 ok)；字母 < 4 時 n_latin ≥ 8 一定 ≥ 0.8 倍字母數。SEED_STR 組隨機字串 (含乘號、全形、泰、西里爾) 驗。"""
     g = m.g
     rnd = random.Random(SEED_STR)
     seen = collections.Counter()
