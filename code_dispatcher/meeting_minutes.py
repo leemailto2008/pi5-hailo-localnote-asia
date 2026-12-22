@@ -117,6 +117,12 @@ SUMMARY_PREMAP_LAG = int(os.environ.get("PI5_SUMMARY_PREMAP_LAG", "1000"))     #
 SUMMARY_PREMAP_POLL_S = 10.0
 # SenseVoice＋語系自動 (sv_lang_guard) 錄音中 Whisper 閒置多久才放開 NPU (stt_worker.hold；12-19：預設 10 s 會每次比對重載 5.5 s)
 LANG_GUARD_HOLD_SEC = float(os.environ.get("PI5_LANG_GUARD_HOLD_SEC", "600"))
+# 12-23 提案 (svauto-lazy-npu)：SenseVoice＋語系自動，開錄不卸 LLM、不先載 Whisper，第一次要比對時 (ForeignLangGuard.on_first_need)
+# 才停錄音中預先整理、卸 LLM、載 Whisper。中文會議多半整場不必比對 → 輪流模式 LLM 留在 NPU、錄音中照樣預先整理 (紀要快)。
+# PI5_LANG_GUARD_LAZY_NPU=0／false／off／no 改回開錄就卸 LLM、先載 Whisper (12-19 的做法)。
+LANG_GUARD_LAZY_NPU = os.environ.get("PI5_LANG_GUARD_LAZY_NPU", "1").strip().lower() not in ("0", "false", "off", "no")
+# 卸 LLM 前等進行中的預先整理請求取消完的上限 (秒)：取消串流 hailo-ollama 會立刻停止生成
+LANG_GUARD_PREMAP_STOP_WAIT = 10.0
 # 輪流 NPU 模式也預先整理 (只在這場用不到 Whisper、LLM 還常駐、中文時)；PI5_SUMMARY_PREMAP_ALT=0／false／off／no 關。
 # 12-05 .228 30 分 SenseVoice 同一份逐字稿離線 A/B 各 3 輪 (premap_offline_ab，f010d74：寫壞重寫＋CPU 太少交回之後)：
 # 不預先整理 facts 109／104／109、錄完 221–246 s；預先整理 126–129、91.5 s (實錄只來得及 4 段，約 150–190 s)；recap／topic 都 1.0。
@@ -508,6 +514,35 @@ def _reset_lang_guard_hold(owner: Any, seq: int) -> bool:
             return False
         stt_worker.hold(None)
         return True
+
+
+def lazy_npu_on_first_need(guard: Any, loop: asyncio.AbstractEventLoop, ensure_npu: Callable[[], None],
+                           premap_task: Callable[[], Optional["asyncio.Task[Any]"]],
+                           wait_s: float = LANG_GUARD_PREMAP_STOP_WAIT) -> Callable[[], None]:
+    """給 ForeignLangGuard.on_first_need 的回呼 (提案 svauto-lazy-npu)：在背景執行緒依序
+    ① 取消進行中的錄音中預先整理 (輪流模式下它用 NPU 上的 LLM；請求在第一個字前失敗時 llm_backend 會重試，
+       hailo-ollama 重啟後重試會把 4B 載回 NPU (約 70 s、keep_alive 1800 s)，Whisper 就開不了 NPU)；
+    ② ensure_npu() 卸 LLM (同開錄時的 _ensure_npu_for_whisper；llm_released 變 True 後預先整理不再送 Hailo、錄音中翻譯照舊不開)；
+    ③ 先載 Whisper (_warm_whisper_for_lang_guard，載好設 guard.whisper_ready)。
+    回呼本身在即時切片執行緒裡被叫，只開執行緒就回傳，不擋即時稿。"""
+    def worker() -> None:
+        task = premap_task()
+        if task is not None and not task.done():
+            async def _cancel() -> None:
+                task.cancel()
+                await asyncio.wait({task}, timeout=wait_s)
+            try:
+                asyncio.run_coroutine_threadsafe(_cancel(), loop).result(timeout=wait_s + 2.0)
+                print("[MeetingMinutes] 第一次要比對外語：停掉錄音中預先整理 (LLM 要讓出 NPU)")
+            except Exception as e:   # noqa: BLE001 — 取消不了也照樣卸 LLM (比對比預先整理重要)
+                print(f"[MeetingMinutes] 第一次要比對外語：停錄音中預先整理失敗，照樣卸 LLM：{e!r}")
+        print("[MeetingMinutes] 第一次要比對外語：卸 LLM、載 Whisper")
+        ensure_npu()
+        _warm_whisper_for_lang_guard(guard)
+
+    def fire() -> None:
+        threading.Thread(target=worker, daemon=True, name="lang-guard-npu").start()
+    return fire
 
 
 def _warm_whisper_for_lang_guard(guard: Any = None, tries: int = 6, wait_s: float = 3.0) -> bool:
@@ -1782,9 +1817,14 @@ class MeetingJobManager:
             def _live_npu_shared() -> bool:
                 return live_engine == "whisper" or (lang_guard is not None and lang_guard.foreign_mode())
 
-            if lang_guard is not None or live_uses_npu(live_expected):
+            if live_uses_npu(live_expected) or (lang_guard is not None and not LANG_GUARD_LAZY_NPU):
                 _ensure_npu_for_whisper()
-            if lang_guard is not None:
+            if lang_guard is not None and LANG_GUARD_LAZY_NPU:
+                # 12-23 提案 (svauto-lazy-npu)：第一次要比對時才停預先整理、卸 LLM、載 Whisper (lazy_npu_on_first_need)。
+                # 前 DEFER_MAX 個要比對的片本來就先出 SenseVoice 的字 (ForeignLangGuard.defer)，Whisper 晚幾秒載不影響第一段字。
+                lang_guard.on_first_need = lazy_npu_on_first_need(lang_guard, asyncio.get_running_loop(), _ensure_npu_for_whisper,
+                                                                  lambda: self._premap_task)
+            elif lang_guard is not None:
                 # 12-19：SenseVoice＋語系自動只偶爾用 Whisper 比對外語；stt_worker 預設閒置 10 s 就放開 NPU → 每次比對重載 5.5 s
                 # (.228 檔案直送英文 3 分：載入 4 次、第一段字 12.3 s，語系固定 0.5 s)。開錄就先載好、錄音中不閒置釋放
                 # (Hailo LLM 請求前照舊先 release，不會擋到 LLM)；LANG_GUARD_HOLD_SEC 是上限，錄完改回預設。
@@ -1795,7 +1835,9 @@ class MeetingJobManager:
                 self.status.metrics["hailo_model_live"] = m
                 self.status.metrics["hailo_live_preloaded"] = True
             self._start_live_translate(job_id, npu_busy=_live_npu_busy, npu_shared=_live_npu_shared,
-                                       alt_llm_resident=lambda: not llm_released[0])
+                                       alt_llm_resident=lambda: not llm_released[0] and lang_guard is None)
+            # (語系自動的場次照舊不開錄音中翻譯：提案 svauto-lazy-npu 讓 LLM 開錄時還在 NPU 上，但第一次要比對外語就會卸掉，
+            #  翻到一半停掉；12-19 以前這種場次開錄就卸 LLM、本來就不開)
             if isinstance(self._live_tr, WhisperLiveTranslator):   # Whisper 翻譯引擎錄音中用 NPU：輪流模式先卸 LLM (12-04 demo)
                 _ensure_npu_for_whisper()
             chunk_worker_task = asyncio.create_task(_chunk_stt_worker())

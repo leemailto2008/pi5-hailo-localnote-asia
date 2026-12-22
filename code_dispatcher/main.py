@@ -1923,6 +1923,26 @@ def _next_meeting_keeps_llm() -> bool:
     return False
 
 
+def _next_meeting_warm_llm() -> bool:
+    """閒置保溫／錄音中續命要不要讓 LLM 留在 NPU：_next_meeting_keeps_llm()，或提案 svauto-lazy-npu 開著
+    (meeting_minutes.LANG_GUARD_LAZY_NPU) 時的 SenseVoice＋語系自動 (開錄不卸 LLM，第一次要比對外語才卸；中文會議多半整場不必比對)。
+    網頁「常駐 NPU」照舊用 _next_meeting_keeps_llm 的條件：語系自動的場次錄音中翻譯照舊不開 (翻到一半可能要讓出 NPU)。"""
+    if _next_meeting_keeps_llm():
+        return True
+    from meeting_minutes import LANG_GUARD_LAZY_NPU
+    if not LANG_GUARD_LAZY_NPU:
+        return False
+    from asr_language import live_engine_for, load_asr_language
+    from npu_share import npu_models
+    from voice_pipeline import load_live_asr_preference
+    import refine_transcript
+    if npu_models().get("live_translate_engine") == "whisper":
+        return False
+    lang = load_asr_language()
+    return (lang == "auto" and live_engine_for(load_live_asr_preference(), lang) == "sensevoice"
+            and refine_transcript.check_available() is None)
+
+
 def _alt_llm_keep_warm_loop() -> None:
     """輪流模式閒置保溫 (npu_share.alt_llm_warm_needed)：每 ALT_WARM_CHECK_S 秒看一次，要就送 1 token 請求 (LLM 不在就載入約 70 s)。
     錄音中只續命 (npu_share.alt_llm_refresh_while_recording：只用 SenseVoice、LLM 還在 (再問 hailo-ollama /api/ps)、快到期才送；
@@ -1938,10 +1958,10 @@ def _alt_llm_keep_warm_loop() -> None:
         try:
             pause = _npu_pause_reason()
             if pause == "recording":   # 錄音中只續命 (LLM 還在才送)，不載入
-                if not npu_share.alt_llm_refresh_while_recording(_next_meeting_keeps_llm()):
+                if not npu_share.alt_llm_refresh_while_recording(_next_meeting_warm_llm()):
                     continue
                 what, wait_s = "錄音中續命", 5.0
-            elif npu_share.alt_llm_warm_needed(_next_meeting_keeps_llm(), pause is not None):
+            elif npu_share.alt_llm_warm_needed(_next_meeting_warm_llm(), pause is not None):
                 what, wait_s = "閒置保溫", 30.0
             else:
                 continue

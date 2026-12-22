@@ -156,6 +156,11 @@ class ForeignLangGuard:
         # (投票＋Whisper 文字給 retro_foreign_segments)。原本第一片同步等 Whisper 載入，英文會議第一段字約 12 s；
         # 前兩片本來就不可能換字 (foreign_mode 要 ≥3 票)，所以晚一點比對不影響即時稿用哪個字。
         self.whisper_ready = threading.Event()
+        # 12-23 提案 (svauto-lazy-npu)：第一次要用 Whisper (第一個要比對、或開頭標日／韓先記下的片) 時呼叫一次。
+        # meeting_minutes 這時才卸 LLM、載 Whisper：中文會議多半整場不必比對 (.228 已存 139 份中文為主的場次 84 份沒有要比對的片)，
+        # 輪流模式下 LLM 就能留在 NPU、錄音中照樣預先整理 (v43：語系自動紀要 220.8 s vs 固定中文 84.3 s)。
+        self.on_first_need: Optional[Callable[[], None]] = None
+        self._need_fired = False
         self._pending: List[Dict[str, Any]] = []
         # 記片 (defer)、丟多記的 (drop_extra_early)、取出 (take_pending) 在同一把鎖裡 (Mac P231 R4／R2)：切片 worker 執行緒記片的同時，
         # 事件迴圈的外層 finally 設 tail_only＋take_pending，原本 defer 剛過 tail_only 檢查時會把這片 append 到 finally 換上的新 list
@@ -219,6 +224,8 @@ class ForeignLangGuard:
         12-19 Mac P221 #1：原本只看 len(_pending)，補完一批又能再跳 → 「跳、跳、當場、跳、跳…」，外語會議第 4、5 片即時稿
         出 SenseVoice 的亂碼、尾端那片永遠不補。12-19 晚：原本 Whisper 已載好 (whisper_ready) 就不跳，但載好後第一次推論慢，
         .228 那場第一段字 6.0 s → 改成不論載好沒都跳前兩片 (whisper_ready 留著給預載流程與測試看)。"""
+        if not self.tail_only:
+            self._fire_first_need()   # 要比對 (或開頭記下) 的片一定先經過這裡 (voice_pipeline.speech_to_text_live；提案 svauto-lazy-npu)
         with self._pending_lock:
             if self._deferred_total >= (EARLY_DEFER_MAX if early else DEFER_MAX) or self.tail_only or self.foreign_mode():
                 return False
@@ -229,6 +236,17 @@ class ForeignLangGuard:
         if sv_out is not None:
             sv_out["probe_deferred"] = True
         return True
+
+    def _fire_first_need(self) -> None:
+        """第一次要用 Whisper：呼叫 on_first_need 一次 (之後不再呼叫)。回呼丟例外只印出來 (即時切片照常)。"""
+        cb = self.on_first_need
+        if cb is None or self._need_fired:
+            return
+        self._need_fired = True
+        try:
+            cb()
+        except Exception as e:   # noqa: BLE001 — 回呼失敗不能讓即時切片失敗；第一次比對時 stt_worker 照舊自己載 Whisper
+            print(f"[LangGuard] 第一次要比對：載入 Whisper 的回呼失敗，照舊比對時才載：{e!r}")
 
     def drop_extra_early(self, sv_lang: str, sv_text: str, whisper_text: Optional[str]) -> int:
         """觸發比對的這片不是判外語 (判支援、看不出來、Whisper 不能用＝whisper_text 為 None) → 丟掉多記的日／韓片
