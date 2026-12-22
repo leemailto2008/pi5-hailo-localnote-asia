@@ -48,6 +48,15 @@
   R6 半形片假名／諺文 Jamo／相容字母也算；R7 拉丁字母只數真的字母 (乘號、除號不算)。Mac 測試收進分支，PC 全套 20804 passed。
 - **.228 v42 整疊 ⑦＋⑧＋⑨ (01968f7)**：全套 20557 passed、檔案直送 7 語言＝v41 一字不差；藍牙 SV＋auto 各 2 場 wer_num 對 v40 現行：
   馬來 37.50→24.39% (諺文 48→0)、法 13.76→9.75、西 6.90→3.79、阿 30.13→28.61 (第 2 場 +5.24 是整場 Whisper 聽寫起伏，整疊只動開頭插回 1 段且改對)。
+- **「SV＋auto 紀要慢」(v43，現行 eeee8f5，檔案直送中文 10 分含紀要)**：SV＋zh 84.31／93.61 s (錄音中預先整理 1 段)、SV＋auto 220.75／229.25 s
+  (開錄重啟 hailo-ollama 卸 LLM 給 Whisper 比對外語，錄音中不能預先整理、錄完重載 4B) → 慢 136 s。語系的產品預設就是 auto。
+  .228 已存 139 份中文為主場次 84 份整場沒有要比對的片、22 份第一個在後半場、只有 3 份在 60 s 內 (`.cc_scratch/verify/zh_probe_need.py`)。
+- **新提案 ⑩ proposal/svauto-lazy-npu＝bade9d5** (從 main，沒合併)：語系自動時第一次要比對外語 (`ForeignLangGuard.on_first_need`，defer 第一次、非尾端)
+  才停輪流模式的錄音中預先整理 (請求第一個字前失敗會重試、把 4B 載回 NPU) → 卸 LLM → 載 Whisper；共用模式不停預先整理；錄音中翻譯照舊不開；
+  閒置保溫 `main._next_meeting_warm_llm` 讓 SV＋auto 也保溫；開關 `PI5_LANG_GUARD_LAZY_NPU`。.228 v44 (A＝現行、B＝bade9d5)：全套 19855 passed；
+  檔案直送 SV＋auto en／fr／es／ja／ko 逐字稿 A＝B 一字不差、第一段字 0.4–0.5 s 不變、尾端 B 多 0～0.6 s；中文 10 分 SV＋auto 紀要 **225.0 → 75.8 s**
+  (兩場都沒觸發、LLM 沒卸、預先整理 1 段沿用)。已知限制：語系自動中文會議 SenseVoice 某片失敗時 Whisper 退路開不了 NPU (＝語系固定 zh 的現況)。
+  `.cc_scratch/verify/svauto_summary_note.md`；Mac P239 題目已備 (`.cc_scratch/mac_tasks_1223a.md`)。
 
 ## 12-21（週一）：Mac P228 交叉審修正、閒置保溫失敗的根因 (main eeee8f5，.228 服務 eeee8f5)
 - **Mac P228 (35592bf..c1f307c＋提案 v1) 中 1／低 5／提醒 8**，主線收 低1／低2／低3＋R6 (aeba900／b2ddfa0／7f03c40)，Mac 兩個測試檔 (ca289d8／ffe1482)：
