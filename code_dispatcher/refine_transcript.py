@@ -346,8 +346,10 @@ def refine_combo_problem(engine: str, language: str) -> Optional[str]:
     from asr_language import LABELS, sv_supported
     if language == REFINE_LANG_FOLLOW or sv_supported(language) or engine not in ("sensevoice", "whisper"):
         return None
-    return (f"SenseVoice 不支援{LABELS.get(language, language)}，高精度逐字稿另外指定這個語系時會辨識成亂碼："
-            f"請把引擎改成 Qwen3-ASR，或語系改回「同錄音時」")
+    # 12-22 Mac P235 R8：只看引擎＋語系、不知道錄音語系；常錄這個語系的人明寫成它 (＝同錄音時的結果) 也會擋，訊息寫怎麼選
+    name = LABELS.get(language, language)
+    return (f"SenseVoice 不支援{name}，高精度逐字稿另外指定這個語系時會辨識成亂碼："
+            f"請把引擎改成 Qwen3-ASR，或語系改回「同錄音時」(錄音本來就是{name}時選「同錄音時」即可)")
 
 
 def load_refine_asr_language() -> str:
@@ -1690,7 +1692,9 @@ def refine(path: str, should_stop: StopFn = None,
         note = f"SenseVoice 不支援高精度稿指定的語系 ({asr_lang})，改回錄音時的語系 ({rec_lang})"
         asr_lang, lang_changed = rec_lang, False
         live, whisper_live = live_orig, whisper_live_orig
-        engine, _ = resolve_refine_engine(pref, whisper_live, qwen_reason)
+        engine, note2 = resolve_refine_engine(pref, whisper_live, qwen_reason)
+        if note2:   # 12-22 Mac P235 R9：改回語系後重選引擎的說明 (例：Whisper 即時稿是別的語系、改用 SenseVoice) 原本被丟掉
+            note = f"{note}；{note2}"
         out["asr_language"] = asr_lang
     live_eng = "" if lang_changed else live_text_engine(whisper_live)
     live_name = {"qwen06": "Qwen3-ASR-0.6B", "qwen17": "Qwen3-ASR-1.7B", "whisper": "Hailo Whisper"}.get(live_eng, "Hailo Whisper")
