@@ -33,7 +33,7 @@ if os.path.exists(_agent_dir) and _agent_dir not in sys.path:
 
 from voice_memory import get_in_memory_cache_dir
 from last_meeting import load_last_meeting, save_last_meeting
-from voice_pipeline import (LIVE_SKIP_PEAK, LIVE_SKIP_RMS, NoMicrophoneError, live_asr_engine, live_slice_is_quiet,
+from voice_pipeline import (LIVE_SKIP_PEAK, LIVE_SKIP_RMS, NoMicrophoneError, backfill_overflow, live_asr_engine, live_slice_is_quiet,
                             live_chunk_sec_bt, live_chunk_sec_digital, live_chunk_sec_usb, live_split_override, live_uses_npu, load_live_asr_preference,
                             record_audio_from_mic,
                             slice_bounds, source_kind,
@@ -1675,7 +1675,8 @@ class MeetingJobManager:
                                         live_rec["wtext"] = sv_res["wtext"]
                                         if sv_res.get("use") == "whisper":
                                             live_rec["use"] = "whisper"
-                                    elif sv_res.get("probe_deferred"):   # Whisper 還沒載好先跳過比對：之後補比對時把 Whisper 文字寫回這筆
+                                    elif sv_res.get("probe_deferred") or sv_res.get("overflow_kept"):
+                                        # Whisper 還沒載好先跳過比對／記片名額滿後只留音訊 (錄完才補)：之後補比對時把 Whisper 文字寫回這筆
                                         sv_res["_rec"] = live_rec
                                 elif sv_res.get("qtext") is not None:
                                     # 即時稿選 Qwen3-ASR：文字跟 Whisper 即時稿一樣放 wtext (高精度稿用同一套 apply_whisper_live)，
@@ -2057,6 +2058,10 @@ class MeetingJobManager:
                 await asyncio.to_thread(qwen_worker.qwen_worker.shutdown)
             # 12-21 提案 (Mac P228 請看 2)：SenseVoice 當底噪丟掉、Whisper 比對寫出外語的片插回 (切片都轉完、錄完才插，不碰錄音中翻譯的段落順序)。
             # 放在存檔 (save_live_asr) 之前：插回的片標 use=whisper 要跟著存，分階段 CER (stage_cer.sv_stages) 照存檔重組時才有那句 (Mac P232 低2)。
+            # 12-22 提案：記片名額滿後只留音訊的日／韓片，錄完是外語會議才補比對 (寫 Whisper 文字給下面的插回與存檔後的補換)；
+            # 不是外語會議就丟掉、不叫 Whisper。stt_worker 錄音中 hold 著，這時 Whisper 還在 NPU 上。
+            if lang_guard is not None:
+                await asyncio.to_thread(backfill_overflow, lang_guard)
             n_gap = insert_foreign_gaps(lang_guard, live_segments, live_seg_recs, live_gap_recs, clean_live_segment)
             if n_gap:
                 print(f"[MeetingMinutes] 外語會議：插回 {n_gap} 段 SenseVoice 當底噪丟掉的 Whisper 文字")
@@ -2426,6 +2431,7 @@ class MeetingJobManager:
                 job_guard.tail_only = True
                 # P230 R11：沒補比對的片 (含音訊) 丟掉；錄音中翻譯的閉包會抓著 guard 到下一場開錄 (最多 6 片約 3.6 MB)
                 job_guard.take_pending()
+                job_guard.take_overflow()   # 錄完沒補 (逾時、取消、例外) 的留音訊片也丟掉
                 if getattr(self, "_lang_guard", None) is job_guard:
                     self._lang_guard = None
                     seq = _GUARD_HOLD_SEQ[0]

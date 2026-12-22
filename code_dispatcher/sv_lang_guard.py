@@ -56,6 +56,15 @@ try:
 except ValueError:
     EARLY_DEFER_MAX = 6
 EARLY_DEFER_TTL = 90.0
+# 12-22 提案：外語會議成立前標日／韓、但記片名額 (EARLY_DEFER_MAX) 已滿的片，只留音訊 (keep_overflow，最多 OVERFLOW_MAX 片)，錄音中不叫 Whisper；
+# 錄完 (切片都轉完) 是外語會議才補比對 (voice_pipeline.backfill_overflow，插回之前)，判外語就留 Whisper 文字給錄完的插回／補換。
+# 錄完不是外語會議 (日／韓文會議) → 直接丟、不叫 Whisper，Whisper 次數和現在相同。.228 v36 藍牙馬來文 3 場有 2 場開頭標 ko 的片
+# (含底噪片) 有 7 片，第 7 片沒記、外語會議成立後也沒有 Whisper 文字可換，留韓文亂碼。錄完每片多一次 Whisper (約 3–5 s)，所以設上限。
+# PI5_SV_OVERFLOW_MAX 覆寫 (0＝不留，等於這個提案之前)。
+try:
+    OVERFLOW_MAX = min(6, max(0, int(os.environ.get("PI5_SV_OVERFLOW_MAX", "4"))))
+except ValueError:
+    OVERFLOW_MAX = 4
 # 條件 (b) 要幾片補比對判外語才算佐證 (Mac P231 低1)：1 片時，日／韓文會議開頭一片誤判 (底噪片 Whisper 幻覺、真日／韓文被寫成英文翻譯)
 # 就整場打開，之後判外語的觸發片照樣補 4 片多記的 (同步 7 次)。要 2 片 → 要兩次錯才誤開；真的外語會議 (藍牙／檔案直送馬來文、西法文、
 # 英文會議被標 ko) 前 2 個記下的片都判外語，照樣成立。只有 1 片判外語時＝8ddcef1 (不更差)。
@@ -122,6 +131,7 @@ class ForeignLangGuard:
         # defer 先拿到鎖 → finally 的 take_pending 等它記完再一起取走。
         self._pending_lock = threading.Lock()
         self._deferred_total = 0   # 這場累計跳過幾片 (P221 #1：上限是每場不是每批)
+        self._overflow: List[Dict[str, Any]] = []   # 記片名額滿後只留音訊的日／韓片 (keep_overflow；錄完才補比對，同一把 _pending_lock)
         # 補比對過的片判外語幾片 (這場累計)：到 EXTRA_BACKFILL_MIN_FOREIGN 片多記的片才補 (extra_backfill_allowed；Mac P230 中1、P231 低1)
         self._backfill_foreign = 0
         # 錄音已結束、只剩尾端切片 (meeting_minutes 收尾時設)：還不是外語會議就不再比對。
@@ -221,6 +231,24 @@ class ForeignLangGuard:
             now = self._memory.clock()
         return [it for it in out
                 if not (_is_extra(it) and it.get("t") is not None and now - float(it["t"]) > EARLY_DEFER_TTL)]
+
+    def keep_overflow(self, audio: Any, sv_lang: str, sv_text: str, sv_out: Optional[Dict[str, Any]]) -> bool:
+        """這片標日／韓、還不是外語會議、錄音還沒結束、但記片名額 (EARLY_DEFER_MAX) 已滿 → 只留音訊 (最多 OVERFLOW_MAX 片)，回 True。
+        錄音中不叫 Whisper、不投票；錄完 take_overflow 取出，是外語會議才補比對 (voice_pipeline.backfill_overflow)。"""
+        with self._pending_lock:
+            if (not ENABLED or sv_lang not in EARLY_DEFER_LANGS or self.tail_only or self.foreign_mode()
+                    or self._deferred_total < EARLY_DEFER_MAX or len(self._overflow) >= OVERFLOW_MAX):
+                return False
+            self._overflow.append({"audio": audio, "lang": sv_lang, "text": sv_text, "sv_out": sv_out, "t": self._memory.clock()})
+        if sv_out is not None:
+            sv_out["overflow_kept"] = True   # meeting_minutes 看到就掛上切片紀錄 (_rec)，錄完補比對時把 Whisper 文字寫回
+        return True
+
+    def take_overflow(self) -> List[Dict[str, Any]]:
+        """取出並清空 keep_overflow 留的片 (照錄音順序)。錄完補比對、外層 finally 丟音訊都用它。"""
+        with self._pending_lock:
+            out, self._overflow = self._overflow, []
+        return out
 
     def decide(self, sv_lang: str, sv_text: str, whisper_text: str, at: Optional[float] = None) -> Optional[str]:
         """記下這片的判斷；回傳 "whisper"（改用 Whisper 的文字）或 None（照用 SenseVoice）。

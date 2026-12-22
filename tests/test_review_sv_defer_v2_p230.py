@@ -704,14 +704,21 @@ def test_p6_audio_only_held_by_pending(m, monkeypatch, lang):
         gc.collect()
         alive = [r() is not None for r in refs]
         assert _audio_refs_in(outs) == 0 and _audio_refs_in(recs) == 0
+        # 12-22 提案 (sv-foreign-overflow)：名額外的片 (第 EARLY_DEFER_MAX+1 片起，最多 OVERFLOW_MAX 片) 只留音訊在 guard._overflow，
+        # 錄完 backfill_overflow／外層 finally take_overflow 才放；有觸發片時記下的片照舊立刻放。
+        n_over = min(len(kinds) - (1 if trigger else 0) - g.EARLY_DEFER_MAX, g.OVERFLOW_MAX)
+        assert len(guard._overflow) == n_over
         if trigger:
-            assert not any(alive)
+            assert sum(alive) == n_over and guard._pending == []
         else:
-            assert sum(alive) == g.EARLY_DEFER_MAX == len(guard._pending)
+            assert sum(alive) == g.EARLY_DEFER_MAX + n_over and len(guard._pending) == g.EARLY_DEFER_MAX
             assert sum(it["audio"].nbytes for it in guard._pending) == g.EARLY_DEFER_MAX * 608000
-            del guard
-            gc.collect()
-            assert not any(r() is not None for r in refs)
+        guard.take_overflow()
+        gc.collect()
+        assert sum(r() is not None for r in refs) == (0 if trigger else g.EARLY_DEFER_MAX)
+        del guard
+        gc.collect()
+        assert not any(r() is not None for r in refs)
 
 
 def test_p6_guard_outlives_meeting_via_live_translator_closures():

@@ -588,8 +588,10 @@ def test_p5_lock_body_calls_static():
         for w in ast.walk(fn):
             if isinstance(w, ast.With) and "_pending_lock" in ast.unparse(w.items[0].context_expr):
                 calls[fn.name] = sorted({ast.unparse(c.func) for b in w.body for c in ast.walk(b) if isinstance(c, ast.Call)})
+    # 12-22 提案 (sv-foreign-overflow)：keep_overflow／take_overflow 也在同一把鎖裡，呼叫的同樣不會再拿鎖
     assert calls == {"defer": ["bool", "self._memory.clock", "self._pending.append", "self.foreign_mode"],
-                     "drop_extra_early": ["_is_extra", "len"], "take_pending": []}
+                     "drop_extra_early": ["_is_extra", "len"], "take_pending": [],
+                     "keep_overflow": ["len", "self._memory.clock", "self._overflow.append", "self.foreign_mode"], "take_overflow": []}
     eng = (T.ROOT / "hailo_whisper" / "engine.py").read_text(encoding="utf-8")
     lm = eng[eng.index("class LanguageMemory"):eng.index("def seen(")]
     assert "Lock(" not in lm and "_lock" not in lm and "_pending" not in lm

@@ -911,6 +911,37 @@ def _backfill_deferred_probes(lang_guard: Any, now: Optional[float] = None) -> i
     return n
 
 
+def backfill_overflow(lang_guard: Any) -> int:
+    """錄完 (切片都轉完、插回之前) 補比對記片名額滿後只留音訊的日／韓片 (sv_lang_guard.ForeignLangGuard.keep_overflow)。
+    這場錄完是外語會議 (foreign_mode) 才叫 Whisper；判外語的片把 Whisper 文字寫回 sv_out 與 meeting_minutes 掛的切片紀錄 (_rec)，
+    之後 insert_foreign_gaps (底噪片) 與 retro_foreign_segments (有字的片) 照原規則插回／換字。不投票 (外語會議已成立，錄完不再改判)。
+    不是外語會議 (日／韓文會議) → 丟掉、不叫 Whisper。回傳寫了 Whisper 文字的片數。"""
+    take = getattr(lang_guard, "take_overflow", None)
+    if take is None:
+        return 0
+    items = take()
+    if not items or not lang_guard.foreign_mode():
+        return 0
+    from sv_lang_guard import whisper_verdict
+    n = 0
+    for item in items:
+        probe = whisper_probe_npu(item["audio"])
+        if probe is None:
+            continue
+        wtext = probe["text"]
+        if whisper_verdict(item["lang"], item["text"], wtext) != "foreign":
+            continue
+        out = item.get("sv_out")
+        if out is not None:
+            out["wtext"] = wtext
+            rec = out.get("_rec")
+            if isinstance(rec, dict):
+                rec["wtext"] = wtext
+        n += 1
+    print(f"[VoicePipeline] 外語會議：錄完補比對記片名額外的 {len(items)} 片，{n} 片判外語")
+    return n
+
+
 def whisper_probe_npu(audio_np: np.ndarray) -> Optional[Dict[str, Any]]:
     """SenseVoice 不支援的語言比對用 (sv_lang_guard)：只走 Hailo Whisper (NPU，stt_worker，自動偵測語言)。
     NPU 不能用時回 None，不退到 CPU faster-whisper (錄音中不跑 CPU 推論，CLAUDE.md 重點一)。"""
@@ -1044,6 +1075,11 @@ def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: 
                                             vad=probe.get("vad") or "", post=HAILO_POST_LABEL)
                         print(f"[VoicePipeline] SenseVoice 不支援的語言，改用 Whisper：'{res.get('text', '')}' → '{wtext}'")
                         return wtext
+            elif not probe_now:
+                # 12-22 提案：標日／韓但記片名額已滿的片只留音訊 (不叫 Whisper)，錄完是外語會議才補比對 (backfill_overflow)
+                keep = getattr(lang_guard, "keep_overflow", None)
+                if keep is not None:
+                    keep(audio_np, res.get("lang", ""), res.get("raw_text", ""), sv_out)
             if info_out is not None:
                 info_out.update(engine=live_label(), vad="", post=LIVE_POST_LABEL)
             text = res.get("text", "")
