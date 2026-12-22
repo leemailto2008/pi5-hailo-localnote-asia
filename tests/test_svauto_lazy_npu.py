@@ -171,16 +171,17 @@ def test_noise_length_slices_defer_without_firing_until_probe_now():
 
 
 def test_lazy_callback_skips_release_after_recording_ended(monkeypatch):
-    """Mac P240 低1 (PC 12-23)：等完取消預先整理時錄音已結束 (guard.tail_only) → 不卸 LLM、不載 Whisper (紀要要用 LLM)。"""
+    """Mac P240 低1 (PC 12-23)：等完取消預先整理時錄音已結束 (guard.tail_only) → 不卸 LLM (紀要要用 LLM)；
+    _warm_whisper_for_lang_guard 照叫 (它自己看 tail_only 不載，P221 #4)。"""
     loop, th = _loop_in_thread()
     order = []
-    monkeypatch.setattr(mm, "_warm_whisper_for_lang_guard", lambda guard: order.append("warm"))
+    done = threading.Event()
+    monkeypatch.setattr(mm, "_warm_whisper_for_lang_guard", lambda guard: (order.append("warm"), done.set()))
     guard = g.ForeignLangGuard(clock=lambda: 0.0)
     guard.tail_only = True
     fire = mm.lazy_npu_on_first_need(guard, loop, lambda: order.append("release"), lambda: None)
     fire()
-    threading.Event().wait(0.5)
-    assert order == []
+    assert done.wait(5) and order == ["warm"]
     loop.call_soon_threadsafe(loop.stop)
     th.join(5)
 

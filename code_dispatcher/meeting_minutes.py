@@ -542,11 +542,12 @@ def lazy_npu_on_first_need(guard: Any, loop: asyncio.AbstractEventLoop, ensure_n
                 print(f"[MeetingMinutes] 第一次要比對外語：停錄音中預先整理失敗，照樣卸 LLM：{e!r}")
         if getattr(guard, "tail_only", False):
             # Mac P240 低1：錄音最後幾片才第一次要比對時，等完取消預先整理可能已錄完 (錄完會先 _switch_hailo_phase、紀要要用 LLM)；
-            # 這時再重啟 hailo-ollama 會撞上紀要的第一個 LLM 請求。尾端不再比對 (tail_only)，不必卸 LLM (同 _warm_whisper_for_lang_guard 的 P221 #4)
-            print("[MeetingMinutes] 第一次要比對外語時錄音已結束：不卸 LLM、不載 Whisper (紀要要用 LLM)")
-            return
-        print("[MeetingMinutes] 第一次要比對外語：卸 LLM、載 Whisper")
-        ensure_npu()
+            # 這時再重啟 hailo-ollama 會撞上紀要的第一個 LLM 請求。尾端不再比對 (tail_only)，不卸 LLM；
+            # _warm_whisper_for_lang_guard 照叫 (它自己看 tail_only 就不載，P221 #4，並設 whisper_ready)
+            print("[MeetingMinutes] 第一次要比對外語時錄音已結束：不卸 LLM (紀要要用 LLM)")
+        else:
+            print("[MeetingMinutes] 第一次要比對外語：卸 LLM、載 Whisper")
+            ensure_npu()
         _warm_whisper_for_lang_guard(guard)
 
     def fire() -> None:
