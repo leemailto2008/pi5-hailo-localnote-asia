@@ -16,7 +16,7 @@
 - 日文、韓文、英文輸入：請看 1～5 每一項都有 (報告附「請看 × 日／韓／英」對照表)；馬來文、德文當外語會議。
   日＝外語被標 ja；韓＝馬來文被標 ko；英＝英文會議被標 ko (Whisper 寫英文 → 判外語，換掉諺文是想要的)。
 - 並行／取消 (請看 4)：asyncio.Event／threading.Event 控制順序，每個 wait 都有 timeout=5；不 sleep。時間一律是注入的假時鐘
-  (monotonic 那組是 time.monotonic()＋可調的位移，不真的等)。
+  (monotonic 那組的數值以 time.monotonic() 取一次當起點、之後凍結，只靠位移撥鐘，不真的等；真的 monotonic 只驗先後)。
 - 隨機：random.Random(固定種子)。SEED_EQ＝2371 (decide 新舊寫法逐步比對，每語 300 串×12 步)；
   SEED_MODEL＝2372 (開頭連續標 ja／ko 片數的模型，每組 2,000 場；片長 6 s 固定與 4～9.5 s 均勻兩種，Whisper 延遲 0／4 s)；
   SEED_FLOW＝2373 (每語 30 場，拿真的切片流程驗模型算的亂碼片數)。
@@ -342,9 +342,11 @@ def test_p2_same_clock_fake_and_monotonic(m, lang):
 
 
 def _mono_clock():
+    """數值像真的 monotonic (起點是 time.monotonic() 取一次，不是整數)，但凍結住、只靠位移撥：在負載下也不會走 (P237 負載重跑第一版
+    用會走的 monotonic，邊界 90 s 前 10 ms 在 load 18 時 1／20 次超過)。"""
     off = [0.0]
     base = time.monotonic()
-    return off, (lambda: time.monotonic() - base + 10_000.0 + off[0])
+    return off, (lambda: base + off[0])
 
 
 def _fake_clock():
@@ -353,20 +355,15 @@ def _fake_clock():
 
 
 def _set(clock_kind, ref, value):
-    """把時鐘撥到 value (假時鐘直接設；monotonic 時鐘調位移，誤差是兩次呼叫之間真的過去的時間，遠小於 1 ms)。"""
+    """把時鐘撥到 value (假時鐘直接設；monotonic 那組是 起點＋value－10,000，數值有小數、浮點加減會有 ulp 的誤差)。"""
     if clock_kind == "fake":
         ref[0] = value
     else:
-        ref[0] = 0.0
-        ref[0] = value - _CLOCKS[id(ref)]()
-
-
-_CLOCKS = {}
+        ref[0] = value - 10_000.0
 
 
 def _mk_guard(g, clock_kind):
     ref, clk = (_fake_clock() if clock_kind == "fake" else _mono_clock())
-    _CLOCKS[id(ref)] = clk
     guard = g.ForeignLangGuard(clock=clk)
     guard._deferred_total = g.EARLY_DEFER_MAX
     return guard, ref
@@ -379,13 +376,13 @@ def test_p2_window_boundaries(m, lang, clock_kind):
     g = m.g
     lg = Q.HEAD_SV[lang][0]
     ttl = g.EARLY_DEFER_TTL
-    edge = ttl if clock_kind == "fake" else ttl - 0.01   # monotonic 時鐘在撥鐘和 decide 之間還會走一點點，邊界取 90 s 前 10 ms
+    edge = ttl if clock_kind == "fake" else ttl - 1e-6   # monotonic 那組的數值有小數，t＋90 和 on 的浮點捨入可能差 1 ulp，邊界取 90 s 前 1 µs
     for delta, want in ((0.0, True), (edge, True), (ttl + 0.5, False)):
         guard, ref = _mk_guard(g, clock_kind)
         _set(clock_kind, ref, 20_000.0)
         assert guard.keep_overflow(np.zeros(4), lg, "x", {})
         t = guard._overflow[0]["t"]
-        _set(clock_kind, ref, t + delta)
+        _set(clock_kind, ref, 20_000.0 + delta)   # 撥鐘用 value (monotonic 那組的 t 是 起點＋10,000)
         for _ in range(3):
             _foreign(g, guard)
         on = guard._foreign_on_times
