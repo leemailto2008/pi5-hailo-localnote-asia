@@ -42,6 +42,12 @@
   (不到 3 個詞，`whisper_verdict` 判看不出來；例 v40 藍牙馬來文「バイクはスバゲルムさん。」→「Baikla, Sabagerumusana.」) 也換 Whisper，只換字不投票 (`short_latin_garbage`／`replace_ok`)。
   .228 已存 148 份 SenseVoice 切片只命中那 1 片、日韓會議 0 誤中；v41 (71f0f2b) 全套 20449 passed、檔案直送 7 語言＝770fdf4 一字不差、藍牙馬來文 3 場 cer_num 7.49／7.00／7.14%、
   諺文／假名 0／0／0，但 3 場沒有一片符合新規則 (實錄頻率低)。`.cc_scratch/verify/sv_foreign_shortlatin_note.md`；Mac P238 題目已備 (`.cc_scratch/mac_tasks_1222e.md`)。
+- **Mac P238 審 ⑨ (中0／低1／提醒9，有條件採用) → 分支頭 353d8f0** (12-23 00:5x)：
+  低1 SenseVoice 判底噪的日／韓標記片 (「あ。」) Whisper 寫「Thank you.」時，外語會議成立後即時稿會插進這句、高精度稿也選，
+  → `short_latin_garbage` 要 SenseVoice 原文去標點後 ≥4 個字 (3 個字以內＝`sv_is_noise` 的底噪長度)，三條路一致；
+  R6 半形片假名／諺文 Jamo／相容字母也算；R7 拉丁字母只數真的字母 (乘號、除號不算)。Mac 測試收進分支，PC 全套 20804 passed。
+- **.228 v42 整疊 ⑦＋⑧＋⑨ (01968f7)**：全套 20557 passed、檔案直送 7 語言＝v41 一字不差；藍牙 SV＋auto 各 2 場 wer_num 對 v40 現行：
+  馬來 37.50→24.39% (諺文 48→0)、法 13.76→9.75、西 6.90→3.79、阿 30.13→28.61 (第 2 場 +5.24 是整場 Whisper 聽寫起伏，整疊只動開頭插回 1 段且改對)。
 
 ## 12-21（週一）：Mac P228 交叉審修正、閒置保溫失敗的根因 (main eeee8f5，.228 服務 eeee8f5)
 - **Mac P228 (35592bf..c1f307c＋提案 v1) 中 1／低 5／提醒 8**，主線收 低1／低2／低3＋R6 (aeba900／b2ddfa0／7f03c40)，Mac 兩個測試檔 (ca289d8／ffe1482)：
