@@ -154,3 +154,4 @@ def test_record_start_wiring_static():
     k = src.index("lang_guard_hold_task = asyncio.create_task(asyncio.to_thread(_warm_whisper_for_lang_guard, lang_guard))", j)
     assert i < j < k
     assert "alt_llm_resident=lambda: not llm_released[0] and lang_guard is None" in src
+    assert "lambda: self._premap_task if premap_alt[0] else None" in src[j:k]   # 共用模式的預先整理不停
