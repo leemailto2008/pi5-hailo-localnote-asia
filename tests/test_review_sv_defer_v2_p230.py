@@ -678,7 +678,8 @@ def _audio_refs_in(obj, seen=None, depth=0):
 
 @pytest.mark.parametrize("lang", LANGS)
 def test_p6_audio_only_held_by_pending(m, monkeypatch, lang):
-    """一直沒有觸發片：最多 EARLY_DEFER_MAX 片音訊留在 guard._pending (每片 9.5 s float32 約 608 KB，6 片約 3.6 MB；8ddcef1 2 片)；
+    """一直沒有觸發片：最多 EARLY_DEFER_MAX 片音訊留在 guard._pending (每片 9.5 s float32 約 608 KB，6 片約 3.6 MB；8ddcef1 2 片)，
+    名額外的再最多 OVERFLOW_MAX 片留在 guard._overflow (12-22 提案 sv-foreign-overflow，錄完 backfill_overflow／finally take_overflow 才放；P236 R9)；
     sv_out (含 meeting_minutes 掛的 _rec＝live_asr_slices 那筆) 不抓音訊。guard 放掉 (外層 finally 清 self._lang_guard、協程結束) 音訊就釋放。
     有觸發片 (判支援)：丟掉的多記片和補完的片音訊都立刻釋放。"""
     g, vp = m.g, m.vp

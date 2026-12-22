@@ -922,10 +922,18 @@ def backfill_overflow(lang_guard: Any) -> int:
     items = take()
     if not items or not lang_guard.foreign_mode():
         return 0
+    in_window = getattr(lang_guard, "overflow_in_window", None)
+    kept = len(items)
+    if in_window is not None:   # P236 低2：留下後 EARLY_DEFER_TTL 內外語會議沒成立的片不補 (日／韓文會議結尾才出現外語)
+        items = [it for it in items if in_window(it)]
     from sv_lang_guard import whisper_verdict
     n = 0
     for item in items:
-        probe = whisper_probe_npu(item["audio"])
+        try:
+            probe = whisper_probe_npu(item["audio"])
+        except Exception as e:   # P236 低1：stt_worker 起子行程失敗 (OSError)、回傳解不開等不是 RuntimeError 的例外：這片略過，錄完收尾不能整場失敗
+            print(f"[VoicePipeline] 外語會議：錄完補比對這片失敗，略過：{e!r}")
+            continue
         if probe is None:
             continue
         wtext = probe["text"]
@@ -938,7 +946,7 @@ def backfill_overflow(lang_guard: Any) -> int:
             if isinstance(rec, dict):
                 rec["wtext"] = wtext
         n += 1
-    print(f"[VoicePipeline] 外語會議：錄完補比對記片名額外的 {len(items)} 片，{n} 片判外語")
+    print(f"[VoicePipeline] 外語會議：錄完補比對記片名額外的 {len(items)} 片 (留下 {kept} 片)，{n} 片判外語")
     return n
 
 

@@ -2060,7 +2060,7 @@ class MeetingJobManager:
             # 放在存檔 (save_live_asr) 之前：插回的片標 use=whisper 要跟著存，分階段 CER (stage_cer.sv_stages) 照存檔重組時才有那句 (Mac P232 低2)。
             # 12-22 提案：記片名額滿後只留音訊的日／韓片，錄完是外語會議才補比對 (寫 Whisper 文字給下面的插回與存檔後的補換)；
             # 不是外語會議就丟掉、不叫 Whisper。stt_worker 錄音中 hold 著，這時 Whisper 還在 NPU 上。
-            if lang_guard is not None:
+            if lang_guard is not None and not self._cancellation_token.is_set():   # P236 R1：取消了就不再叫 Whisper (finally 會 take_overflow)
                 await asyncio.to_thread(backfill_overflow, lang_guard)
             n_gap = insert_foreign_gaps(lang_guard, live_segments, live_seg_recs, live_gap_recs, clean_live_segment)
             if n_gap:

@@ -175,10 +175,8 @@ def test_overflow_noise_slice_gets_inserted(monkeypatch):
             gaps.append((len(segs), r))                                 # 底噪片：記下位置 (meeting_minutes 的 live_gap_recs)
     assert len(gaps) == 1 and outs[n_ko].get("overflow_kept")
     assert vp.backfill_overflow(guard) == 1
-    g.retro_foreign_segments(guard, segs, recs, lambda s: s)            # 錄音中補換前面的段 (前後段變成外語段)
-    for r in recs:
-        if r.get("wtext"):
-            r["use"] = "whisper"
+    g.retro_foreign_segments(guard, segs, recs, lambda s: s)            # 錄音中補換前面的段
+    # 前後段有 Whisper 文字且判外語＝外語段 (sv_lang_guard._foreignish)，不必另設 use (P236 R10)
     assert g.insert_foreign_gaps(guard, segs, recs, gaps, lambda s: s) == 1
     assert segs[n_ko] == MS_WH and len(segs) == len(seq)
 

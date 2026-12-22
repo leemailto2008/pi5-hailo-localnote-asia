@@ -132,6 +132,8 @@ class ForeignLangGuard:
         self._pending_lock = threading.Lock()
         self._deferred_total = 0   # 這場累計跳過幾片 (P221 #1：上限是每場不是每批)
         self._overflow: List[Dict[str, Any]] = []   # 記片名額滿後只留音訊的日／韓片 (keep_overflow；錄完才補比對，同一把 _pending_lock)
+        # 外語會議成立 (foreign_mode 由 False 變 True) 的時間 (decide 裡記；Mac P236 低2：名額外的片只補留下後 EARLY_DEFER_TTL 內就成立的)
+        self._foreign_on_times: List[float] = []
         # 補比對過的片判外語幾片 (這場累計)：到 EXTRA_BACKFILL_MIN_FOREIGN 片多記的片才補 (extra_backfill_allowed；Mac P230 中1、P231 低1)
         self._backfill_foreign = 0
         # 錄音已結束、只剩尾端切片 (meeting_minutes 收尾時設)：還不是外語會議就不再比對。
@@ -244,6 +246,13 @@ class ForeignLangGuard:
             sv_out["overflow_kept"] = True   # meeting_minutes 看到就掛上切片紀錄 (_rec)，錄完補比對時把 Whisper 文字寫回
         return True
 
+    def overflow_in_window(self, item: Dict[str, Any]) -> bool:
+        """名額外的片留下後 EARLY_DEFER_TTL 秒內外語會議成立過 → 錄完才補比對 (和 ⑦ 多記的片同一個 TTL)。
+        Mac P236 低2：原本只看錄完那刻的 foreign_mode；日／韓文會議結尾一段外語讓外語模式成立時，開頭名額外那幾片 (Whisper 寫成英文翻譯)
+        會被補比對、錄完換成英文、高精度稿也選。"""
+        t = item.get("t")
+        return t is not None and any(float(t) <= on <= float(t) + EARLY_DEFER_TTL for on in self._foreign_on_times)
+
     def take_overflow(self) -> List[Dict[str, Any]]:
         """取出並清空 keep_overflow 留的片 (照錄音順序)。錄完補比對、外層 finally 丟音訊都用它。"""
         with self._pending_lock:
@@ -254,8 +263,12 @@ class ForeignLangGuard:
         """記下這片的判斷；回傳 "whisper"（改用 Whisper 的文字）或 None（照用 SenseVoice）。
         at：這片的時間 (補比對跳過的片時給 defer 記下的時間；沒給＝現在)。"""
         verdict = whisper_verdict(sv_lang, sv_text, whisper_text)
+        was = self.foreign_mode()
         self._memory.add(verdict, at)
-        return "whisper" if verdict == "foreign" and self.foreign_mode() else None
+        now_fm = self.foreign_mode()
+        if now_fm and not was:
+            self._foreign_on_times.append(self._memory.clock())   # 外語會議成立的時間 (overflow_in_window 用)
+        return "whisper" if verdict == "foreign" and now_fm else None
 
 
 def retro_foreign_segments(guard: Optional["ForeignLangGuard"], segments: List[str], recs: Sequence[Dict[str, Any]],

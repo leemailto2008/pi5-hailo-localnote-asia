@@ -334,9 +334,7 @@ def test_p1_supported_meeting_whisper_writes_real_text_no_change(m, monkeypatch,
 
 
 @pytest.mark.parametrize("lang", L3)
-@pytest.mark.xfail(strict=True, reason="P236 低2：名額外的片沒有 TTL、沒有佐證門檻 (⑦ 多記的片有 EARLY_DEFER_TTL 90 s 和 "
-                                       "EXTRA_BACKFILL_MIN_FOREIGN)。日／韓文會議開頭的片在結尾一段外語時才補比對，"
-                                       "Whisper 寫英文翻譯 → 錄完換成英文、高精度稿也選")
+# P236 低2：12-22 PC 修好，strict xfail 拿掉
 def test_p1_low2_late_foreign_replaces_early_overflow_translation(m, monkeypatch, lang):
     """日／韓文會議 (英＝英文會議) 第 7～10 片 (約 36～54 s) Whisper 會寫英文翻譯；之後 20 片照常；結尾 4 片德文 → 錄完外語會議。
     76dd9f4：這 4 片在錄完 (約 3 分後) 才補比對 → 判外語 (sv_lang 是 ja／ko、Whisper 寫拉丁字母) → retro 換成英文翻譯、高精度稿也選。
@@ -353,18 +351,17 @@ def test_p1_low2_late_foreign_replaces_early_overflow_translation(m, monkeypatch
 
 @pytest.mark.parametrize("lang", L3)
 def test_p1_low2_detail_counts(m, monkeypatch, lang):
-    """低2 的數字 (會過)：76dd9f4 換掉 4 段、高精度稿多選 4 片、錄完多 4 次 Whisper；⑦ 0 段。"""
+    """低2 的數字：76dd9f4 換掉 4 段、高精度稿多選 4 片、錄完多 4 次 Whisper；⑦ 0 段。
+    12-22 PC 修好 (overflow_in_window：留下後 EARLY_DEFER_TTL 內外語會議沒成立的片不補) → 和 ⑦ 一樣 0 段、0 次額外 Whisper。"""
     head = [f"o_real_{lang}"] * 6 + [f"o_tr_{lang}"] * 4
     if lang == "en":
         head = [f"o_h{i}_en" for i in range(6)] + ["o_tr_ko"] * 4
     kinds = head + [f"o_real_{lang}"] * 20 + ["o_de"] * 12   # 英文會議 ok 多數時每 4 片才比對一次，外語段要夠長
     post, pre = (_run(m, monkeypatch, kinds, variant=v) for v in ("post", "pre"))
     changed = [i for i in range(6, 10) if post.segs[i] != pre.segs[i]]
-    assert changed == [6, 7, 8, 9] and all(post.segs[i] == TR_EN for i in changed)
-    sel = [i for i in post.refine if 6 <= i < 10]
-    # 高精度稿：日／韓 4 片都選；英文第 10 片後面接的是判支援的英文片 (視窗六成不到) → 選 3 片
-    assert sel == ([6, 7, 8] if lang == "en" else [6, 7, 8, 9]) and [i for i in pre.refine if 6 <= i < 10] == []
-    assert len(post.fakes.whisper_calls) - len(pre.fakes.whisper_calls) == 4
+    assert changed == []
+    assert [i for i in post.refine if 6 <= i < 10] == [] and [i for i in pre.refine if 6 <= i < 10] == []
+    assert len(post.fakes.whisper_calls) - len(pre.fakes.whisper_calls) == 0
     # 名額外最後一片 (第 10 片) 留下到外語會議成立 (結尾德文第 3 片) 的時間 > EARLY_DEFER_TTL
     assert (len(kinds) - 2) * STEP - 9 * STEP > m.g.EARLY_DEFER_TTL
 
@@ -411,9 +408,10 @@ def test_p2_timeout_still_backfills_and_inserts_without_saving(m, monkeypatch, l
 
 @pytest.mark.parametrize("lang", L3)
 def test_p2_cancel_token_still_backfills(m, monkeypatch, lang):
-    """提醒：取消 (self._cancellation_token 已 set) 走到錄完收尾時，backfill 在 PHASE 2 的取消檢查之前 → 照樣叫 Whisper (每片約 3–5 s)。"""
+    """提醒 R1：取消 (self._cancellation_token 已 set) 走到錄完收尾時，原本 backfill 照樣叫 Whisper (每片約 3–5 s)。
+    12-22 PC 修好：取消了就不補 (外層 finally 會 take_overflow)。"""
     run = _run(m, monkeypatch, _foreign_kinds(lang, n_head=10), cancel=True)
-    assert run.fakes.whisper_calls[run.n_live:] == [6, 7, 8, 9]
+    assert run.fakes.whisper_calls[run.n_live:] == []
 
 
 @pytest.mark.parametrize("lang", L3)
@@ -467,23 +465,21 @@ class _Boom(T._Fakes):
 
 @pytest.mark.parametrize("lang", L3)
 def test_p2_low1_detail_non_runtime_error_escapes(m, monkeypatch, lang):
-    """低1 的細節 (會過)：stt_worker 丟的不是 RuntimeError (例如 _ensure 的 Popen OSError 在 _call 的 try 外面；
-    _read_frame 的 unpickle 錯誤) → whisper_probe_npu 只接 RuntimeError → backfill 往外丟 → 收尾那段中斷：插回、存檔都沒做。
-    錄音中同一個例外只丟掉那一片 (切片迴圈的 except Exception)。"""
+    """低1 的細節：stt_worker 丟的不是 RuntimeError (例如 _ensure 的 Popen OSError 在 _call 的 try 外面；
+    _read_frame 的 unpickle 錯誤) → whisper_probe_npu 只接 RuntimeError。原本 backfill 往外丟 → 收尾中斷、插回存檔都沒做。
+    12-22 PC 修好：backfill_overflow 每片接住例外、略過那片 → 收尾照常 (存檔 1 次)。"""
     kinds = _foreign_kinds(lang)
     fakes = _Boom(kinds, OSError(12, "Cannot allocate memory"), at=6)
     run = _run(m, monkeypatch, kinds, fakes=fakes, end=False)
-    with pytest.raises(OSError):
-        _end(m, run)
-    assert run.guard._overflow == []                       # 已取出，finally 不會再補
+    _end(m, run)
+    assert run.guard._overflow == [] and len(run.saved) == 1   # 已取出，finally 不會再補
     src = (T.CD / "stt_worker.py").read_text(encoding="utf-8")
     call = src[src.index("    def _call("):src.index("    def transcribe(")]
     assert call.index("proc = self._ensure()") < call.index("try:")   # Popen 在 try 外面
 
 
 @pytest.mark.parametrize("lang", L3)
-@pytest.mark.xfail(strict=True, reason="P236 低1：錄完補比對的例外 (不是 RuntimeError) 沒接住，往外丟到 _pipeline_worker 的 "
-                                       "except Exception → 這場「處理失敗」，插回、存檔、紀要都沒做 (錄音中同一個例外只丟一片)")
+# P236 低1：12-22 PC 修好，strict xfail 拿掉
 def test_p2_low1_backfill_exception_does_not_abort_meeting(m, monkeypatch, lang):
     kinds = _foreign_kinds(lang)
     fakes = _Boom(kinds, OSError(12, "Cannot allocate memory"), at=6)
@@ -574,14 +570,15 @@ def test_p3_chinese_then_foreign_backfills_supported_head(m, monkeypatch, lang):
 
 
 def test_p3_overflow_time_recorded_but_unused():
-    """提醒：keep_overflow 記了 t (假時鐘)，但 backfill_overflow／take_overflow 都沒用 (⑦ 多記的片有 EARLY_DEFER_TTL)。"""
+    """提醒：keep_overflow 記了 t (假時鐘)，原本 backfill_overflow／take_overflow 都沒用 (⑦ 多記的片有 EARLY_DEFER_TTL)。
+    12-22 PC 修好 (低2)：overflow_in_window 用 t 和外語會議成立的時間 (decide 記在 _foreign_on_times) 比 EARLY_DEFER_TTL，backfill 先篩。"""
     g_src = T.GUARD_SRC
-    take = g_src[g_src.index("    def take_overflow("):g_src.index("    def decide(")]
+    keep = g_src[g_src.index("    def keep_overflow("):g_src.index("    def overflow_in_window(")]
+    win = g_src[g_src.index("    def overflow_in_window("):g_src.index("    def take_overflow(")]
     vp_src = (T.CD / "voice_pipeline.py").read_text(encoding="utf-8")
     bf = vp_src[vp_src.index("def backfill_overflow("):vp_src.index("def whisper_probe_npu(")]
-    keep = g_src[g_src.index("    def keep_overflow("):g_src.index("    def take_overflow(")]
     assert '"t": self._memory.clock()' in keep
-    assert "TTL" not in take and '"t"' not in take and '"t"' not in bf and "TTL" not in bf
+    assert "EARLY_DEFER_TTL" in win and "_foreign_on_times" in win and "overflow_in_window" in bf
 
 
 # =====================================================================================================================
