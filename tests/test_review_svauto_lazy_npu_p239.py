@@ -326,33 +326,62 @@ def test_p1_callback_none_same_decisions(monkeypatch):
     assert texts == a["texts"] and guard.foreign_mode() == a["guard"].foreign_mode()
 
 
+class _LockCheckedGuard(g.ForeignLangGuard):
+    """_need_fired 換成 property：init 之後的讀寫都要在 _need_lock 裡 (拿掉鎖的突變一定失敗，不靠時間)；
+    名字是 A 的執行緒第一次讀時停在 Event (可控交錯)。"""
+
+    def __init__(self, *a, **k):
+        self._nf, self._ready = False, False
+        self.read_a, self.go_a, self._first_a = threading.Event(), threading.Event(), True
+        super().__init__(*a, **k)
+        self._ready = True
+
+    @property
+    def _need_fired(self):
+        if self._ready:
+            assert self._need_lock.locked(), "_need_fired 要在 _need_lock 裡讀"
+            if threading.current_thread().name == "A" and self._first_a:
+                self._first_a = False
+                self.read_a.set()
+                assert self.go_a.wait(5)
+        return self._nf
+
+    @_need_fired.setter
+    def _need_fired(self, v):
+        if self._ready:
+            assert self._need_lock.locked(), "_need_fired 要在 _need_lock 裡寫"
+        self._nf = v
+
+
+def test_p1_fire_callback_outside_need_lock():
+    """P239 R9：回呼在 _need_lock 外叫 (單一執行緒：回呼裡鎖是開的)；_need_fired 的讀寫在鎖裡 (property 斷言)。"""
+    guard = _LockCheckedGuard(clock=lambda: 0.0)
+    seen = []
+    guard.on_first_need = lambda: seen.append(guard._need_lock.locked())
+    assert guard.defer(_audio(0), "<|en|>", "first slice text", {}) is True
+    assert seen == [False]
+
+
 def test_p1_fire_check_then_set_atomic():
     """P239 R9 (PC 12-23 修)：原本 _fire_first_need 的「看 _need_fired、再設 True」沒有鎖，兩條執行緒同時呼叫會觸發兩次。
-    現在看了再設在 _need_lock 裡 (回呼在鎖外叫)：讀 _need_fired 時故意慢 0.1 s，兩條執行緒同時進也只觸發一次。"""
-    guard = g.ForeignLangGuard(clock=lambda: 0.0)
-    n = []
-
-    orig_cls = type(guard)
-
-    class Slow(orig_cls):
-        @property
-        def _need_fired(self):
-            v = self.__dict__.get("_nf", False)
-            if threading.current_thread().name.startswith("p239-"):
-                threading.Event().wait(0.1)
-            return v
-
-        @_need_fired.setter
-        def _need_fired(self, v):
-            self.__dict__["_nf"] = v
-    guard.__class__ = Slow
-    guard.on_first_need = lambda: n.append(1)
-    ths = [threading.Thread(target=guard._fire_first_need, name=f"p239-{i}") for i in range(2)]
-    for t in ths:
-        t.start()
-    for t in ths:
-        t.join(5)
-    assert len(n) == 1
+    現在：① _need_fired 的讀寫都在 _need_lock 裡 (property 斷言)，回呼在鎖外叫 (回呼裡斷言鎖是開的)；
+    ② A 在讀 _need_fired 時停住 (拿著鎖)，B 的 defer 卡在鎖上；放開 A 後 B 看到已觸發 → 回呼只叫 1 次。不靠 sleep。"""
+    guard = _LockCheckedGuard(clock=lambda: 0.0)
+    calls, errors = [], []
+    # (回呼在鎖外叫另見 test_p1_fire_callback_outside_need_lock：這裡 A 放開鎖後 B 會馬上拿到，locked() 不分是誰拿著)
+    guard.on_first_need = lambda: calls.append(threading.current_thread().name)
+    a = threading.Thread(target=lambda: guard.defer(_audio(0), "<|en|>", "first slice text", {}), name="A", daemon=True)
+    a.start()
+    assert guard.read_a.wait(5)
+    b = threading.Thread(target=lambda: guard.defer(_audio(1), "<|en|>", "second slice text", {}), name="B", daemon=True)
+    b.start()
+    b.join(0.2)
+    assert b.is_alive()            # B 卡在 _need_lock (A 拿著)
+    guard.go_a.set()
+    a.join(5)
+    b.join(5)
+    assert not a.is_alive() and not b.is_alive()
+    assert calls == ["A"] and errors == [] and guard._deferred_total == 2
 
 
 # ============================================================ 請看 2：競態 (預先整理 × 觸發時機)
@@ -1193,11 +1222,12 @@ def test_guard_fire_once_and_error_swallowed(monkeypatch, capsys, kind):
 def test_guard_fire_when_defer_quota_full_still_once():
     """名額滿 (_deferred_total ≥ DEFER_MAX) 之後才掛回呼：第一次 defer (回 False) 照樣觸發一次。"""
     guard = g.ForeignLangGuard(clock=lambda: 0.0)
-    guard.defer(_audio(0), "<|en|>", "first slice", {})
-    guard.defer(_audio(1), "<|en|>", "second slice", {})
+    guard.defer(_audio(0), "<|en|>", "x", {})
+    guard.defer(_audio(1), "<|en|>", "x", {})
     n = []
     guard.on_first_need = lambda: n.append(1)
-    assert guard.defer(_audio(2), "<|en|>", "third slice", {}) is False and n == [1]
+    # 「x」是底噪長度：只先記下時不觸發，但名額滿 (這片要當場叫 Whisper) 時照樣觸發 (PC 12-23 P239 低1 的邊界；mac dr 建議用「x」測)
+    assert guard.defer(_audio(2), "<|en|>", "x", {}) is False and n == [1]
 
 
 def test_guard_disabled_never_fires(monkeypatch):
