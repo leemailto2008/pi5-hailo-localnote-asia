@@ -123,6 +123,9 @@ LANG_GUARD_HOLD_SEC = float(os.environ.get("PI5_LANG_GUARD_HOLD_SEC", "600"))
 LANG_GUARD_LAZY_NPU = os.environ.get("PI5_LANG_GUARD_LAZY_NPU", "1").strip().lower() not in ("0", "false", "off", "no")
 # 卸 LLM 前等進行中的預先整理請求取消完的上限 (秒)：取消串流 hailo-ollama 會立刻停止生成
 LANG_GUARD_PREMAP_STOP_WAIT = 10.0
+# 第一次要比對時等卸 LLM (重啟 hailo-ollama) 做完再載 Whisper 的上限 (秒)。4B 正在載入時重啟要約 1 分鐘 (12-02 .228 56.8 s)；
+# 一般 0.2–8 s。沒等的話 LLM 本來就不在 NPU 上時 Whisper 先載好、又被重啟踢掉重載 (12-23 v46 .228：5／7 場，約 18 s 才能用)。
+LANG_GUARD_RELEASE_WAIT = 90.0
 # 輪流 NPU 模式也預先整理 (只在這場用不到 Whisper、LLM 還常駐、中文時)；PI5_SUMMARY_PREMAP_ALT=0／false／off／no 關。
 # 12-05 .228 30 分 SenseVoice 同一份逐字稿離線 A/B 各 3 輪 (premap_offline_ab，f010d74：寫壞重寫＋CPU 太少交回之後)：
 # 不預先整理 facts 109／104／109、錄完 221–246 s；預先整理 126–129、91.5 s (實錄只來得及 4 段，約 150–190 s)；recap／topic 都 1.0。
@@ -516,13 +519,17 @@ def _reset_lang_guard_hold(owner: Any, seq: int) -> bool:
         return True
 
 
-def lazy_npu_on_first_need(guard: Any, loop: asyncio.AbstractEventLoop, ensure_npu: Callable[[], None],
+def lazy_npu_on_first_need(guard: Any, loop: asyncio.AbstractEventLoop,
+                           ensure_npu: Callable[[], Optional[threading.Thread]],
                            premap_task: Callable[[], Optional["asyncio.Task[Any]"]],
-                           wait_s: float = LANG_GUARD_PREMAP_STOP_WAIT) -> Callable[[], None]:
+                           wait_s: float = LANG_GUARD_PREMAP_STOP_WAIT,
+                           release_wait_s: float = LANG_GUARD_RELEASE_WAIT) -> Callable[[], None]:
     """給 ForeignLangGuard.on_first_need 的回呼 (提案 svauto-lazy-npu)：在背景執行緒依序
     ① 取消進行中的錄音中預先整理 (premap_task 回傳要停的那個；輪流模式下它用 NPU 上的 LLM；請求在第一個字前失敗時 llm_backend 會重試，
        hailo-ollama 重啟後重試會把 4B 載回 NPU (約 70 s、keep_alive 1800 s)，Whisper 就開不了 NPU)；
-    ② ensure_npu() 卸 LLM (同開錄時的 _ensure_npu_for_whisper；llm_released 變 True 後預先整理不再送 Hailo、錄音中翻譯照舊不開)；
+    ② ensure_npu() 卸 LLM (同開錄時的 _ensure_npu_for_whisper；llm_released 變 True 後預先整理不再送 Hailo、錄音中翻譯照舊不開)，
+       回傳卸 LLM 的執行緒就等它做完 (最多 release_wait_s)：不等的話 Whisper 會和重啟 hailo-ollama 同時開始，
+       LLM 本來就不在 NPU 上時 Whisper 先載好又被重啟踢掉重載 (12-23 v46)，LLM 在 NPU 上時第一次載入必失敗 (hold warm failed)；
     ③ 先載 Whisper (_warm_whisper_for_lang_guard，載好設 guard.whisper_ready)。
     回呼本身在即時切片執行緒裡被叫，只開執行緒就回傳，不擋即時稿。"""
     def worker() -> None:
@@ -547,7 +554,11 @@ def lazy_npu_on_first_need(guard: Any, loop: asyncio.AbstractEventLoop, ensure_n
             print("[MeetingMinutes] 第一次要比對外語時錄音已結束：不卸 LLM (紀要要用 LLM)")
         else:
             print("[MeetingMinutes] 第一次要比對外語：卸 LLM、載 Whisper")
-            ensure_npu()
+            rel = ensure_npu()
+            if isinstance(rel, threading.Thread):
+                rel.join(timeout=release_wait_s)
+                if rel.is_alive():
+                    print(f"[MeetingMinutes] 第一次要比對外語：卸 LLM 超過 {release_wait_s:.0f} s 還沒做完，照樣載 Whisper (會重試)")
         _warm_whisper_for_lang_guard(guard)
 
     def fire() -> None:
@@ -583,8 +594,9 @@ def _warm_whisper_for_lang_guard(guard: Any = None, tries: int = 6, wait_s: floa
             ready.set()
 
 
-def _release_llm_for_recording(metrics: Dict[str, Any]) -> None:
-    """輪流模式 (switch.sh npu alt)：錄音開始時在背景卸掉常駐的 LLM，讓 Whisper 開得了 NPU (npu_share.release_llm_for_recording)。"""
+def _release_llm_for_recording(metrics: Dict[str, Any]) -> threading.Thread:
+    """輪流模式 (switch.sh npu alt)：錄音開始時在背景卸掉常駐的 LLM，讓 Whisper 開得了 NPU (npu_share.release_llm_for_recording)。
+    回傳背景執行緒 (開錄時不等；第一次要比對外語時 lazy_npu_on_first_need 等它做完再載 Whisper)。"""
     def run() -> None:
         try:
             import npu_share
@@ -592,7 +604,9 @@ def _release_llm_for_recording(metrics: Dict[str, Any]) -> None:
                 metrics["npu_llm_released"] = True
         except Exception as e:
             print(f"[MeetingMinutes] 錄音開始卸 LLM 失敗: {e}")
-    threading.Thread(target=run, daemon=True, name="npu-release-llm").start()
+    th = threading.Thread(target=run, daemon=True, name="npu-release-llm")
+    th.start()
+    return th
 
 
 def _llm_must_load_now(metrics: Dict[str, Any]) -> bool:
@@ -1606,10 +1620,11 @@ class MeetingJobManager:
             # 即時稿在 CPU 上 (SenseVoice 固定語系、Qwen3-ASR) 時常駐的 4B 留著，錄完直接寫紀要 (省約 70 s 載入)。共用模式 release 不做事。
             llm_released = [False]
 
-            def _ensure_npu_for_whisper() -> None:
+            def _ensure_npu_for_whisper() -> Optional[threading.Thread]:
                 if not llm_released[0]:
                     llm_released[0] = True
-                    _release_llm_for_recording(self.status.metrics)
+                    return _release_llm_for_recording(self.status.metrics)
+                return None
 
             # 這台不能用選的引擎 (SenseVoice／Qwen3-ASR 沒裝) 時用 Hailo Whisper。
             # 錄音開始、知道收音來源 (rec_stats["source"]) 後決定一次，整場不變；用 SenseVoice／Qwen3-ASR 時先載入模型。

@@ -202,3 +202,69 @@ def test_lazy_callback_premap_task_error_still_releases(monkeypatch):
     assert done.wait(10) and order == ["release", "warm"]
     loop.call_soon_threadsafe(loop.stop)
     th.join(5)
+
+
+def test_lazy_callback_waits_release_thread_before_warm(monkeypatch):
+    """12-23 syncrel：ensure_npu 回傳卸 LLM 的執行緒 → 等它做完才載 Whisper。
+    沒等的話 Whisper 和重啟 hailo-ollama 同時開始：LLM 本來就不在 NPU 上時 Whisper 先載好又被踢掉重載 (.228 v46 5／7 場)。"""
+    loop, th = _loop_in_thread()
+    order = []
+    done = threading.Event()
+    gate = threading.Event()
+    monkeypatch.setattr(mm, "_warm_whisper_for_lang_guard", lambda guard: (order.append("warm"), done.set()))
+
+    def slow_release():
+        gate.wait(5)
+        order.append("released")
+
+    def ensure():
+        order.append("release")
+        t = threading.Thread(target=slow_release, daemon=True)
+        t.start()
+        return t
+    fire = mm.lazy_npu_on_first_need(g.ForeignLangGuard(clock=lambda: 0.0), loop, ensure, lambda: None)
+    fire()
+    assert not done.wait(0.3) and order == ["release"]     # 卸 LLM 還沒做完：還沒載 Whisper
+    gate.set()
+    assert done.wait(5) and order == ["release", "released", "warm"]
+    loop.call_soon_threadsafe(loop.stop)
+    th.join(5)
+
+
+def test_lazy_callback_release_wait_has_cap(monkeypatch):
+    """卸 LLM 卡住超過 release_wait_s → 照樣載 Whisper (_warm_whisper_for_lang_guard 自己會重試)，不永遠卡著。"""
+    loop, th = _loop_in_thread()
+    order = []
+    done = threading.Event()
+    stuck = threading.Event()
+    monkeypatch.setattr(mm, "_warm_whisper_for_lang_guard", lambda guard: (order.append("warm"), done.set()))
+
+    def ensure():
+        t = threading.Thread(target=lambda: stuck.wait(10), daemon=True)
+        t.start()
+        return t
+    fire = mm.lazy_npu_on_first_need(g.ForeignLangGuard(clock=lambda: 0.0), loop, ensure, lambda: None, release_wait_s=0.2)
+    fire()
+    assert done.wait(5) and order == ["warm"]
+    stuck.set()
+    loop.call_soon_threadsafe(loop.stop)
+    th.join(5)
+
+
+def test_release_llm_for_recording_returns_started_thread(monkeypatch):
+    """_release_llm_for_recording 回傳背景執行緒 (開錄時照舊不等，回傳值沒人用)；做完會設 metrics["npu_llm_released"]。"""
+    import npu_share
+    monkeypatch.setattr(npu_share, "release_llm_for_recording", lambda: True)
+    metrics = {}
+    t = mm._release_llm_for_recording(metrics)
+    assert isinstance(t, threading.Thread)
+    t.join(5)
+    assert not t.is_alive() and metrics.get("npu_llm_released") is True
+
+
+def test_ensure_npu_for_whisper_returns_release_thread_static():
+    """_ensure_npu_for_whisper 第一次回傳卸 LLM 的執行緒、已卸過回 None (lazy 回呼靠這個等)。"""
+    src = open(mm.__file__, encoding="utf-8").read()
+    i = src.index("def _ensure_npu_for_whisper() -> Optional[threading.Thread]:")
+    blk = src[i:src.index("\n\n", i)]
+    assert "return _release_llm_for_recording(self.status.metrics)" in blk and "return None" in blk
