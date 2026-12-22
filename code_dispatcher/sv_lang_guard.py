@@ -132,8 +132,13 @@ class ForeignLangGuard:
         self._pending_lock = threading.Lock()
         self._deferred_total = 0   # 這場累計跳過幾片 (P221 #1：上限是每場不是每批)
         self._overflow: List[Dict[str, Any]] = []   # 記片名額滿後只留音訊的日／韓片 (keep_overflow；錄完才補比對，同一把 _pending_lock)
-        # 外語會議成立 (foreign_mode 由 False 變 True) 的時間 (decide 裡記；Mac P236 低2：名額外的片只補留下後 EARLY_DEFER_TTL 內就成立的)
+        # decide 裡投票造成外語會議成立的時間 (Mac P236 低2：名額外的片只補留下後 EARLY_DEFER_TTL 內就成立的)。
+        # 舊的支援票過遺忘窗、不經 decide 變成外語模式時不記 (Mac P237 R2)：那時名額外的片不補＝⑦ 的行為，不會更差。
         self._foreign_on_times: List[float] = []
+        # 這次觸發片叫 Whisper 之前的時間 (take_pending(now) 記下，觸發片自己 decide 完清掉)：同一次觸發中成立時記這個時間，
+        # 和 ⑦ 多記片的 TTL (take_pending 的 now) 同一個基準 (Mac P237 R1：原本記 decide 時的 clock()，含觸發片和補比對片的 Whisper 時間，
+        # Pi 上名額外片的時效實際少 12–16 s)
+        self._trig_t: Optional[float] = None
         # 補比對過的片判外語幾片 (這場累計)：到 EXTRA_BACKFILL_MIN_FOREIGN 片多記的片才補 (extra_backfill_allowed；Mac P230 中1、P231 低1)
         self._backfill_foreign = 0
         # 錄音已結束、只剩尾端切片 (meeting_minutes 收尾時設)：還不是外語會議就不再比對。
@@ -229,6 +234,7 @@ class ForeignLangGuard:
         now：觸發片叫 Whisper 之前記的時間 (P230 R3：原本在觸發片 Whisper 之後才看時鐘，重載 5.5 s 時錄音上 85.5 s 的片也被丟)；沒給＝現在。"""
         with self._pending_lock:
             out, self._pending = self._pending, []
+        self._trig_t = now
         if now is None:
             now = self._memory.clock()
         return [it for it in out
@@ -266,8 +272,10 @@ class ForeignLangGuard:
         was = self.foreign_mode()
         self._memory.add(verdict, at)
         now_fm = self.foreign_mode()
-        if now_fm and not was:
-            self._foreign_on_times.append(self._memory.clock())   # 外語會議成立的時間 (overflow_in_window 用)
+        if now_fm and not was:   # 外語會議成立的時間 (overflow_in_window 用)：同一次觸發中＝觸發片叫 Whisper 之前 (P237 R1)
+            self._foreign_on_times.append(self._trig_t if self._trig_t is not None else self._memory.clock())
+        if at is None:
+            self._trig_t = None   # 觸發片自己的票 (沒給 at) 是這次觸發的最後一票
         return "whisper" if verdict == "foreign" and now_fm else None
 
 

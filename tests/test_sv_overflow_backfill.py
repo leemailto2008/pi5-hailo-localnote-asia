@@ -198,3 +198,36 @@ def test_backfill_overflow_whisper_unavailable(monkeypatch):
 def test_backfill_overflow_tolerates_guard_without_overflow():
     """測試用的簡化 guard (沒有 take_overflow)：回 0。"""
     assert vp.backfill_overflow(types.SimpleNamespace(foreign_mode=lambda: True)) == 0
+
+
+def test_backfill_overflow_stops_when_cancelled_midway(monkeypatch):
+    """Mac P237 R6 (12-22 修)：錄完補比對進行中取消 (meeting_minutes 傳 _thread_cancellation_token.is_set)：每片之前看一次，
+    取消後剩下的片不再叫 Whisper (to_thread 被取消後執行緒照跑)。沒取消時 2 片都補。"""
+    n_ko = g.EARLY_DEFER_MAX + 2
+    for stop_after, want_calls in ((1, 1), (None, 2)):
+        _sv_seq(monkeypatch, [("<|ko|>", KO_JUNK)] * n_ko + [("<|en|>", EN_JUNK)])
+        calls = _whisper(monkeypatch, MS_WH)
+        guard = g.ForeignLangGuard(clock=lambda: 0.0)
+        _run(guard, n_ko + 1)
+        assert guard.foreign_mode() and len(guard._overflow) == 2
+        n_live = len(calls)
+        stop = (lambda: len(calls) - n_live >= stop_after) if stop_after else None
+        assert vp.backfill_overflow(guard, stop) == want_calls and len(calls) - n_live == want_calls
+        assert guard._overflow == []
+
+
+def test_trigger_latency_not_counted_in_foreign_on_time(monkeypatch):
+    """Mac P237 R1 (12-22 修)：同一次觸發中外語會議成立，記觸發片叫 Whisper 之前的時間 (take_pending 的 now)，
+    不是 decide 時的時鐘 (含觸發片＋補比對片的 Whisper 時間)。"""
+    clock = [100.0]
+    _sv_seq(monkeypatch, [("<|ko|>", KO_JUNK)] * g.EARLY_DEFER_MAX + [("<|en|>", EN_JUNK)])
+
+    def slow_whisper(a, language=None):
+        clock[0] += 4.0          # Pi 上 Whisper 每片約 3–5 s
+        return {"text": MS_WH, "model": "Whisper-Medium"}
+    monkeypatch.setattr(stw.stt_worker, "transcribe", slow_whisper)
+    guard = g.ForeignLangGuard(clock=lambda: clock[0])
+    for _ in range(g.EARLY_DEFER_MAX + 1):
+        vp.speech_to_text_live(AUDIO, "sensevoice", sv_out={}, lang_guard=guard)
+    assert guard.foreign_mode() and guard._foreign_on_times == [100.0] and clock[0] > 100.0
+    assert guard._trig_t is None   # 觸發片自己投完票就清掉

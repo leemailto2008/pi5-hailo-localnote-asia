@@ -2061,7 +2061,8 @@ class MeetingJobManager:
             # 12-22 提案：記片名額滿後只留音訊的日／韓片，錄完是外語會議才補比對 (寫 Whisper 文字給下面的插回與存檔後的補換)；
             # 不是外語會議就丟掉、不叫 Whisper。stt_worker 錄音中 hold 著，這時 Whisper 還在 NPU 上。
             if lang_guard is not None and not self._cancellation_token.is_set():   # P236 R1：取消了就不再叫 Whisper (finally 會 take_overflow)
-                await asyncio.to_thread(backfill_overflow, lang_guard)
+                # P237 R6：補比對中取消 (to_thread 被取消後執行緒照跑) 時每片之前再看一次
+                await asyncio.to_thread(backfill_overflow, lang_guard, self._thread_cancellation_token.is_set)
             n_gap = insert_foreign_gaps(lang_guard, live_segments, live_seg_recs, live_gap_recs, clean_live_segment)
             if n_gap:
                 print(f"[MeetingMinutes] 外語會議：插回 {n_gap} 段 SenseVoice 當底噪丟掉的 Whisper 文字")

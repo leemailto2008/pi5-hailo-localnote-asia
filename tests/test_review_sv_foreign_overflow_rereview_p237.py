@@ -217,18 +217,17 @@ def test_p1_on_time_is_clock_after_backfill_not_vote_at(m, monkeypatch, lang):
 
 
 @pytest.mark.parametrize("lang", L3)
-def test_p1_whisper_latency_shrinks_window_vs_p7_ttl(m, monkeypatch, lang):
-    """提醒：成立時間是 decide 時的 clock()，含觸發片和前面補比對的 Whisper 時間；⑦ 多記片的 TTL 用觸發片叫 Whisper 之前的時間
-    (P230 R3 修過，voice_pipeline 的 t_trig)。開頭 20 片標 ja／ko、片長 6 s、Whisper 每片 4 s：第 7 片到觸發片 84 s (≤ 90，
-    同樣年紀的 ⑦ 多記片會補)，但成立時間＝觸發片 120 s＋4 次 Whisper (觸發片、記下的第 1、2 片、剛好 90 s 的第 6 片)＝136 s
-    → 第 7 片 100 s、第 8 片 94 s > 90 → 不補、留亂碼。延遲 0 s 時兩片都補。"""
+def test_p1_whisper_latency_does_not_shrink_window(m, monkeypatch, lang):
+    """P237 R1 (PC 12-22 修)：原本成立時間是 decide 時的 clock()，含觸發片和前面補比對的 Whisper 時間 (Whisper 每片 4 s 時記成 136 s，
+    第 7、8 片 100／94 s > 90 → 留亂碼)。現在同一次觸發中成立記觸發片叫 Whisper 之前的時間 (take_pending(now) 的 t_trig，和 ⑦ 多記片
+    的 TTL 同一個基準)：開頭 20 片標 ja／ko、片長 6 s，第 7 片到觸發片 84 s (≤ 90)，延遲 4 s 和 0 s 一樣兩片都補。"""
     kinds = _head(lang, 20) + [_trig(lang)] + ["o_ms"] * 3
     slow = _run2(m, monkeypatch, kinds, lat=LAT)
     fast = _run2(m, monkeypatch, kinds, lat=0.0)
     t7 = 6 * STEP
     assert slow.kept_t[0] == fast.kept_t[0] == t7 and 20 * STEP - t7 <= m.g.EARLY_DEFER_TTL
-    assert fast.on_times == [20 * STEP] and slow.on_times == [20 * STEP + 4 * LAT]
-    assert [i for i in _junk_idx(slow) if 6 <= i < 10] == [6, 7] and [i for i in _junk_idx(fast) if 6 <= i < 10] == []
+    assert fast.on_times == slow.on_times == [20 * STEP]
+    assert [i for i in _junk_idx(slow) if 6 <= i < 10] == [] and [i for i in _junk_idx(fast) if 6 <= i < 10] == []
 
 
 # =====================================================================================================================
@@ -453,7 +452,7 @@ def _model(n, arr, lat, post=3, ttl=90.0, forget=300.0, early=6, over=4):
     votes = []
     on = [None]
 
-    def vote(at, now):
+    def vote(at, now, trig):
         was = sum(1 for t in votes if now - t <= forget) >= 3
         votes[:] = [t for t in votes if now - t <= forget]
         t_v = now if at is None else at
@@ -461,7 +460,7 @@ def _model(n, arr, lat, post=3, ttl=90.0, forget=300.0, early=6, over=4):
             votes.append(t_v)
         fm = sum(1 for t in votes if now - t <= forget) >= 3
         if fm and not was and on[0] is None:
-            on[0] = now
+            on[0] = trig   # PC 12-22 P237 R1 修正：同一次觸發中成立記觸發片叫 Whisper 之前的時間 (原本 now，含 Whisper 延遲)
     deferred = t_slice[:early]
     overflow = t_slice[early:early + over]
     leak = max(0, n - early - over)
@@ -471,12 +470,13 @@ def _model(n, arr, lat, post=3, ttl=90.0, forget=300.0, early=6, over=4):
     keep = [j for j, t in enumerate(deferred) if j < 2 or t_trig - t <= ttl]
     for j in keep:
         c += lat
-        vote(deferred[j], c)
-    vote(None, c)
+        vote(deferred[j], c, t_trig)
+    vote(None, c, t_trig)
     for k in range(post):
         c = max(c, arr[n + 1 + k])
+        t_k = c
         c += lat
-        vote(None, c)
+        vote(None, c, t_k)
     extra_drop = len(deferred) - len(keep)
     out = sum(1 for t in overflow if on[0] is None or not (t <= on[0] <= t + ttl))
     return extra_drop, out, leak, on[0]
@@ -597,14 +597,15 @@ def test_p2_flow_matches_model(m, monkeypatch, lang):
                                  TypeError("whisper_probe_npu() 參數錯")], ids=["oserror", "assert", "keyerror", "typeerror"])
 def test_p3_backfill_swallows_any_exception(m, monkeypatch, capsys, lang, exc):
     """6d1a9f0：錄完補比對每片的 except Exception 連 AssertionError／KeyError／TypeError 也吞掉，只印一行 → 收尾照常 (存檔 1 次)，
-    那片留亂碼。測試用的假 worker 在這裡丟 AssertionError 不會讓測試失敗 (只看得到 print)。下一片照補。"""
+    那片留亂碼。測試用的假 worker 在這裡丟 AssertionError 不會讓測試失敗 (只看得到 print)。下一片照補。
+    PC 12-22 P237 R4：改在 whisper_probe_npu 接住 (_log.exception 留 traceback)，印的字改成「Hailo Whisper 呼叫失敗」。"""
     kinds = Q._foreign_kinds(lang, n_head=8)
     fakes = _Lat(kinds, boom={6: exc})
     run = _run2(m, monkeypatch, kinds, fakes=fakes)
     assert len(run.saved) == 1 and run.fakes.whisper_calls[run.n_live:] == [6, 7]
     assert _junk_idx(run) == [6]
     out = capsys.readouterr().out
-    assert f"錄完補比對這片失敗，略過：{exc!r}" in out
+    assert f"外語比對：Hailo Whisper 呼叫失敗，這片照用 SenseVoice：{exc!r}" in out
 
 
 def test_p3_backfill_swallows_bad_item(m, monkeypatch):
@@ -622,35 +623,36 @@ def test_p3_backfill_swallows_bad_item(m, monkeypatch):
 
 
 @pytest.mark.parametrize("lang", L3)
-def test_p3_live_trigger_probe_oserror_drops_slice(m, monkeypatch, lang):
-    """錄音中：觸發片叫 Whisper (voice_pipeline 觸發片那行) 丟 OSError → whisper_probe_npu 只接 RuntimeError → speech_to_text_live 往外丟
-    → meeting_minutes 切片迴圈的 except Exception：這片連 SenseVoice 的字都不出。記下的片還在 _pending (take_pending 還沒叫)，
-    下一個觸發片照補。同一片丟 RuntimeError (Whisper 不能用) 時照出 SenseVoice 的字。錄完補比對是「略過那片」，粒度不同。"""
+def test_p3_live_trigger_probe_oserror_keeps_slice(m, monkeypatch, lang):
+    """錄音中：觸發片叫 Whisper 丟 OSError。6d1a9f0：whisper_probe_npu 只接 RuntimeError → 往外丟 → 這片連 SenseVoice 的字都不出。
+    PC 12-22 P237 R4：whisper_probe_npu 接住 Exception 回 None → 和 RuntimeError (Whisper 不能用) 一樣照出 SenseVoice 的字。"""
     kinds = _head(lang, 6) + [_trig(lang), _trig(lang)] + ["o_ms"] * 2
     run = _run2(m, monkeypatch, kinds, fakes=_Lat(kinds, boom={6: OSError(24, "Too many open files")}), live_catch=True)
-    assert [i for i, _ in run.errs] == [6]
-    assert len(run.live_segs) == len(kinds) - 1
-    assert _junk_idx(run) == []                         # 第 8 片觸發時補比對了前 6 片
+    assert run.errs == [] and len(run.live_segs) == len(kinds)
     fail = _run2(m, monkeypatch, kinds, fakes=_Lat(kinds, boom={6: RuntimeError("NPU busy")}), live_catch=True)
     assert fail.errs == [] and len(fail.live_segs) == len(kinds)
+    # 觸發片判不出 (Whisper 失敗)：照 ⑦ 丟多記的第 3～6 片、補前 2 片 (和 RuntimeError 一樣)
+    assert _junk_idx(run) == _junk_idx(fail) == [2, 3, 4, 5]
 
 
 @pytest.mark.parametrize("lang", L3)
-def test_p3_live_backfill_probe_oserror_loses_taken_items(m, monkeypatch, lang):
-    """錄音中：補比對記下的片 (_backfill_deferred_probes) 時丟 OSError → 已用 take_pending 取出的 6 片全丟 (沒有 Whisper 文字、
-    沒投票)、觸發片也不出字；錄完收尾不會再補 → 第 1～6 片留亂碼。錄完補比對 (backfill_overflow) 同樣例外只略過那片。"""
+def test_p3_live_backfill_probe_oserror_skips_only_that_item(m, monkeypatch, lang):
+    """錄音中：補比對記下的片 (_backfill_deferred_probes) 時第 1 片丟 OSError。6d1a9f0：已取出的 6 片全丟、觸發片也不出字 → 第 1～6 片留亂碼。
+    PC 12-22 P237 R4：whisper_probe_npu 回 None → 只略過那 1 片 (同錄完補比對)，其餘照補、觸發片照出字。"""
     kinds = _head(lang, 6) + [_trig(lang)] + ["o_ms"] * 3
     run = _run2(m, monkeypatch, kinds, fakes=_Lat(kinds, boom={0: OSError(24, "Too many open files")}), live_catch=True)
-    assert [i for i, _ in run.errs] == [6] and run.guard._pending == []
-    assert _junk_idx(run) == [0, 1, 2, 3, 4, 5]
+    assert run.errs == [] and run.guard._pending == []
+    fail = _run2(m, monkeypatch, kinds, fakes=_Lat(kinds, boom={0: RuntimeError("NPU busy")}), live_catch=True)
+    # 第 1 片沒有 Whisper 文字；補比對的片只有 1 片判外語，多記的第 3～6 片照 ⑦ 不補 (和 RuntimeError 一樣)
+    assert _junk_idx(run) == _junk_idx(fail) == [0, 2, 3, 4, 5]
 
 
 def test_p3_exception_handlers_static():
-    """6d1a9f0 的位置：whisper_probe_npu 只接 RuntimeError；backfill_overflow 每片 except Exception；錄音中兩個呼叫點沒有包；
-    meeting_minutes 切片迴圈 (to_thread speech_to_text_live) 外面是 except Exception as c_err。"""
+    """位置：whisper_probe_npu 接 RuntimeError＋Exception (PC 12-22 P237 R4；6d1a9f0 只接 RuntimeError)；backfill_overflow 每片 except Exception
+    (保險)；錄音中兩個呼叫點沒有包；meeting_minutes 切片迴圈 (to_thread speech_to_text_live) 外面是 except Exception as c_err。"""
     vp_src = (T.CD / "voice_pipeline.py").read_text(encoding="utf-8")
     probe = vp_src[vp_src.index("def whisper_probe_npu("):vp_src.index("LIVE_SKIP_LABEL = ")]
-    assert "except RuntimeError as e:" in probe and "except Exception" not in probe
+    assert "except RuntimeError as e:" in probe and "except Exception as e:" in probe and "_log.exception(" in probe
     bf = vp_src[vp_src.index("def backfill_overflow("):vp_src.index("def whisper_probe_npu(")]
     assert bf.count("except Exception as e:") == 1 and bf.index("try:") < bf.index("probe = whisper_probe_npu(item[\"audio\"])")
     dp = vp_src[vp_src.index("def _backfill_deferred_probes("):vp_src.index("def backfill_overflow(")]
@@ -725,6 +727,7 @@ def _run_tail(m, run, mode):
     ns = run.ns
     tok = threading.Event()
     ns["self"]._cancellation_token = tok
+    ns["self"]._thread_cancellation_token = tok   # 12-22 P237 R6 修正：錄完補比對傳 _thread_cancellation_token.is_set
     holder = {}
 
     async def _sync(f, *a, **k):
@@ -748,6 +751,7 @@ def _run_tail(m, run, mode):
             task.cancel()
         elif mode == "replaced":
             ns["self"]._cancellation_token = threading.Event()
+            ns["self"]._thread_cancellation_token = threading.Event()   # start_record 兩個都換新的
         holder["gate"].set()
         try:
             return await asyncio.wait_for(task, WAIT)
@@ -867,7 +871,7 @@ def test_p4_next_meeting_backfills_after_cancelled_one(m, monkeypatch, lang):
 @pytest.mark.parametrize("lang", L3)
 @pytest.mark.parametrize("gap,want_fixed", [(90.0, True), (90.5, False), (30.0, True)])
 def test_p5_overflow_t_used_behavior(m, monkeypatch, lang, gap, want_fixed):
-    """取代 test_p3_overflow_time_recorded_but_unused 的字串比對：v36 情境把觸發片放在名額外那片 (36 s) 之後 gap 秒。
+    """取代 test_p3_overflow_time_used (原名 test_p3_overflow_time_recorded_but_unused) 的字串比對：v36 情境把觸發片放在名額外那片 (36 s) 之後 gap 秒。
     6d1a9f0：gap ≤ 90 補、> 90 不補；nowin (不篩＝9c100eb) 三種都補。⑦ 多記片 (2～5) 也照同一個 90 s 丟。"""
     times = [i * STEP for i in range(7)] + [6 * STEP + gap + k * STEP for k in range(4)]
     kinds = Q._foreign_kinds(lang)

@@ -255,9 +255,9 @@ def test_p1_random_meetings_vs_8ddcef1(m, monkeypatch):
 
 @pytest.mark.parametrize("lang", LANGS)
 def test_p1_trigger_whisper_raises_non_runtime_error(m, monkeypatch, lang):
-    """提醒：觸發片的 stt_worker.transcribe 丟 RuntimeError 以外的例外 (whisper_probe_npu 只接 RuntimeError；stt_worker 本身
-    把 Timeout／EOF／OSError 包成 RuntimeError，只有 _ensure 這類漏網的才會)：例外直接往外丟，drop_extra_early 和補比對都沒做，
-    記下的片留到下一個觸發片。7f03c40 是先補比對再比對這片 (補完才丟例外)。"""
+    """提醒：觸發片的 stt_worker.transcribe 丟 RuntimeError 以外的例外 (stt_worker 本身把 Timeout／EOF／OSError 包成 RuntimeError，
+    只有 _ensure 這類漏網的才會)。原本 whisper_probe_npu 只接 RuntimeError：例外往外丟，drop_extra_early 和補比對都沒做。
+    PC 12-22 Mac P237 R4：whisper_probe_npu 也接住其他例外回 None → 和 Whisper 不能用一樣 (這片判不出、丟多記的片、補前 2 片)。"""
     g, vp = m.g, m.vp
     early = REAL[lang]
     fakes = T._Fakes([early] * 6 + ["en"] * 2)
@@ -274,9 +274,8 @@ def test_p1_trigger_whisper_raises_non_runtime_error(m, monkeypatch, lang):
         a = AUDIO.copy()
         a[0] = i
         if i == 6:
-            with pytest.raises(OSError):
-                vp.speech_to_text_live(a, "sensevoice", sv_out={}, lang_guard=guard)
-            assert len(guard._pending) == 6 and fakes.whisper_calls == []
+            vp.speech_to_text_live(a, "sensevoice", sv_out={}, lang_guard=guard)   # 不往外丟
+            assert guard._pending == [] and sorted(fakes.whisper_calls) == [0, 1]
         else:
             vp.speech_to_text_live(a, "sensevoice", sv_out={}, lang_guard=guard)
     assert sorted(fakes.whisper_calls) == [0, 1, 7] and guard._pending == []   # 第 8 片判支援：丟多記的、補前 2 片

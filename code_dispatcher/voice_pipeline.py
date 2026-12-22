@@ -911,7 +911,7 @@ def _backfill_deferred_probes(lang_guard: Any, now: Optional[float] = None) -> i
     return n
 
 
-def backfill_overflow(lang_guard: Any) -> int:
+def backfill_overflow(lang_guard: Any, should_stop: Optional[Callable[[], bool]] = None) -> int:
     """錄完 (切片都轉完、插回之前) 補比對記片名額滿後只留音訊的日／韓片 (sv_lang_guard.ForeignLangGuard.keep_overflow)。
     這場錄完是外語會議 (foreign_mode) 才叫 Whisper；判外語的片把 Whisper 文字寫回 sv_out 與 meeting_minutes 掛的切片紀錄 (_rec)，
     之後 insert_foreign_gaps (底噪片) 與 retro_foreign_segments (有字的片) 照原規則插回／換字。不投票 (外語會議已成立，錄完不再改判)。
@@ -929,9 +929,13 @@ def backfill_overflow(lang_guard: Any) -> int:
     from sv_lang_guard import whisper_verdict
     n = 0
     for item in items:
+        if should_stop is not None and should_stop():   # Mac P237 R6：補比對進行中取消 (to_thread 被取消後執行緒照跑) 就不再叫 Whisper
+            print("[VoicePipeline] 外語會議：錄完補比對中取消，剩下的片不補")
+            break
         try:
             probe = whisper_probe_npu(item["audio"])
-        except Exception as e:   # P236 低1：stt_worker 起子行程失敗 (OSError)、回傳解不開等不是 RuntimeError 的例外：這片略過，錄完收尾不能整場失敗
+        except Exception as e:   # noqa: BLE001 — 保險 (whisper_probe_npu 已接住呼叫 Whisper 的例外，P237 R4)；P236 低1：stt_worker 起子行程失敗 (OSError)、回傳解不開等不是 RuntimeError 的例外：這片略過，錄完收尾不能整場失敗
+            _log.exception("外語會議：錄完補比對這片失敗，略過")   # P237 R3：留 traceback (程式錯誤也被接住時看得到)
             print(f"[VoicePipeline] 外語會議：錄完補比對這片失敗，略過：{e!r}")
             continue
         if probe is None:
@@ -958,6 +962,11 @@ def whisper_probe_npu(audio_np: np.ndarray) -> Optional[Dict[str, Any]]:
         res = stt_worker.transcribe(audio_np, language=None)
     except RuntimeError as e:
         print(f"[VoicePipeline] 外語比對：Hailo Whisper 不能用，這片照用 SenseVoice：{e}")
+        return None
+    except Exception as e:   # noqa: BLE001 — Mac P237 R4：stt_worker 起子行程失敗 (OSError)、回傳解不開等也回 None，
+        # 三個呼叫點 (觸發片、補比對記下的片、錄完補比對名額外的片) 一致：原本觸發片連 SenseVoice 的字都不出、已取出的記下片全丟
+        _log.exception("外語比對：Hailo Whisper 呼叫失敗，這片照用 SenseVoice")
+        print(f"[VoicePipeline] 外語比對：Hailo Whisper 呼叫失敗，這片照用 SenseVoice：{e!r}")
         return None
     if not isinstance(res, dict) or "text" not in res:
         return None

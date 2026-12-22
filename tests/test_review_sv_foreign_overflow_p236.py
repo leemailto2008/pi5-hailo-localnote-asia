@@ -251,6 +251,7 @@ def _end(m, run, done=True, cancel=False, to_thread=None):
               backfill_overflow=getattr(m.vp, "backfill_overflow", None),   # 提案前的版本沒有 (這段原始碼也不會用到)
               print=lambda *a, **k: printed.append(" ".join(str(x) for x in a)))
     ns["self"]._cancellation_token = tok
+    ns["self"]._thread_cancellation_token = tok   # 12-22 P237 R6：錄完補比對每片之前看 _thread_cancellation_token (同一個 Event 代表兩個 token)
     src, _ = _end_block()
     exec(compile(src, "<meeting_minutes end>", "exec"), ns)
     loc = asyncio.run(ns["_end"]())
@@ -387,7 +388,7 @@ def test_p2_static_position():
     src = T.MM_SRC
     i_tail = src.index("await wait_for_tail(chunk_worker_done")
     i_shut = src.index("await asyncio.to_thread(qwen_worker.qwen_worker.shutdown)")
-    i_bf = src.index("await asyncio.to_thread(backfill_overflow, lang_guard)")
+    i_bf = src.index("await asyncio.to_thread(backfill_overflow, lang_guard")
     i_gap = src.index("n_gap = insert_foreign_gaps(")
     i_save = src.index("refine_transcript.save_live_asr, raw_ogg, live_asr_slices")
     i_cancel = src.index("# --- PHASE 2: Transcribe Finalization ---")
@@ -407,7 +408,7 @@ def test_p2_timeout_still_backfills_and_inserts_without_saving(m, monkeypatch, l
 
 
 @pytest.mark.parametrize("lang", L3)
-def test_p2_cancel_token_still_backfills(m, monkeypatch, lang):
+def test_p2_cancel_token_no_backfill(m, monkeypatch, lang):
     """提醒 R1：取消 (self._cancellation_token 已 set) 走到錄完收尾時，原本 backfill 照樣叫 Whisper (每片約 3–5 s)。
     12-22 PC 修好：取消了就不補 (外層 finally 會 take_overflow)。"""
     run = _run(m, monkeypatch, _foreign_kinds(lang, n_head=10), cancel=True)
@@ -464,7 +465,7 @@ class _Boom(T._Fakes):
 
 
 @pytest.mark.parametrize("lang", L3)
-def test_p2_low1_detail_non_runtime_error_escapes(m, monkeypatch, lang):
+def test_p2_low1_detail_non_runtime_error_skipped(m, monkeypatch, lang):
     """低1 的細節：stt_worker 丟的不是 RuntimeError (例如 _ensure 的 Popen OSError 在 _call 的 try 外面；
     _read_frame 的 unpickle 錯誤) → whisper_probe_npu 只接 RuntimeError。原本 backfill 往外丟 → 收尾中斷、插回存檔都沒做。
     12-22 PC 修好：backfill_overflow 每片接住例外、略過那片 → 收尾照常 (存檔 1 次)。"""
@@ -535,11 +536,11 @@ def test_p2_npu_hold_state_static():
     src = T.MM_SRC
     i_hold = src.index("lang_guard_hold_task = asyncio.create_task(asyncio.to_thread(_stt.hold, None))")
     i_phase = src.index("if (m := _switch_hailo_phase(False)):   # 錄音一結束就開始載入紀要用的模型")
-    i_bf = src.index("await asyncio.to_thread(backfill_overflow, lang_guard)")
+    i_bf = src.index("await asyncio.to_thread(backfill_overflow, lang_guard")
     assert i_phase < i_hold < i_bf
     vp_src = (T.CD / "voice_pipeline.py").read_text(encoding="utf-8")
     probe = vp_src[vp_src.index("def whisper_probe_npu("):vp_src.index("LIVE_SKIP_LABEL =")]
-    assert "except RuntimeError" in probe and "except Exception" not in probe
+    assert "except RuntimeError" in probe and "except Exception" in probe   # PC 12-22 P237 R4：也接住其他例外 (回 None)
 
 
 # =====================================================================================================================
@@ -569,7 +570,7 @@ def test_p3_chinese_then_foreign_backfills_supported_head(m, monkeypatch, lang):
     assert post.segs == pre.segs and post.refine == pre.refine
 
 
-def test_p3_overflow_time_recorded_but_unused():
+def test_p3_overflow_time_used():
     """提醒：keep_overflow 記了 t (假時鐘)，原本 backfill_overflow／take_overflow 都沒用 (⑦ 多記的片有 EARLY_DEFER_TTL)。
     12-22 PC 修好 (低2)：overflow_in_window 用 t 和外語會議成立的時間 (decide 記在 _foreign_on_times) 比 EARLY_DEFER_TTL，backfill 先篩。"""
     g_src = T.GUARD_SRC
@@ -671,7 +672,7 @@ def test_p5_thread_map_static():
     mm = T.MM_SRC
     assert mm.count("take_overflow()") == 1 and "keep_overflow" not in mm
     i_stt = mm.index("seg_text = await asyncio.to_thread(\n                                        speech_to_text_live")
-    assert i_stt < mm.index("await asyncio.to_thread(backfill_overflow, lang_guard)")
+    assert i_stt < mm.index("await asyncio.to_thread(backfill_overflow, lang_guard")
 
 
 class _PauseClock:
