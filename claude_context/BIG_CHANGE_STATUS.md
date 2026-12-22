@@ -12,6 +12,21 @@
   藍牙馬來文 6.24%、韓文 0、到達 100%、補比對 6 片、錄音中補換 5 段、插回 1 段 (「Topik pertama…」)；punct_audit --strict、engine_audit 都過；跑完部署回 eeee8f5。
   一頁說明 `.cc_scratch/verify/sv_foreign_start_decision.md`，等 Andrew 決定 (⑦，建議採用)。其他待決定 (①～⑥) 的一頁說明與一起採用的衝突解法都在 `.cc_scratch/loop/DAILY_20261222.md`。
 
+- **藍牙馬來文成對 3 輪 (v36，現行 eeee8f5 vs ⑦ 21702a9 交錯)**：cer_num 平均 17.15 → 9.76% (⑦ 3／3 較好)、wer_num 27.55 → 22.31% (2／3 較好)、
+  「Topik pertama」那句 ⑦ 3／3 插回；⑦ 還有 2 場剩韓文亂碼：開頭標 ko 的片 (含底噪片) 7 片 > 記片上限 6，第 7 片沒記 (journal 逐片確認)。
+- **新提案 ⑧ proposal/sv-foreign-overflow＝a32b347** (疊在 ⑦ 上，沒合併)：名額外的日／韓片只留音訊 (最多 4 片，PI5_SV_OVERFLOW_MAX)，錄完是外語會議才補比對
+  (voice_pipeline.backfill_overflow，插回之前)，日韓會議丟掉不叫 Whisper。.228 v37：全套 20324 passed；檔案直送 7 語言＝⑦ 一字不差；藍牙馬來文 3 場韓文 0／0／0、
+  cer_num 6.31／5.13／6.31%、尾端多約 4 s、沒有錄完重載 Whisper。說明 `.cc_scratch/verify/sv_foreign_overflow_note.md`；Mac 題 P236 已備 (`.cc_scratch/mac_tasks_1222c.md`)。
+- **Mac P235 交叉審 ①②③ (第二份意見) 中1／低2／提醒10，都處理**：
+  - 中1 ① 韓文改 Whisper 會占 NPU (輪流模式錄音一開始卸 LLM、錄音中翻譯不做) → 韓文改 Qwen3-ASR-0.6B (20b6652；和 Whisper 同分、三種收音都比 SV 好)。
+  - ② Mac 建議 b → PC 也改建議 b；b 修 R8 (擋下的訊息)、R9 (改回語系的第二段說明) (98eb8f5)；a 修低1 (自動改用的 Qwen 壞掉照同錄音時重跑，f46a758)。
+  - 低2 ③ 會議詞彙寫「臺」的詞在紀要／LLM 潤稿被改成台 → 定稿後照詞彙寫回 (d2ab493；transcript_polish.restore_glossary_tai、meeting_glossary.restore_tai)。
+  - Mac 測試收進 review/p234-a (114 passed)、review/p234-b (45 passed)；修好的 2 條 strict xfail 拿掉。
+- **.228 實測 ①＋②b＋③ 組合 (v38，measure/rec-1222 48f99a4)**：全套 20026 passed；Mac 要的 test_r6 實際路徑 (OpenCC) passed；
+  10 語系檔案直送 (SV＋語系固定，現行 vs 組合)：韓 CER 5.07→3.15、法 WER 8.01→5.23、西 2.41→2.07、阿 14.41→11.35 (改 Qwen0.6B，＝12-17 矩陣)；
+  中英日粵×2 馬來逐字稿相同 (中文只差 4 處臺→台、CER 不變)；尾端 韓 +25 s (冷載入)、法西阿 +4～9 s；稽核都過；跑完部署回 eeee8f5。
+  (法西阿的 cer_num 會把 Qwen 寫成字的數字算錯、看起來變差，要看 wer_num(lang)。)
+
 ## 12-21（週一）：Mac P228 交叉審修正、閒置保溫失敗的根因 (main eeee8f5，.228 服務 eeee8f5)
 - **Mac P228 (35592bf..c1f307c＋提案 v1) 中 1／低 5／提醒 8**，主線收 低1／低2／低3＋R6 (aeba900／b2ddfa0／7f03c40)，Mac 兩個測試檔 (ca289d8／ffe1482)：
   - 低1 (8ddcef1)：開頭記下的日／韓片補比對判支援時不投票、不留 Whisper 文字 (＝8ddcef1 以前)。原本日／韓文會議的支援票稀釋後面一段外語，高精度稿一片都不換。
