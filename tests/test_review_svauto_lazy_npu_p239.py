@@ -23,6 +23,7 @@
 """
 import ast
 import asyncio
+import importlib
 import json
 import os
 import random
@@ -490,9 +491,11 @@ class _Race:
             if race.stage == "before_send" and not race.free_gate.is_set():
                 gates.ev("before_send").set()
                 race.free_gate.wait(10)
-        monkeypatch.setattr(llm_backend, "httpx", fake_httpx)
-        monkeypatch.setattr(llm_backend, "asyncio", fake_asyncio)
-        monkeypatch.setattr(llm_backend, "_free_npu_for_llm", free_npu)
+        # meeting_minutes 用的 aiter_chat_stream 所在的那份 llm_backend (別的測試會重載 sys.modules 裡的 llm_backend)
+        lbg = mm.aiter_chat_stream.__globals__
+        monkeypatch.setitem(lbg, "httpx", fake_httpx)
+        monkeypatch.setitem(lbg, "asyncio", fake_asyncio)
+        monkeypatch.setitem(lbg, "_free_npu_for_llm", free_npu)
         monkeypatch.setattr(npu_share, "alternate_llm_resident", lambda *a, **k: hailo.model == "4B")
         ns = _premap_factory()
         ns["apply_meeting_glossary"] = lambda s: (s, [])
@@ -693,20 +696,23 @@ def _refresh_env(monkeypatch, hailo, restart_hold):
     """真的 npu_share.alt_llm_refresh_while_recording／release_llm_for_recording、llm_backend.prewarm_hailo；
     換掉 requests、systemctl 與 stt_worker.paused (paused 拿著 stt 的鎖，期間 _free_npu_for_llm 要等)。"""
     stt_lock = threading.Lock()
-    monkeypatch.setattr(llm_backend, "HAILO_KEEP_ALIVE", 1800)
+    # npu_share 的函式在呼叫時才 import llm_backend：別的測試 (test_hailo550_env) 會把它從 sys.modules 拿掉重載，
+    # 所以要 patch 測試當下 sys.modules 裡的那份
+    lb = importlib.import_module("llm_backend")
+    monkeypatch.setattr(npu_share, "_reset_state", {"running": False, "last_time": 0.0, "last": None})
+    monkeypatch.setattr(lb, "HAILO_KEEP_ALIVE", 1800)
     monkeypatch.setattr(npu_share, "ALT_KEEP_LLM_WARM", True)
     monkeypatch.setattr(npu_share, "shared_group", lambda *a, **k: None)
     monkeypatch.setattr(npu_share, "_llm_released_at", [0.0])
     idle = [1600.0]   # 距 keep_alive 到期 200 s (在 ALT_WARM_MARGIN_S 300 s 內、ALT_WARM_CHECK_S 60 s 外)
-    import time as _time
-    monkeypatch.setattr(llm_backend, "hailo_idle_seconds", lambda: idle[0] if hailo.restarts == 0 else idle[0])
-    monkeypatch.setattr(llm_backend, "hailo_model_loaded", lambda *a, **k: hailo.model == "4B")
-    monkeypatch.setattr(llm_backend, "is_backend_healthy", lambda *a, **k: hailo.alive)
+    monkeypatch.setattr(lb, "hailo_idle_seconds", lambda: idle[0] if hailo.restarts == 0 else idle[0])
+    monkeypatch.setattr(lb, "hailo_model_loaded", lambda *a, **k: hailo.model == "4B")
+    monkeypatch.setattr(lb, "is_backend_healthy", lambda *a, **k: hailo.alive)
 
     def free_npu():
         with stt_lock:          # stt_worker.release 要拿 stt 的鎖 (重啟中 paused 拿著)
             pass
-    monkeypatch.setattr(llm_backend, "_free_npu_for_llm", free_npu)
+    monkeypatch.setattr(lb, "_free_npu_for_llm", free_npu)
 
     class R:
         status_code = 200
@@ -715,7 +721,7 @@ def _refresh_env(monkeypatch, hailo, restart_hold):
     def post(url, json=None, timeout=None):
         hailo.request("keep-warm")
         return R()
-    monkeypatch.setattr(llm_backend.requests, "post", post)
+    monkeypatch.setattr(lb.requests, "post", post)
 
     def restart():
         restart_hold.wait(10)   # 測試控制重啟什麼時候做完
@@ -730,7 +736,7 @@ def _refresh_env(monkeypatch, hailo, restart_hold):
             stt_lock.release()
             return False
     monkeypatch.setattr(stw.stt_worker, "paused", lambda: Paused())
-    return stt_lock, _time
+    return stt_lock, lb
 
 
 @pytest.mark.xfail(strict=True, reason="低2：錄音中續命已通過 /api/ps 檢查、送出前觸發的重啟拿著 stt 鎖 → prewarm 等重啟完才送 → 4B 載回 NPU")
@@ -742,7 +748,7 @@ def test_p2_keep_warm_refresh_races_trigger_restart(monkeypatch):
     ④ 之後載 Whisper 開不了 NPU，整場外語比對都回 None (外語會議換不了字)。期待：最後 NPU 是 Whisper。"""
     hailo = FakeHailo()
     restart_hold = threading.Event()
-    stt_lock, _ = _refresh_env(monkeypatch, hailo, restart_hold)
+    stt_lock, lb = _refresh_env(monkeypatch, hailo, restart_hold)
     rel_done = threading.Event()
 
     def releaser():
@@ -760,7 +766,7 @@ def test_p2_keep_warm_refresh_races_trigger_restart(monkeypatch):
     assert stt_lock.locked()
     # ③ prewarm 在另一條執行緒送 (會卡在 _free_npu_for_llm 等 stt 鎖)
     res = []
-    t_pw = threading.Thread(target=lambda: res.append(llm_backend.prewarm_hailo(wait_ready_sec=5.0, timeout=240.0)), daemon=True)
+    t_pw = threading.Thread(target=lambda: res.append(lb.prewarm_hailo(wait_ready_sec=5.0, timeout=240.0)), daemon=True)
     t_pw.start()
     restart_hold.set()
     assert rel_done.wait(10)
@@ -775,7 +781,7 @@ def test_p2_keep_warm_after_release_does_not_send(monkeypatch):
     hailo = FakeHailo()
     restart_hold = threading.Event()
     restart_hold.set()
-    _refresh_env(monkeypatch, hailo, restart_hold)
+    _, lb = _refresh_env(monkeypatch, hailo, restart_hold)
     assert npu_share.release_llm_for_recording() is True
     assert npu_share.alt_llm_refresh_while_recording(True) is False
 
@@ -785,9 +791,9 @@ def test_p2_keep_warm_gap_window_counts(monkeypatch):
     hailo = FakeHailo()
     restart_hold = threading.Event()
     restart_hold.set()
-    _refresh_env(monkeypatch, hailo, restart_hold)
+    _, lb = _refresh_env(monkeypatch, hailo, restart_hold)
     assert npu_share.alt_llm_refresh_while_recording(True) is True
-    assert llm_backend.prewarm_hailo(wait_ready_sec=5.0) is True     # 先送完 (舊的 hailo-ollama，4B 本來就在)
+    assert lb.prewarm_hailo(wait_ready_sec=5.0) is True     # 先送完 (舊的 hailo-ollama，4B 本來就在)
     assert npu_share.release_llm_for_recording() is True             # 再觸發
     hailo.warm_whisper()
     assert hailo.npu() == "whisper" and hailo.loads_after_restart == 0
@@ -1126,10 +1132,11 @@ def test_p4_llm_must_load_now_before_release_thread_finishes(monkeypatch):
     """提醒：觸發在錄音最後幾秒 (重啟 6.5 s 還沒做完) 時，錄完算 _llm_must_load_now 的當下 npu_llm_released 還沒設、
     _llm_released_at 也還沒更新 → 若 hailo_idle_seconds 很小 (預先整理剛用過) 會回 False (網頁不寫「先載入」、進度估少約 70 s)。"""
     import time as _t
+    lb = importlib.import_module("llm_backend")   # alternate_llm_resident 呼叫時才 import (見 _refresh_env)
     monkeypatch.setattr(npu_share, "shared_group", lambda *a, **k: None)
     monkeypatch.setattr(npu_share, "_llm_released_at", [0.0])
-    monkeypatch.setattr(llm_backend, "HAILO_KEEP_ALIVE", 1800)
-    monkeypatch.setattr(llm_backend, "hailo_idle_seconds", lambda: 30.0)
+    monkeypatch.setattr(lb, "HAILO_KEEP_ALIVE", 1800)
+    monkeypatch.setattr(lb, "hailo_idle_seconds", lambda: 30.0)
     assert mm._llm_must_load_now({}) is False                    # 重啟還沒做完
     monkeypatch.setattr(npu_share, "_llm_released_at", [_t.monotonic()])
     assert mm._llm_must_load_now({}) is True                     # 做完之後
