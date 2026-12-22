@@ -278,23 +278,24 @@ def _paused_guard(g):
 
 @pytest.mark.parametrize("lang_a,lang_b", [("<|en|>", "<|en|>"), ("<|ja|>", "<|en|>"), ("<|ko|>", "<|yue|>"), ("<|en|>", "<|ja|>")],
                          ids=["en_en", "ja_en", "ko_yue", "en_ja"])
-def test_i1_forced_interleave_fires_twice(m, lang_a, lang_b):
-    """A 讀到 _need_fired＝False 後停住、B 趁這時 defer → 回呼被叫 2 次 (check-then-set 沒有鎖)。
-    產品裡 defer 只有切片 worker 一條執行緒呼叫 (見 test_i1_single_caller_static)，所以實際不會發生；兩次的後果見 test_i1_double_fire_harmless。"""
+def test_i1_forced_interleave_fires_once(m, lang_a, lang_b):
+    """A 讀到 _need_fired＝False 後停住、B 趁這時 defer。03265a4：回呼被叫 2 次 (check-then-set 沒有鎖)。
+    PC 12-23 修 (P239 R9)：看了再設在 _need_lock 裡 → B 等 A 放開鎖、看到已觸發 → 只叫 1 次。測試文字改成 ≥4 字 (底噪長度的片只先記下時不觸發)。"""
     G = _paused_guard(m.g)
     guard = G(clock=lambda: 0.0)
     calls = []
     guard.on_first_need = lambda: calls.append(threading.current_thread().name)
-    a = threading.Thread(target=lambda: guard.defer(np.zeros(4), lang_a, "x", {}, early=lang_a != "<|en|>"), name="A")
+    a = threading.Thread(target=lambda: guard.defer(np.zeros(4), lang_a, "first slice text", {}, early=lang_a != "<|en|>"), name="A")
     a.start()
     assert guard.read_a.wait(5)
-    b = threading.Thread(target=lambda: guard.defer(np.zeros(4), lang_b, "y", {}, early=lang_b not in ("<|en|>", "<|yue|>")),
+    b = threading.Thread(target=lambda: guard.defer(np.zeros(4), lang_b, "second slice text", {}, early=lang_b not in ("<|en|>", "<|yue|>")),
                          name="B")
     b.start()
-    b.join(5)
+    b.join(0.5)
     guard.go_a.set()
     a.join(5)
-    assert sorted(calls) == ["A", "B"]
+    b.join(5)
+    assert calls == ["A"]
     assert guard._deferred_total == 2   # 兩片都照記 (記片在鎖裡，不受影響)
 
 
@@ -311,10 +312,10 @@ def test_i1_never_zero_calls(m):
         in_cb.set()
         assert go.wait(5)
     guard.on_first_need = cb
-    a = threading.Thread(target=lambda: guard.defer(np.zeros(4), "<|en|>", "x", {}), name="A")
+    a = threading.Thread(target=lambda: guard.defer(np.zeros(4), "<|en|>", "first slice text", {}), name="A")
     a.start()
     assert in_cb.wait(5)
-    b = threading.Thread(target=lambda: guard.defer(np.zeros(4), "<|ko|>", "y", {}, early=True), name="B")
+    b = threading.Thread(target=lambda: guard.defer(np.zeros(4), "<|ko|>", "second slice text", {}, early=True), name="B")
     b.start()
     b.join(5)
     go.set()
@@ -335,7 +336,7 @@ def test_i1_callback_runs_outside_pending_lock(m):
             guard._pending_lock.release()
         guard.take_pending()   # 回呼裡取片也不會卡死
     guard.on_first_need = cb
-    t = threading.Thread(target=lambda: guard.defer(np.zeros(4), "<|en|>", "x", {}), daemon=True)
+    t = threading.Thread(target=lambda: guard.defer(np.zeros(4), "<|en|>", "first slice text", {}), daemon=True)
     t.start()
     t.join(3)
     assert not t.is_alive() and seen == [True]
@@ -400,8 +401,7 @@ def test_i1_double_fire_harmless(m, mm, monkeypatch):
     _stop(loop, th)
 
 
-@pytest.mark.xfail(strict=True, reason="P240 低1：第一次要比對在錄音最後幾片時，回呼的背景執行緒在錄音結束 (tail_only) 之後照樣卸 LLM "
-                                       "(重啟 hailo-ollama)；_warm_whisper_for_lang_guard 有看 tail_only (P221 #4)，卸 LLM 這步沒有")
+# P240 低1：PC 12-23 修 (lazy_npu_on_first_need 卸 LLM 前看 guard.tail_only)，strict xfail 拿掉
 @pytest.mark.parametrize("lang", L4)
 def test_i1_no_llm_release_after_recording_ended(m, mm, monkeypatch, lang):
     """中文會議最後一片 (tail_only 前) 才第一次標 en／ja／ko → 觸發；取消預先整理要等 (最多 10 s) 的期間錄音結束 (tail_only)。
@@ -422,7 +422,7 @@ def test_i1_no_llm_release_after_recording_ended(m, mm, monkeypatch, lang):
     guard = m.g.ForeignLangGuard(clock=lambda: 0.0)
     guard.on_first_need = mm.lazy_npu_on_first_need(guard, loop, lambda: released.append(guard.tail_only), lambda: task, wait_s=5.0)
     sv_lang = {"zh": "<|en|>", "en": "<|en|>", "ja": "<|ja|>", "ko": "<|ko|>"}[lang]
-    assert guard.defer(np.zeros(4), sv_lang, "x", {}, early=sv_lang != "<|en|>") is True   # 最後一片：觸發
+    assert guard.defer(np.zeros(4), sv_lang, "first slice text", {}, early=sv_lang != "<|en|>") is True   # 最後一片：觸發
     guard.tail_only = True   # 錄音結束 (meeting_minutes 收尾設 tail_only)
     gate.set()
     assert warm_done.wait(5)
@@ -521,7 +521,7 @@ def test_i2_random_whisper_only_after_fire(m, monkeypatch):
         if run.fakes.whisper_calls:
             n_called += 1
             assert run.fires and all(w == "Whisper" for _, w in run.fakes.npu), kinds
-            assert min(run.fakes.whisper_calls) >= run.fires[0][0]
+            # (PC 12-23 P239 低1：底噪長度的片先記下不觸發、觸發後才補比對 → 補比對的片序號可以早於觸發片；每次叫 Whisper 時 NPU 上都是 Whisper 才是不變量)
         n_fired += bool(run.fires)
     assert n_fired >= n_called > 10
 
@@ -550,7 +550,10 @@ def test_i3_chinese_meeting_same_fields(m, monkeypatch, mid, delay):
     """中文會議 (整場 zh、中段一片標 en／中文被標 ko／真英日韓)：兩版欄位相同；5e7488d 在那片才觸發 (之前 LLM 留在 NPU)。"""
     kinds = zh_meeting(mid=mid)
     pre, post = _pair(m, monkeypatch, kinds, delay)
-    assert post.fires and post.fires[0][0] == 12
+    if m.g.need_triggers_npu(K[mid][1]):
+        assert post.fires and post.fires[0][0] == 12
+    else:   # PC 12-23 P239 低1：zh_en「OK」是底噪長度 → 不觸發 (LLM 整場留在 NPU)
+        assert post.fires == []
     assert _fields(post) == _fields(pre)
 
 
@@ -695,7 +698,7 @@ def test_i4_fire_returns_while_worker_blocked(m, mm, monkeypatch):
         guard = m.g.ForeignLangGuard(clock=lambda: 0.0)
         guard.on_first_need = mm.lazy_npu_on_first_need(guard, loop, lambda: gate.wait(5), lambda: None)
         out = []
-        t = threading.Thread(target=lambda: out.append(guard.defer(np.zeros(4), sv_lang, "x", {}, early=sv_lang in ("<|ja|>", "<|ko|>"))),
+        t = threading.Thread(target=lambda: out.append(guard.defer(np.zeros(4), sv_lang, "first slice text", {}, early=sv_lang in ("<|ja|>", "<|ko|>"))),
                              daemon=True)
         t.start()
         t.join(1.0)
@@ -705,21 +708,20 @@ def test_i4_fire_returns_while_worker_blocked(m, mm, monkeypatch):
         _stop(loop, th)
 
 
-def test_i4_premap_task_lambda_error_skips_release(m, mm, monkeypatch):
-    """worker 的 premap_task() 在 try 外：它丟例外時執行緒直接結束、不卸 LLM、不載 Whisper (提醒：產品的 lambda 只讀變數，現在不會丟)。"""
+def test_i4_premap_task_lambda_error_still_releases(m, mm, monkeypatch):
+    """03265a4：worker 的 premap_task() 在 try 外，丟例外時執行緒直接結束、不卸 LLM、不載 Whisper。
+    PC 12-23 修 (P240 R6)：包進 try，拿不到就當沒有 → 照樣卸 LLM、載 Whisper。"""
     loop, th = _loop_thread()
     order = []
 
     def bad():
         raise NameError("premap_alt")
-    monkeypatch.setattr(mm, "_warm_whisper_for_lang_guard", lambda guard: order.append("warm"))
     done = threading.Event()
-    orig = threading.excepthook
-    monkeypatch.setattr(threading, "excepthook", lambda a: (done.set(), None) if a.exc_type is NameError else orig(a))
+    monkeypatch.setattr(mm, "_warm_whisper_for_lang_guard", lambda guard: (order.append("warm"), done.set()))
     fire = mm.lazy_npu_on_first_need(m.g.ForeignLangGuard(clock=lambda: 0.0), loop, lambda: order.append("release"), bad)
     fire()
     assert done.wait(5)
-    assert order == []
+    assert order == ["release", "warm"]
     _stop(loop, th)
 
 
@@ -841,7 +843,8 @@ def test_i5_flag_off_sessions_equal(m, monkeypatch, lang):
             on = _run_timed(m, monkeypatch, kinds, wire=True, delay=d)
             assert off.fires == [] and off.guard.on_first_need is None
             assert _fields(off) == _fields(pre) and off.lag == pre.lag and off.fakes.waits == pre.fakes.waits
-            assert on.fires and _fields(on) == _fields(pre)
+            # PC 12-23 P239 低1：zh_meeting(mid="zh_en") 中段那片寫「OK」(底噪長度) → 不觸發，其他照樣觸發
+            assert (bool(on.fires) or kinds == zh_meeting(mid="zh_en")) and _fields(on) == _fields(pre)
 
 
 def test_i5_main_warm_llm_flag_off(m, mm, monkeypatch):
@@ -852,7 +855,9 @@ def test_i5_main_warm_llm_flag_off(m, mm, monkeypatch):
     assert ast.unparse(body[0]) == "if _next_meeting_keeps_llm():\n    return True"
     assert ast.unparse(body[2]) == "if not LANG_GUARD_LAZY_NPU:\n    return False"
     loop = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == "_alt_llm_keep_warm_loop")
-    assert ast.unparse(loop).count("_next_meeting_warm_llm()") == 2 and "_next_meeting_keeps_llm()" not in ast.unparse(loop)
+    # PC 12-23 修 P239 低2：閒置保溫用 _next_meeting_warm_llm、錄音中續命只看 _next_meeting_keeps_llm (語系自動不續命)
+    assert ast.unparse(loop).count("_next_meeting_warm_llm()") == 1
+    assert "alt_llm_refresh_while_recording(_next_meeting_keeps_llm())" in ast.unparse(loop)
 
 
 def test_i7_refresh_while_recording_after_first_need_static():
