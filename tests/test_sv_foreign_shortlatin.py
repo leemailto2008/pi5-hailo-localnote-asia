@@ -12,6 +12,7 @@ sys.modules.setdefault("config", types.SimpleNamespace(WHISPER_MODEL_SIZE="small
 import stt_worker as stw  # noqa: E402
 import sv_lang_guard as g  # noqa: E402
 import sv_worker as svw  # noqa: E402
+import refine_transcript as rt  # noqa: E402
 import voice_pipeline as vp  # noqa: E402
 
 AUDIO = np.zeros(16000, dtype=np.float32)
@@ -36,6 +37,26 @@ EN_JUNK = "Dsanghma Uangjiatmas, Davidong Jarato and the brusters."
 def test_short_latin_garbage(sv_lang, sv_text, wtext, want):
     assert g.short_latin_garbage(sv_lang, sv_text, wtext) is want
     assert g.replace_ok(sv_lang, sv_text, wtext) is (want or g.whisper_verdict(sv_lang, sv_text, wtext) == "foreign")
+
+
+@pytest.mark.parametrize("sv_lang,sv_text", [("<|ja|>", "あ。"), ("<|ko|>", "음."), ("<|ja|>", "えっと"), ("<|ko|>", "네, 네.")])
+def test_noise_length_sv_text_not_replaced(sv_lang, sv_text):
+    """Mac P238 低1：SenseVoice 只寫 3 個字以內 (sv_is_noise 判底噪的長度) 的片，Whisper 寫「Thank you.」也不換。"""
+    assert not g.short_latin_garbage(sv_lang, sv_text, "Thank you.")
+    assert g.SHORT_LATIN_MIN_SV_CHARS == rt.SV_NOISE_MAX_CHARS + 1
+
+
+@pytest.mark.parametrize("sv_text", ["\uff8a\uff9e\uff72\uff78\uff8a\uff7d\uff8a\uff9e\uff79\uff9e\uff99\uff91\uff7b\uff9d",   # 半形片假名 ﾊﾞｲｸﾊｽﾊﾞｹﾞﾙﾑｻﾝ
+                                     "\u314b\u314b\u314b \u3131\u3134\u3137 ok"])                              # 諺文相容字母 ㅋㅋㅋ ㄱㄴㄷ
+def test_halfwidth_kana_and_compat_jamo_count(sv_text):
+    """Mac P238 R6：半形片假名、諺文相容字母也算假名／諺文。"""
+    assert g.short_latin_garbage("<|ja|>", sv_text, MS_SHORT)
+
+
+def test_multiplication_sign_not_latin():
+    """Mac P238 R7：乘號、除號不是字母，不算拉丁字母。"""
+    assert not g.short_latin_garbage("<|ja|>", JA_JUNK, "\u00d7" * 8)
+    assert not g.short_latin_garbage("<|ja|>", JA_JUNK, "\u00d7\u00f7 Baik ok")
 
 
 def test_long_latin_still_foreign():

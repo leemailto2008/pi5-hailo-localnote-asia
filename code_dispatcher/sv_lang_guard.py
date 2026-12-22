@@ -116,20 +116,28 @@ def whisper_verdict(sv_lang: str, sv_text: str, whisper_text: str) -> Optional[s
 # 12-22 提案 (sv-foreign-shortlatin)：外語會議已成立時，SenseVoice 標日／韓、寫出假名／諺文亂碼，Whisper 寫拉丁字母但不到 3 個詞
 # (whisper_verdict 判「看不出來」，例 藍牙馬來文「バイクはスバゲルムさん。」→ Whisper「Baikla, Sabagerumusana.」) 也換成 Whisper 的字。
 # 只用在換字 (decide 的回傳、錄完補換、名額外補比對)，不投票；外語會議沒成立時不換。真的日／韓文 Whisper 會寫日／韓文，不會走到這裡。
-_KANA_HANGUL_RE = re.compile(r"[぀-ヿ가-힯]")
+# 假名 (平／片假名、片假名音標擴充、半形片假名)、諺文 (音節、Jamo、相容字母)；Mac P238 R6：原本只有平片假名＋諺文音節
+_KANA_HANGUL_RE = re.compile("[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]")
 SHORT_LATIN_MIN_LETTERS = 8
+# SenseVoice 原文去掉標點／空白後至少要有這麼多字 (Mac P238 低1)：3 個字以內是 sv_is_noise 判底噪的長度 (refine_transcript.SV_NOISE_MAX_CHARS)，
+# 那種片 (「あ。」) 提案前不出字；Whisper 對它寫「Thank you.」這類短幻覺時換進去會多插一段字。即時稿、錄完補換、高精度稿都用這個函式，三條路一致。
+SHORT_LATIN_MIN_SV_CHARS = 4
 
 
 def short_latin_garbage(sv_lang: str, sv_text: str, whisper_text: str) -> bool:
-    """SenseVoice 標日／韓、字裡有假名／諺文，Whisper 寫的 (≥ SHORT_LATIN_MIN_LETTERS 個字母、八成以上是拉丁字母) 被 whisper_verdict 判看不出來。"""
-    if sv_lang not in EARLY_DEFER_LANGS or not _KANA_HANGUL_RE.search(sv_text or ""):
+    """SenseVoice 標日／韓、字裡有假名／諺文、去掉標點後 ≥ SHORT_LATIN_MIN_SV_CHARS 個字 (不是底噪長度)，
+    Whisper 寫了 ≥ SHORT_LATIN_MIN_LETTERS 個拉丁字母，但被 whisper_verdict 判看不出來 (不到 3 個詞)。
+    whisper_verdict 是 None 而且字母 ≥ 4 個時，拉丁字母一定已佔八成以上 (不然判 ok)，所以不另外檢查比例 (Mac P238 R7)。"""
+    sv = sv_text or ""
+    if sv_lang not in EARLY_DEFER_LANGS or not _KANA_HANGUL_RE.search(sv):
         return False
-    if whisper_verdict(sv_lang, sv_text, whisper_text) is not None:
+    if len(re.sub(r"[\W_]+", "", sv)) < SHORT_LATIN_MIN_SV_CHARS:
         return False
-    w = whisper_text or ""
-    letters = _LETTER_RE.findall(w)
-    n_latin = len(_LATIN_RE.findall(w))
-    return n_latin >= SHORT_LATIN_MIN_LETTERS and n_latin >= 0.8 * len(letters)
+    if whisper_verdict(sv_lang, sv, whisper_text) is not None:
+        return False
+    # 只數真的字母裡的拉丁字母 (Mac P238 R7：_LATIN_RE 的 À–ɏ 含乘號 ×、除號 ÷)
+    n_latin = sum(1 for ch in _LETTER_RE.findall(whisper_text or "") if _LATIN_RE.match(ch))
+    return n_latin >= SHORT_LATIN_MIN_LETTERS
 
 
 def replace_ok(sv_lang: str, sv_text: str, whisper_text: str) -> bool:

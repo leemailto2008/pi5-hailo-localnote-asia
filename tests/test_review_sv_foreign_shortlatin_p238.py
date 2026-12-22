@@ -23,6 +23,7 @@ decide 的回傳、retro_foreign_segments、refine_whisper_choices 的 short 窗
 """
 import collections
 import random
+import re
 import types
 
 import numpy as np  # noqa: F401
@@ -167,6 +168,9 @@ def test_p1_supported_meeting_output_unchanged(m, monkeypatch, lang):
     assert new.segs == off.segs and new.refine == off.refine == []
     assert new.fakes.whisper_calls == off.fakes.whisper_calls and new.votes == off.votes
     diff_w = [i for i, (a, b) in enumerate(zip(_saved_w(new), _saved_w(off))) if a != b]
+    if lang == "en":   # PC 12-23 修 P238 低1：SenseVoice 原文去標點後 ≤ 3 個字 (「땡큐.」) 不換
+        assert diff_w == [] and _saved_w(new)[0] == (None, None)
+        return
     assert diff_w == [0, 1] and _saved_w(new)[0] == (RT[lang][2], None) and _saved_w(off)[0] == (None, None)
 
 
@@ -182,6 +186,9 @@ def test_p1_misestablished_extra_replacements(m, monkeypatch, lang):
     new, off = _both(m, monkeypatch, kinds)
     d = _diff(new, off)
     assert new.votes == off.votes and new.fakes.whisper_calls == off.fakes.whisper_calls
+    if lang == "en":   # PC 12-23 修 P238 低1：SenseVoice 原文去標點後 ≤ 3 個字 (「땡큐.」) 不換
+        assert d == []
+        return
     assert d == [8, 10, 12]                                   # 第 4 張支援票之後外語模式降下來 (4／8 < 六成)，第 14、16 片不換
     assert all(_segmap(new)[i] == RT[lang][2] for i in d)
     assert not new.fm_end and not off.fm_end
@@ -224,6 +231,9 @@ def test_p2_supported_meeting_with_malay_stretch(m, monkeypatch, lang):
     new, off = _both(m, monkeypatch, kinds)
     d = _diff(new, off)
     assert new.votes == off.votes and new.fakes.whisper_calls == off.fakes.whisper_calls
+    if lang == "en":   # PC 12-23 修 P238 低1：SenseVoice 原文去標點後 ≤ 3 個字 (「땡큐.」) 不換
+        assert d == []
+        return
     assert d == [8 + n_ms, 10 + n_ms]
     assert all(_segmap(new)[i] == RT[lang][2] for i in d)
 
@@ -233,8 +243,7 @@ def test_p2_supported_meeting_with_malay_stretch(m, monkeypatch, lang):
 # =====================================================================================================================
 
 @pytest.mark.parametrize("lang", L3)
-@pytest.mark.xfail(strict=True, reason="P238 低1：SenseVoice 判底噪 (sv_is_noise) 的日／韓標記片，外語模式成立時 decide 回 whisper，"
-                                       "即時稿插進 Whisper 的短幻覺 (Thank you.)；PC 說明第 4 點刻意不讓底噪插回 (insert_foreign_gaps) 用短拉丁字")
+# P238 低1：PC 12-23 修 (short_latin_garbage 要 SenseVoice 原文去標點後 ≥ 4 個字)，strict xfail 拿掉
 def test_p3_noise_slice_not_replaced_by_short_latin(m, monkeypatch, lang):
     kinds = Q._foreign_kinds(lang, n_head=2) + [f"x_n_{lang}", "o_ms"]
     new = _run(m, monkeypatch, kinds)
@@ -242,21 +251,19 @@ def test_p3_noise_slice_not_replaced_by_short_latin(m, monkeypatch, lang):
 
 
 @pytest.mark.parametrize("lang", L3)
-def test_p3_noise_slice_paths_disagree(m, monkeypatch, lang):
-    """同一種底噪片 (SenseVoice「あ。」EMO_UNKNOWN、Whisper「Thank you.」)：
-    - 外語模式成立後才出現 → decide 回 whisper → 即時稿插進「Thank you.」、存檔 use=whisper、高精度稿也選；
-    - 開頭記下、補比對判 None 留 wtext → 錄完 insert_foreign_gaps 只認判外語 → 不插；但高精度稿 (apply_whisper_choices 連底噪片也補回) 選它。
-    off (132a577) 三處都不插。"""
+def test_p3_noise_slice_paths_agree(m, monkeypatch, lang):
+    """同一種底噪片 (SenseVoice「あ。」EMO_UNKNOWN、Whisper「Thank you.」)。0e841b2 三條路不一致 (decide 回 whisper 插進即時稿、
+    開頭記下的留 wtext 被高精度稿選，只有錄完插回不插)；PC 12-23 修 P238 低1 後三條路都不插＝off (132a577)。"""
     kinds = Q._foreign_kinds(lang, n_head=2) + [f"x_n_{lang}", "o_ms"]
     new, off = _both(m, monkeypatch, kinds)
     k = len(kinds) - 2
-    assert _segmap(new).get(k) == THANKS and k not in _segmap(off)
-    assert _saved_w(new)[k] == (THANKS, "whisper") and k in new.refine and k not in off.refine
+    assert k not in _segmap(new) and k not in _segmap(off) and THANKS not in new.segs
+    assert _saved_w(new)[k] == _saved_w(off)[k] and k not in new.refine and k not in off.refine
     kinds2 = [f"x_n_{lang}"] + Q._foreign_kinds(lang, n_head=1)
     new2, off2 = _both(m, monkeypatch, kinds2)
     assert new2.fm_end and 0 not in _segmap(new2) and THANKS not in new2.segs          # 錄完插回：不插
-    assert _saved_w(new2)[0] == (THANKS, None) and _saved_w(off2)[0] == (None, None)
-    assert 0 in new2.refine and 0 not in off2.refine                                    # 高精度稿：選 (補回底噪片)
+    assert _saved_w(new2)[0] == (None, None) == _saved_w(off2)[0]                       # 開頭記下的底噪片不留 wtext
+    assert 0 not in new2.refine and 0 not in off2.refine                                # 高精度稿：不選
 
 
 HALLU_TABLE = [
@@ -270,20 +277,22 @@ HALLU_TABLE = [
 
 @pytest.mark.parametrize("w,n_latin,by_rule,before", HALLU_TABLE, ids=[h[0] for h in HALLU_TABLE])
 def test_p3_common_hallucinations(m, w, n_latin, by_rule, before):
-    """門檻 8 個字母：「Thank you.」剛好 8 個 → 換；3 個詞以上的幻覺提案前就會換 (whisper_verdict 判外語)。"""
+    """門檻 8 個字母：「Thank you.」剛好 8 個 → 換；3 個詞以上的幻覺提案前就會換 (whisper_verdict 判外語)。
+    PC 12-23：SenseVoice 原文 ≤ 3 個字 (「あ。」) 現在一律不換 (P238 低1)，門檻改用 4 個字以上的亂碼「バイクは。」量。"""
     g = m.g
     assert len(g._LATIN_RE.findall(w)) == n_latin
-    assert g.short_latin_garbage("<|ja|>", "あ。", w) is by_rule
-    assert (g.whisper_verdict("<|ja|>", "あ。", w) == "foreign") is before
+    assert g.short_latin_garbage("<|ja|>", "バイクは。", w) is by_rule
+    assert g.short_latin_garbage("<|ja|>", "あ。", w) is False
+    assert (g.whisper_verdict("<|ja|>", "バイクは。", w) == "foreign") is before
 
 
 CHARS = [
     # (id, sv_text, 有沒有算進假名／諺文)
     ("hiragana", "ありがとう", True), ("katakana", "バイク", True), ("hangul_syllable", "감사", True),
-    ("halfwidth_katakana", "\uff8a\uff9e\uff72\uff78", False),     # 半形片假名 (U+FF8A U+FF9E U+FF72 U+FF78，讀音 baiku)
-    ("compat_jamo", "\u314b\u314b", False),                       # 諺文相容字母 U+314B 兩個 (韓文網路的笑聲)
-    ("hangul_jamo", "\u1100\u1161", False),                       # 諺文字母 (Jamo) U+1100＋U+1161
-    ("kata_ext", "\u31f0\u31f1", False),                          # 片假名音標擴充 (U+31F0 U+31F1)
+    ("halfwidth_katakana", "\uff8a\uff9e\uff72\uff78", True),      # 半形片假名 (U+FF8A U+FF9E U+FF72 U+FF78，讀音 baiku)；PC 12-23 P238 R6 起算
+    ("compat_jamo", "\u314b\u314b", True),                        # 諺文相容字母 U+314B 兩個 (韓文網路的笑聲)；同上
+    ("hangul_jamo", "\u1100\u1161", True),                        # 諺文字母 (Jamo) U+1100＋U+1161；同上
+    ("kata_ext", "\u31f0\u31f1", True),                           # 片假名音標擴充 (U+31F0 U+31F1)；同上
     ("kata_middle_dot_only", "A・B", True),                   # 只有片假名中點「・」(U+30FB)：也算假名
     ("prolonged_only", "ー", True),                           # 只有長音「ー」(U+30FC)：也算
     ("kanji_only", "日本語", False),
@@ -292,25 +301,26 @@ CHARS = [
 
 @pytest.mark.parametrize("sv_text,counted", [c[1:] for c in CHARS], ids=[c[0] for c in CHARS])
 def test_p3_kana_hangul_coverage(m, sv_text, counted):
-    """_KANA_HANGUL_RE＝[U+3040–U+30FF, U+AC00–U+D7AF]：半形片假名、諺文相容字母／Jamo、片假名音標擴充不算 (→ 不換＝132a577，不會更差)；
-    片假名中點、長音算。"""
+    """_KANA_HANGUL_RE：PC 12-23 (P238 R6) 起半形片假名、諺文相容字母／Jamo、片假名音標擴充也算；片假名中點、長音照舊算。
+    換不換另外要 SenseVoice 原文去標點後 ≥ 4 個字 (P238 低1)。"""
     g = m.g
     assert bool(g._KANA_HANGUL_RE.search(sv_text)) is counted
-    assert g.short_latin_garbage("<|ja|>", sv_text, "Baikla, Sabagerumusana.") is counted
+    long_enough = len(re.sub(r"[\W_]+", "", sv_text)) >= g.SHORT_LATIN_MIN_SV_CHARS
+    assert g.short_latin_garbage("<|ja|>", sv_text, "Baikla, Sabagerumusana.") is (counted and long_enough)
 
 
 def test_p3_latin_letter_metrics(m):
     """_LATIN_RE 和 _LETTER_RE 的口徑：數字、標點兩邊都不算；帶重音的字母算拉丁；全形拉丁字母算字母但不算拉丁
     (whisper_verdict 當成「其他文字」判外語，提案前就這樣)；乘號 U+00D7、除號 U+00F7 在 _LATIN_RE 的 À-ɏ 範圍裡、但不是字母。"""
     g = m.g
-    assert g.short_latin_garbage("<|ja|>", "あ。", "12345678 90.") is False
-    assert g.short_latin_garbage("<|ja|>", "あ。", "Été déjà.") is False      # 「Été déjà.」7 個字母
-    assert g.short_latin_garbage("<|ja|>", "あ。", "Été déjàs.") is True      # 8 個
+    assert g.short_latin_garbage("<|ja|>", "バイクは。", "12345678 90.") is False
+    assert g.short_latin_garbage("<|ja|>", "バイクは。", "Été déjà.") is False      # 「Été déjà.」7 個字母
+    assert g.short_latin_garbage("<|ja|>", "バイクは。", "Été déjàs.") is True      # 8 個
     fw = "\uff34\uff48\uff41\uff4e\uff4b \uff59\uff4f\uff55"   # 全形拉丁字母 Thank you (U+FF34 起)
-    assert g.whisper_verdict("<|ja|>", "あ。", fw) == "foreign" and g.short_latin_garbage("<|ja|>", "あ。", fw) is False
+    assert g.whisper_verdict("<|ja|>", "バイクは。", fw) == "foreign" and g.short_latin_garbage("<|ja|>", "バイクは。", fw) is False
     times = "\u00d7" * 8                                                                     # 乘號 U+00D7 八個 (不是字母)
     assert g._LETTER_RE.findall(times) == [] and len(g._LATIN_RE.findall(times)) == 8
-    assert g.short_latin_garbage("<|ja|>", "あ。", times) is True                                  # 0 個字母也算「8 個拉丁字母」
+    assert g.short_latin_garbage("<|ja|>", "バイクは。", times) is False   # PC 12-23 P238 R7：只數真的字母 (原本 0 個字母也算 8 個拉丁字母)
 
 
 def _rand_text(rnd):
@@ -319,17 +329,17 @@ def _rand_text(rnd):
 
 
 def test_p3_ratio_clause_never_decides(m):
-    """short_latin_garbage 最後的「n_latin ≥ 0.8 倍字母數」從來不起作用：whisper_verdict 是 None 時，字母 ≥ 4 就已經過了同一個 0.8
-    (不然回 ok)；字母 < 4 時 n_latin ≥ 8 一定 ≥ 0.8 倍字母數。SEED_STR 組隨機字串 (含乘號、全形、泰、西里爾) 驗。"""
+    """short_latin_garbage 原本最後的「n_latin ≥ 0.8 倍字母數」從來不起作用 (whisper_verdict 是 None 時字母 ≥ 4 就已經過了同一個 0.8)。
+    PC 12-23 (P238 R7) 拿掉比例、拉丁字母只數真的字母：等於「whisper_verdict 是 None 且真的拉丁字母 ≥ 8」。SEED_STR 組隨機字串 (含乘號、全形、泰、西里爾) 驗。"""
     g = m.g
     rnd = random.Random(SEED_STR)
     seen = collections.Counter()
     for _ in range(N_STR):
         w = _rand_text(rnd) + rnd.choice(["", " Baikla", " Sabagerumusana"])
         lang = rnd.choice(["<|ja|>", "<|ko|>"])
-        n_latin = len(g._LATIN_RE.findall(w))
-        without = g.whisper_verdict(lang, "あ", w) is None and n_latin >= g.SHORT_LATIN_MIN_LETTERS
-        assert g.short_latin_garbage(lang, "あ", w) is without
+        n_latin = sum(1 for ch in g._LETTER_RE.findall(w) if g._LATIN_RE.match(ch))
+        without = g.whisper_verdict(lang, "バイクは。", w) is None and n_latin >= g.SHORT_LATIN_MIN_LETTERS
+        assert g.short_latin_garbage(lang, "バイクは。", w) is without
         seen[without] += 1
     assert seen[True] > 50 and seen[False] > 50
 
@@ -447,6 +457,9 @@ def test_p5_kept_wtext_used_by_refine_after_late_foreign(m, monkeypatch, lang):
         kinds = [f"x_rt_{lang}"] + ["zh"] * 43 + ["o_de"] * 8      # 英文會議 ok 票會把窗佔掉，這裡用德文片當觸發
     new, off = _both(m, monkeypatch, kinds)
     assert new.fm_end and off.fm_end
+    if lang == "en":   # PC 12-23 修 P238 低1：SenseVoice 原文去標點後 ≤ 3 個字 (「땡큐.」) 不換
+        assert _segmap(new)[0] == _segmap(off)[0] == RT[lang][1] and _diff(new, off) == []
+        return
     assert _segmap(new)[0] == RT[lang][2] and _segmap(off)[0] == RT[lang][1]
     assert 0 in new.refine and 0 not in off.refine
     assert _diff(new, off) == [0]
@@ -460,7 +473,8 @@ def test_p5_kept_wtext_no_effect_without_foreign_mode(m, monkeypatch, lang):
     new, off = _both(m, monkeypatch, kinds)
     assert not new.guard._foreign_on_times
     assert new.segs == off.segs and new.refine == off.refine and new.loc.get("n_gap", 0) == 0
-    assert _saved_w(new)[0] == (RT[lang][2], None) and _saved_w(new)[1] == (THANKS, None)
+    # PC 12-23 修 P238 低1：SenseVoice 原文去標點後 ≤ 3 個字 (「땡큐.」) 不換；底噪片 (x_n「あ。」) 也不留
+    assert _saved_w(new)[0] == ((RT[lang][2] if lang != "en" else None), None) and _saved_w(new)[1] == (None, None)
     assert _saved_w(off)[0] == (None, None) and _saved_w(off)[1] == (None, None)
     g = m.g
     assert not g._foreignish(new.slices[0]) and not g._foreignish(new.slices[1])
