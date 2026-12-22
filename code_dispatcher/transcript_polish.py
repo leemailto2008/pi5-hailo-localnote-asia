@@ -193,6 +193,20 @@ _GLOSSARY_SPLIT_RE = re.compile(r"[\s,，、;；/|｜]+")
 _HANZI_RE = re.compile(r"[一-鿿]")
 
 
+def restore_glossary_tai(text: str, terms: Sequence[str]) -> str:
+    """台灣用字修正一律寫「台」(summary_utils._TW_FIXES 的「臺→台」)；使用者會議詞彙寫「臺」的詞 (例「臺灣大學」) 照詞彙寫回。
+    只換和詞彙一模一樣、只差臺／台的字串；詞彙沒有「臺」時不動。12-22 Mac P235 低2：詞彙把逐字稿換成「臺灣大學」後，
+    紀要 (clean_summary_markdown→to_taiwan_traditional) 與 LLM 潤稿 (_run_fix／_run_rewrite 的輸出轉繁) 又變回「台灣大學」。"""
+    if not text:
+        return text or ""
+    for term in terms:
+        if "臺" in term:
+            variant = term.replace("臺", "台")
+            if variant in text:
+                text = text.replace(variant, term)
+    return text
+
+
 def parse_glossary(raw: Any) -> List[str]:
     """字串（逗號、頓號、分號、空白或換行分隔）或字串清單 → 詞彙清單。只收 2–GLOSSARY_MAX_LEN 個字、全是中文字的詞
     （夾英文或數字的詞不收：拿掉之後剩下的字容易誤改），去重保留順序，最多 GLOSSARY_MAX_TERMS 個。"""
@@ -783,6 +797,8 @@ async def _polish_transcript(
                 parts.append(rest)
                 add_segments(rest, rest)
             break
+        if terms:   # 修正層把詞彙裡的「臺」改成「台」時照詞彙寫回 (P235 低2)
+            new_chunk = restore_glossary_tai(new_chunk, terms)
         parts.append(new_chunk)
         add_segments(chunk, new_chunk)
         if on_progress is not None:

@@ -49,6 +49,7 @@ from live_translate import (LiveTranslator, WhisperLiveTranslator, load_live_tra
                             make_live_translator, LIVE_TRANSLATE_ENGINE,
                             effective_mode as effective_live_translate_mode)
 from meeting_glossary import apply_to_text as apply_meeting_glossary
+from meeting_glossary import restore_tai as restore_glossary_tai
 try:
     # 部署後 hailo_whisper 在 code_dispatcher 底下。NPU 每個切片 (約 6 秒) 已各自修過一次術語，
     # 但「最後總結一下，｜舊一是…」「交給吳｜父裡」這類跨切片的句型要等整份逐字稿接起來才看得到，所以全文再修一次 (規則可重複套用)。
@@ -2426,6 +2427,7 @@ class MeetingJobManager:
                 except Exception as e:  # 只影響下一場載入速度
                     print(f"[MeetingMinutes] Whisper HEF 讀進頁快取沒啟動: {e}")
             raw_markdown = post_process_minutes(raw_markdown, transcript)
+            raw_markdown = restore_glossary_tai(raw_markdown)   # 會議詞彙寫「臺」的詞照詞彙寫回 (P235 低2；不放進 post_process_minutes，replay_diff 照舊)
             minutes_lang = minutes_language(transcript)
             raw_markdown = await self._translate_foreign_minutes_lines(raw_markdown, minutes_lang)
             self.status.summary_stream = localize_minutes(raw_markdown, minutes_lang)
@@ -2531,6 +2533,7 @@ class MeetingJobManager:
             try:
                 transcript, _ = await asyncio.to_thread(apply_meeting_glossary, self.result.transcript)   # 會後才填／改的詞彙，重新整理時也用上
                 raw_markdown = post_process_minutes(await self._generate_summary_llm(transcript, job_id=job_id), transcript)
+                raw_markdown = restore_glossary_tai(raw_markdown)   # 同上 (P235 低2)
                 minutes_lang = minutes_language(transcript)
                 raw_markdown = await self._translate_foreign_minutes_lines(raw_markdown, minutes_lang)
                 self.status.summary_stream = localize_minutes(raw_markdown, minutes_lang)
