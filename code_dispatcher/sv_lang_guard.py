@@ -239,10 +239,14 @@ class ForeignLangGuard:
         # 要比對 (或開頭記下) 的片一定先經過這裡 (voice_pipeline.speech_to_text_live；提案 svauto-lazy-npu)。
         # 底噪長度的片只先記下時不觸發 (P239 低1)，這片要當場叫 Whisper (名額滿或外語模式) 時照樣觸發；
         # 判斷在記片鎖裡、回呼在鎖外叫 (P239 R9／P240)，回 False (呼叫端當場叫 Whisper) 之前一定已觸發。
+        long_enough = need_triggers_npu(sv_text)   # 鎖外算 (鎖內只呼叫不會再拿鎖的東西，P233 R4)
         with self._pending_lock:
-            probe_now = self._deferred_total >= (EARLY_DEFER_MAX if early else DEFER_MAX) or self.foreign_mode()
-            fire = not self.tail_only and (probe_now or need_triggers_npu(sv_text))
-            deferred = not (probe_now or self.tail_only)
+            # 判斷順序同 ⑦：名額 → tail_only → foreign_mode() (P231 R4：停在 foreign_mode() 時 finally 才設 tail_only，這片照樣記下、被 finally 一起取走)
+            full = self._deferred_total >= (EARLY_DEFER_MAX if early else DEFER_MAX)
+            tail = self.tail_only
+            fm = not full and not tail and self.foreign_mode()
+            deferred = not (full or tail or fm)
+            fire = not tail and (full or fm or long_enough)
             if deferred:
                 seq = self._deferred_total   # 這場第幾個記下的片 (0 起)；early 且 ≥ DEFER_MAX＝多記的 (_is_extra)
                 self._deferred_total += 1

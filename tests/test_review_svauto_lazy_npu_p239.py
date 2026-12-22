@@ -295,11 +295,12 @@ def _expected_first_fire(seq, tail):
         if tail is not None and i >= tail:
             return None
         lang, text = K[k][0], K[k][1]
+        early_max = getattr(g, "EARLY_DEFER_MAX", g.DEFER_MAX)   # 疊在 ⑦ 上時開頭標日／韓的名額是 EARLY_DEFER_MAX
         if lang in ("<|en|>", "<|yue|>"):
             if total >= g.DEFER_MAX or g.need_triggers_npu(text):
                 return i
             total += 1
-        elif lang in ("<|ja|>", "<|ko|>") and total < g.DEFER_MAX:
+        elif lang in ("<|ja|>", "<|ko|>") and total < early_max:
             if g.need_triggers_npu(text):
                 return i
             total += 1
