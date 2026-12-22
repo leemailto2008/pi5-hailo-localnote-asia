@@ -72,6 +72,25 @@
   - 已知限制 (沒改)：觸發前 SenseVoice 失敗的片略過 (P239 R1)；閒置保溫在載 4B 時開錄外語會議，外語成立約 88 s (現行約 30 s，P239 R2)；
     觸發後第一次載 Whisper 失敗一次，會在 e2e errors 留一行 (卸 LLM 同時進行；候選優化：同步卸完再載)。
   - Mac 複審 P241 (⑩ c6b4716)／P242 (疊合 92ac400) 進行中。
+- **⑩ 零提前量與 Whisper 重載 (12-23 05:3x–07:4x)**：
+  - .228 v48 疊合 92ac400 全套 15 failed＝PC 改 P240 測試時切片表 X 寫成 K (NameError)，8d12d86 修；PC 全套 8aecb9b 21113 passed。
+  - Mac P241 (⑩，中0／低1／提醒9) 與 P242 (疊合，中0／低1／提醒4) 各自找到同一個根因「零提前量」：
+    - 底噪片只記下、不觸發，卻佔 DEFER_MAX 名額；前兩個要比對的片都是底噪時，觸發延到「同一片就要叫 Whisper」，那時 4B 還在 NPU 上 → 補比對丟票或卡住。
+    - 疊合版另外讓 ⑧ 名額外片的 90 s 時效被吃掉 (延遲 60 s 就沒補上)。
+    - .228 已存 139 份中文場次：底噪用完名額沒觸發 0 份、會觸發的 40 份零提前量 0 份 (`.cc_scratch/verify/quota_noise_count.py`、`zero_lead_count.py`)。
+  - 修法 (Mac 提的 A／B／C 選 C)：用掉最後一個 DEFER_MAX 名額的片不管長度都觸發 (⑩ 9a77894、疊合 ec71602)。
+    - `stt_worker.paused()` 整段拿著 stt 鎖，所以提前一片時叫 Whisper 是排隊等，不丟票。
+    - 卡住模型 (馬來文開頭兩片底噪) 外語模式成立／最大落後：熱 31.9／7.9 s、冷 45.9／21.9 s (bade9d5 26.4／2.4、37.9／13.9；c6b4716 39.9／15.9、53.9／29.9) → 比 bade9d5 晚約 5.5～8 s。
+    - Mac 建議的 keep_overflow 也觸發沒加：名額外的片要先記滿 6 片，記第 2 片時已觸發，那行是死碼。
+    - Mac 的零提前量 strict xfail (P241 4 條、P242 6 條) 翻正；描述修正前行為的 Mac 測試改驗新值 (commit 逐條寫)。
+  - .228 journal 找到觸發時 Whisper 載兩次：回呼裡卸 LLM (另一條執行緒) 和載 Whisper 同時開始。
+    - LLM 本來就不在 NPU 上時，Whisper 先載好又被重啟 hailo-ollama 踢掉重載，約 18 s 才能用 (v46 7 場有 5 場)。
+    - LLM 在 NPU 上時，第一次載入必失敗 (hold warm failed)。
+    - 現行開錄路徑沒有這問題 (16 場都只載一次)。
+    - 修：`_release_llm_for_recording` 回傳執行緒，回呼等它做完 (≤90 s) 再載 (e4571a2)。.228 v51 拿掉 join 的突變被抓到；v52 疊合＋這個修正 .228 全套 20989 passed。
+  - 現在：⑩＝c8b6aff (PC 全套 20244 passed)、疊合＝6a6fd7b (21356 passed)，都 0 failed。Mac P243 (⑩)／P244 (疊合) 複審中。
+  - .228 實測 v54 (疊合 6a6fd7b：全套、7 語言、馬來文開頭兩片底噪新測資 `v1223/ms_noisehead.wav`、zh10 紀要、中途／最後才英文) 與 v53 (等卸完再載的時間) 排在 08:33 分階段後。
+  - 給 Andrew 的組合決定稿 `.cc_scratch/verify/decision_combo_1223.md` (⑦⑧⑨⑩＋①②③)。
 
 ## 12-21（週一）：Mac P228 交叉審修正、閒置保溫失敗的根因 (main eeee8f5，.228 服務 eeee8f5)
 - **Mac P228 (35592bf..c1f307c＋提案 v1) 中 1／低 5／提醒 8**，主線收 低1／低2／低3＋R6 (aeba900／b2ddfa0／7f03c40)，Mac 兩個測試檔 (ca289d8／ffe1482)：
