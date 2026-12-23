@@ -120,7 +120,10 @@
     **語系自動 (產品預設) 的中文會議紀要慢 2.5 倍** (12-23 v43：SV＋auto 225 s vs SV＋zh 89 s；輪流模式開錄就卸 LLM 讓 Whisper 比對外語，錄音中不能預先整理、錄完重載 4B)
     → 提案 ⑩ `proposal/svauto-lazy-npu` (c8b6aff)：第一次真的要比對外語才停預先整理、卸 LLM、等卸完再載 Whisper；底噪 (≤3 字) 只記下不觸發，但用掉最後一個 DEFER_MAX 名額照樣觸發 (Mac P241／P242 零提前量)。
     中文 10 分紀要 225→76 s、外語逐字稿一字不差；`PI5_LANG_GUARD_LAZY_NPU=0` 回到現行。疊在 ⑦⑧⑨ 上的試併分支 `trial/stack-7-8-9-10` (6a6fd7b＋Mac 測試 924e9dc)；
-    Mac P239～P244 審過 (P244 建議採用，P243 待)；給 Andrew 的組合決定稿 `.cc_scratch/verify/decision_combo_1223.md` (⑦⑧⑨⑩＋①②③)。
+    Mac P239～P244 審過 (P244 建議採用，P243 待)；給 Andrew 的組合決定稿 `.cc_scratch/verify/decision_combo_1223.md` (⑦⑧⑨⑩⑪＋①②③)。
+    數位直送 (PipeWire) 的中文會議 SenseVoice 常把幾片國語標 <|yue|> (檔案直送 0 片)，⑩ 會為它卸 LLM (.228 v55 紀要 234 s)
+    → 再疊提案 ⑪ `proposal/svauto-zh-yue-skip` (e1618d7＋Mac 測試 0b364f7)：前 5 片 ≥4 片 zh、文字國語樣 (沒拉丁／假名／諺文／粵語字) 的 yue 片不比對，連續上限 3、最近 8 片最多跳 3；
+    v55 紀要 76 s、7 語言逐字稿一字不差；Mac P245～P247 審過 (P247 建議採用)；`PI5_LANG_GUARD_ZH_YUE_SKIP=0` 關。**測 ⑪ 要用數位直送** (scipy 重取樣做的檔案直送測資不重現)。
     開頭記下的日／韓片補比對判支援時不投票、不留 Whisper 文字 (aeba900，Mac P228 低1)：原本日／韓文會議的支援票稀釋後面一段外語，高精度稿一片都不換。
   - **即時稿 SenseVoice／Qwen3-ASR 某片失敗時不退到 CPU (12-15，`voice_pipeline._live_npu_fallback`)**：原本那片走 `speech_to_text`，NPU 不能用就退到 CPU faster-whisper small；
     輪流模式下即時稿是 SenseVoice／Qwen3-ASR 時 LLM 整場占著 NPU，一定退到 CPU (.229 12-14 阿拉伯文藍牙 30 分 qwen06 有 8 片，同事回報「有 whisper-small、語系混英文」)。
