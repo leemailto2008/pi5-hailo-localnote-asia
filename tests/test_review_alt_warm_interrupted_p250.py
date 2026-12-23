@@ -84,7 +84,7 @@ def _install(monkeypatch, sim, keeps=False):
             raise _Stop()
         sim.t += s
 
-    def prewarm(wait_ready_sec, timeout):
+    def prewarm(wait_ready_sec, timeout, should_abort=None):   # 提案 alt-warm-abort-before-send：模擬「已送出」路徑，不呼叫
         rec = {"i": len(sim.calls), "start": sim.t, "wait": wait_ready_sec, "pause0": main_mod._npu_pause_reason()}
         sim.calls.append(rec)
         dur, ok = sim.script(sim, rec["i"], sim.t)

@@ -43,7 +43,7 @@ def _drive(monkeypatch, pauses, prewarm_results, flip_on_call=None, refresh_ok=F
             return state["pause_override"]
         return pauses[step[0]]
 
-    def prewarm(wait_ready_sec, timeout):
+    def prewarm(wait_ready_sec, timeout, should_abort=None):   # 提案 alt-warm-abort-before-send：模擬「已送出」路徑，不呼叫
         i = len(calls)
         calls.append((step[0], clock[0]))
         if i in flip_on_call:
