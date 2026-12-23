@@ -25,6 +25,7 @@
 """
 import ast
 import asyncio
+import atexit
 import functools
 import importlib.util
 import json
@@ -228,6 +229,34 @@ def _run(m, monkeypatch, kinds, variant="post", times=None, fakes=None, done=Tru
     return run
 
 
+# P248 (Windows 全套卡住)：原本每場 asyncio.run 建一個新迴圈，Windows proactor 建 self-pipe 時用 TCP 模擬 socketpair，
+# 偶爾 accept() 等不到連線就整個卡住 (P247 的隨機序列一次建上千個迴圈)。改成整個行程重用同一個迴圈；每次跑完照 asyncio.run 的做法
+# 取消並收掉留下的 task，迴圈不設成目前執行緒的事件迴圈 (同 asyncio.run 跑完後的狀態)，行程結束時關掉。
+_END_LOOP = []
+
+
+def _close_end_loop():
+    while _END_LOOP:
+        _END_LOOP.pop().close()
+
+
+atexit.register(_close_end_loop)
+
+
+def _run_end(coro):
+    if not _END_LOOP or _END_LOOP[0].is_closed():
+        _END_LOOP[:] = [asyncio.new_event_loop()]
+    loop = _END_LOOP[0]
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        left = [t for t in asyncio.all_tasks(loop) if not t.done()]
+        for t in left:
+            t.cancel()
+        if left:
+            loop.run_until_complete(asyncio.gather(*left, return_exceptions=True))
+
+
 def _end(m, run, done=True, cancel=False, to_thread=None):
     saved, printed = [], []
 
@@ -254,7 +283,7 @@ def _end(m, run, done=True, cancel=False, to_thread=None):
     ns["self"]._thread_cancellation_token = tok   # 12-22 P237 R6：錄完補比對每片之前看 _thread_cancellation_token (同一個 Event 代表兩個 token)
     src, _ = _end_block()
     exec(compile(src, "<meeting_minutes end>", "exec"), ns)
-    loc = asyncio.run(ns["_end"]())
+    loc = _run_end(ns["_end"]())
     ns.update(loc)   # n_gap 等收尾的區域變數 (原始碼裡是同一個函式的區域變數)
     run.n_after_backfill = len(run.fakes.whisper_calls)
     exec(_retro_code(), ns)
