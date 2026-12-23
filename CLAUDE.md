@@ -127,6 +127,12 @@
     USB 實際收音 (GS3 喇叭→USB 麥克風) 30 分也常有 1～2 片 (v58 3 場都有，⑪ 全擋、紀要 58～81 s；沒有 ⑪ 那場卸 LLM 327.7 s)。
     **整包 (⑦⑧⑨⑩⑪＋①②b③) 試併分支 `trial/all-1223`** (頭 ac13af4，本機)：Mac P248～P250 整合複審建議整包採用；期間修了詞彙寫回「臺」跨詞誤換 (`transcript_polish._TAI_WORDS`／`_TAI_RIGHT_WORDS` 查表，查表法的限制在決定稿) 與 ⑩ 帶進來的閒置保溫競爭 (保溫被錄音打斷不退避 600 s；.228 v62b 同一撞法 修正前 225.4 s → 修正後 73.5 s)。
     給 Mac 的補丁 EXPECTED_TREE 一律在線性 patch 鏈上算＋附四個子樹 hash；解測試檔衝突用 `git merge-file` 三方合併。
+    12-24 第一次藍牙實錄 (v63／v64，GS3→耳麥 SV＋auto)：中文 10 分紀要整包 75.6 s vs 現行 228.5 s；外語 2 場平均 wer_num 比現行馬來 −18.4、法 −4.5、西 −0.5、阿 −2.2 點。
+    疊在整包上的兩個候選 (本機、沒合併，說好整包後才接；落地步驟 `.cc_scratch/verify/to_andrew_all1223_landing.md`)：
+    保溫空窗 `proposal/alt-warm-abort-on-all1223` (8f92657：閒置保溫送出前開錄就不送，`prewarm_hailo(should_abort=)`；Mac P251＋0081 抽查收齊)；
+    ⑫ `proposal/sv-nospeech-garble` (74f487b：SenseVoice 標 <|nospeech|> 卻寫 ≥4 字假名／諺文的片當 ja／ko 先記下／留音訊，`PI5_SV_NOSPEECH_AS_JAKO`；
+    v64 藍牙西文那片蓋掉一整句，.228 187 份切片只有 1 片)。
+    Mac 審過的靜態測試會斷言 voice_pipeline 的呼叫寫法與 sv_lang_guard 的行號 (P242／P245～P248)：改這兩個檔先跑它們，新函式放檔尾。
     開頭記下的日／韓片補比對判支援時不投票、不留 Whisper 文字 (aeba900，Mac P228 低1)：原本日／韓文會議的支援票稀釋後面一段外語，高精度稿一片都不換。
   - **即時稿 SenseVoice／Qwen3-ASR 某片失敗時不退到 CPU (12-15，`voice_pipeline._live_npu_fallback`)**：原本那片走 `speech_to_text`，NPU 不能用就退到 CPU faster-whisper small；
     輪流模式下即時稿是 SenseVoice／Qwen3-ASR 時 LLM 整場占著 NPU，一定退到 CPU (.229 12-14 阿拉伯文藍牙 30 分 qwen06 有 8 片，同事回報「有 whisper-small、語系混英文」)。
