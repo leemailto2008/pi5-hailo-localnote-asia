@@ -1972,8 +1972,13 @@ def _alt_llm_keep_warm_loop() -> None:
             else:
                 continue
             t0 = time.time()
-            ok = llm_backend.prewarm_hailo(wait_ready_sec=wait_s, timeout=240.0)
+            # 閒置保溫：開頭判斷閒置之後、真送請求之前開始錄音就不送 (4B 不在錄音中載入；12-24 Mac P250 提醒 3)
+            abort = (lambda: _npu_pause_reason() is not None) if pause is None else None
+            ok = llm_backend.prewarm_hailo(wait_ready_sec=wait_s, timeout=240.0, should_abort=abort)
             took = time.time() - t0
+            if ok is None:   # 沒送：等 hailo-ollama 就緒／放開 NPU 的時候 NPU 開始被用 → 不退避，閒下來再試
+                print(f"[NpuShare] 輪流模式{what}沒送：NPU 開始被用 ({_npu_pause_reason()})，閒下來再試 ({took:.1f} s)", flush=True)
+                continue
             print(f"[NpuShare] 輪流模式{what} {llm_backend.hailo_model()}：{'OK' if ok else '失敗'} ({took:.1f} s)", flush=True)
             now_pause = _npu_pause_reason() if not ok else None
             if not ok and pause is None and now_pause is not None:
