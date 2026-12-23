@@ -42,7 +42,7 @@ BOOLS = (False, True)
 
 # 提案文件 engine_default_proposal.md 的「建議」欄 (選 SenseVoice 時)；auto 不在表上＝照舊 SenseVoice
 PROPOSAL = {"zh": "sensevoice", "en": "sensevoice", "ja": "sensevoice", "yue": "sensevoice",
-            "ko": "whisper", "fr": "qwen06", "es": "qwen06", "ar": "qwen06", "ms": "whisper"}
+            "ko": "qwen06", "fr": "qwen06", "es": "qwen06", "ar": "qwen06", "ms": "whisper"}
 
 # CLAUDE.md 重點十一 Whisper-Medium 即時切片總表 (逐格抄；auto 跟 zh)
 DOC_TABLE = {
@@ -148,7 +148,7 @@ def doc_whisper_m(kind, lang):
 
 # ============================ B：b_engdef (098f627) 依語系的即時稿預設引擎 ============================
 def test_b_table_matches_proposal(b):
-    """提案文件的建議欄：選 SenseVoice 時 韓→Whisper、法西阿→Qwen0.6B，中英日粵馬來 (與 auto) 照舊；其他引擎照選的。"""
+    """提案文件的建議欄：選 SenseVoice 時 韓法西阿→Qwen0.6B (韓文 12-22 P235 中1 從 Whisper 改)，中英日粵馬來 (與 auto) 照舊；其他引擎照選的。"""
     bad = []
     for lang in LANGS:
         got = b.al.live_engine_for("sensevoice", lang)
@@ -197,7 +197,7 @@ def test_b_whisper_cells_in_doc_table(b, lang, src_key):
 
 def test_b_sv_on_bt_off_interplay(b):
     """PC 已知 (commit 訊息)：PI5_LIVE_SV_ON_BT=0 只管 SenseVoice。選 SenseVoice＋法西阿＋藍牙＋關掉 → 裝了 Qwen0.6B 用 Qwen (原本 Whisper)；
-    沒裝 → Whisper。韓文本來就是 Whisper。中英日粵照舊 Whisper。"""
+    沒裝 → Whisper。韓文同法西阿 (12-22 起)。中英日粵照舊 Whisper。"""
     for lang in LANGS:
         for q06 in BOOLS:
             eng = live_cell(b, "sensevoice", lang, "bt", "M", True, q06, True, sv_on_bt=False)["engine"]
@@ -227,13 +227,13 @@ def test_b_qwen_slice_fallback_uses_whisper_rules(b, monkeypatch, lang, src_key)
 def test_b_claude_md_rule_text(b):
     """重點十二的規則說明跟著改了 (文件和程式同一套)。"""
     text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8-sig")
-    assert "SV_LANG_ENGINE" in text and "韓 → Whisper、法西阿 → Qwen3-ASR-0.6B" in text
+    assert "SV_LANG_ENGINE" in text and "韓法西阿 → Qwen3-ASR-0.6B" in text
 
 
 def test_b_refine_ko_no_longer_reuses_live_sensevoice(b, monkeypatch):
-    """提醒 (讀碼)：選 SenseVoice＋韓文 → 即時稿改 Whisper，沒有即時 SenseVoice 切片 (.live_asr.json)；高精度稿預設 SenseVoice
-    → 整份從母帶用 SenseVoice 重新辨識韓文 (原本沿用即時 SenseVoice 的切片)。韓文較準的 Whisper 文字只在即時稿，高精度稿不用。"""
-    seen = _run_refine(b, monkeypatch, rec_lang="ko", live_eng="whisper", pref="sensevoice", rlang="follow", q06=True, q17=True)
+    """提醒 (讀碼)：選 SenseVoice＋韓文 → 即時稿改 Qwen3-ASR-0.6B (12-22 P235 中1 前是 Whisper)，沒有即時 SenseVoice 切片 (.live_asr.json)；
+    高精度稿預設 SenseVoice → 整份從母帶用 SenseVoice 重新辨識韓文 (原本沿用即時 SenseVoice 的切片)。韓文較準的 Qwen 文字只在即時稿，高精度稿不用。"""
+    seen = _run_refine(b, monkeypatch, rec_lang="ko", live_eng="qwen06", pref="sensevoice", rlang="follow", q06=True, q17=True)
     assert seen["engine"] == "sensevoice" and seen["live_slices"] is None and seen["language"] == "ko"
 
 
