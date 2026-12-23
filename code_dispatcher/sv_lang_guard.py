@@ -158,16 +158,23 @@ LAZY_NEED_MIN_CHARS = 4
 ZH_YUE_SKIP = os.environ.get("PI5_LANG_GUARD_ZH_YUE_SKIP", "1").strip().lower() not in ("0", "false", "off", "no")
 ZH_CONTEXT_SLICES = 5
 ZH_CONTEXT_MIN = 4
+# Mac P245 低1：跳過的片改記成 zh 會連鎖 (外語來賓的片全被標 yue、又寫成國語樣亂碼時整段不比對、外語模式永遠不成立)。
+# 連續標 yue 的片最多跳過 ZH_YUE_SKIP_MAX_RUN 片，之後這一串照比對；遇到不是 yue 的片才重新計數。
+# .228 已存 139 份中文場次最長連續國語樣 yue 片：0 片 100 份、1 片 36 份、2 片 3 份 (沒有 ≥4)，上限 3 不會多比對任何一片。
+ZH_YUE_SKIP_MAX_RUN = 3
+# Mac P245 提醒3：SenseVoice 原文是簡體，yue_colloquial.YUE_ONLY_CHARS 是繁體寫法；補簡體「谂」「啰」和「唔」(不改共用的那張表)
+_ZH_YUE_EXTRA_CHARS = "谂啰唔"
+_FULLWIDTH_LATIN_RE = re.compile(r"[\uff21-\uff3a\uff41-\uff5a]")
 
 
 def mandarin_like_yue(sv_text: str) -> bool:
     """標 <|yue|> 的 SenseVoice 文字看起來是國語：有漢字、沒有拉丁字母、沒有假名／諺文 (日文漢字＋假名也有漢字)、
-    沒有粵語專用字 (yue_colloquial.YUE_ONLY_CHARS，加簡體「谂」)。"""
+    沒有粵語專用字 (yue_colloquial.YUE_ONLY_CHARS＋簡體「谂」「啰」和「唔」)。全形拉丁字母也算拉丁 (Mac P245 提醒3)。"""
     from yue_colloquial import YUE_ONLY_CHARS
     t = sv_text or ""
-    if _LATIN_RE.search(t) or _KANA_HANGUL_RE.search(t) or not re.search(r"[\u3400-\u9fff]", t):
+    if _LATIN_RE.search(t) or _FULLWIDTH_LATIN_RE.search(t) or _KANA_HANGUL_RE.search(t) or not re.search(r"[\u3400-\u9fff]", t):
         return False
-    return not any(c in YUE_ONLY_CHARS or c == "谂" for c in t)
+    return not any(c in YUE_ONLY_CHARS or c in _ZH_YUE_EXTRA_CHARS for c in t)
 
 
 def need_triggers_npu(sv_text: str) -> bool:
@@ -185,6 +192,7 @@ class ForeignLangGuard:
         self._recent_langs: deque = deque(maxlen=ZH_CONTEXT_SLICES)
         self._zh_context = False
         self.zh_yue_skipped = 0
+        self._yue_skip_run = 0   # 這一串連續標 yue 的片已經跳過幾片 (Mac P245 低1)
         # 12-19：Whisper 載好了沒 (meeting_minutes 開錄預載 _warm_whisper_for_lang_guard 做完就 set，成功或放棄都 set)。
         # 還沒載好時要比對的片先照用 SenseVoice 的字、記進 _pending (最多 DEFER_MAX 片)，載好後下一個要比對的片先補比對這些
         # (投票＋Whisper 文字給 retro_foreign_segments)。原本第一片同步等 Whisper 載入，英文會議第一段字約 12 s；
@@ -228,6 +236,8 @@ class ForeignLangGuard:
     def should_probe(self, sv_lang: str) -> bool:
         self._zh_context = sum(1 for x in self._recent_langs if x == "<|zh|>") >= ZH_CONTEXT_MIN
         self._recent_langs.append(sv_lang)
+        if sv_lang != "<|yue|>":
+            self._yue_skip_run = 0
         if not ENABLED:
             return False
         if self.foreign_mode():
@@ -248,6 +258,9 @@ class ForeignLangGuard:
         標 <|yue|>、文字看起來是國語的片 → True (不比對、不記片、不觸發)。外語模式成立後、開關關掉時一律 False。"""
         if not (ZH_YUE_SKIP and sv_lang == "<|yue|>" and self._zh_context) or self.foreign_mode() or not mandarin_like_yue(sv_text):
             return False
+        if self._yue_skip_run >= ZH_YUE_SKIP_MAX_RUN:
+            return False   # 這一串已跳過上限片數：之後照比對 (外語來賓被標 yue 時外語模式還能成立)
+        self._yue_skip_run += 1
         self.zh_yue_skipped += 1
         if self._recent_langs:
             self._recent_langs[-1] = "<|zh|>"   # 跳過的片當中文算：連續幾片國語被標 yue 時中文情境不會被吃掉

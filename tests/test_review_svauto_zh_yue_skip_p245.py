@@ -165,16 +165,20 @@ def summary(r):
             "use_w": used_whisper(r), "fm_end": r.fm_end}
 
 
-def model_skips(kinds, rewrite=True, smin=4, nslice=5):
+def model_skips(kinds, rewrite=True, smin=4, nslice=5, maxrun=3):
     """⑪ 的規則照 docstring 自己算一次 (不經產品程式)：這片之前 nslice 片至少 smin 片標 zh、這片標 yue、文字國語樣 → 跳過，
-    跳過的片改記成 zh。只用在外語模式沒成立、沒有 tail_only 的序列。"""
-    recent, out = [], []
+    跳過的片改記成 zh。只用在外語模式沒成立、沒有 tail_only 的序列。
+    PC 12-23 收 P245 低1 的候選修正：連續標 yue 的片最多跳 maxrun 片，遇到不是 yue 的片才重新計數 (maxrun=None＝不限，d0807d0)。"""
+    recent, out, run = [], [], 0
     for i, k in enumerate(kinds):
         lang, text = R.X[k][0], R.X[k][1]
         ctx = sum(1 for x in recent[-nslice:] if x == "<|zh|>") >= smin
         recent.append(lang)
-        if lang == "<|yue|>" and ctx and _mandarin_like_model(text):
+        if lang != "<|yue|>":
+            run = 0
+        if lang == "<|yue|>" and ctx and _mandarin_like_model(text) and (maxrun is None or run < maxrun):
             out.append(i)
+            run += 1
             if rewrite:
                 recent[-1] = "<|zh|>"
     return out
@@ -182,12 +186,12 @@ def model_skips(kinds, rewrite=True, smin=4, nslice=5):
 
 def _mandarin_like_model(t):
     import re
-    if re.search(r"[A-Za-z\u00c0-\u024f\u1e00-\u1eff]", t) or re.search("[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f\uac00-\ud7af"
+    if re.search(r"[A-Za-z\u00c0-\u024f\u1e00-\u1eff\uff21-\uff3a\uff41-\uff5a]", t) or re.search("[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f\uac00-\ud7af"
                                                                            "\u1100-\u11ff\u3130-\u318f]", t):
         return False
     if not re.search("[㐀-鿿]", t):
         return False
-    return not any(c in "嘅咗喺佢哋嘢冇啲嚟嗰咩睇畀啱搵攞諗㗎囉喎嘞噉咁谂" for c in t)
+    return not any(c in "嘅咗喺佢哋嘢冇啲嚟嗰咩睇畀啱搵攞諗㗎囉喎嘞噉咁谂啰唔" for c in t)   # PC 12-23 收提醒3 補「啰」「唔」
 
 
 def _pct(xs):
@@ -198,19 +202,19 @@ def _pct(xs):
 
 
 
-GOLD = {   # 量到的數字 (第一次跑印出、人工看過後釘住)
-    'l1': {'guest_skip_sessions': 121, 'guest_skips': {'n': 121, 'med': 2, 'max': 12}, 'per_f': {'en': [43, 83], 'ms': [22, 86], 'es': [26, 76], 'fr': [30, 75]}, 'old_on': 271, 'new_on': 229, 'never': 44, 'never_pg': {0.2: 1, 0.5: 9, 1.0: 34}, 'same': 160, 'earlier': 13, 'later': {'n': 54, 'med': 1.0, 'max': 7}, 'later_s': {'n': 54, 'med': 6.0, 'max': 42.0}},
+GOLD = {   # 量到的數字 (第一次跑印出、人工看過後釘住；PC 12-23 收 P245 低1 候選修正與提醒3 後重量 l1、chain_*_4／8、x_*_1_10／16)
+    'l1': {'guest_skip_sessions': 121, 'guest_skips': {'n': 121, 'med': 2, 'max': 5}, 'per_f': {'en': [43, 83], 'ms': [22, 86], 'es': [26, 76], 'fr': [30, 75]}, 'old_on': 271, 'new_on': 253, 'never': 20, 'never_pg': {0.2: 1, 0.5: 7, 1.0: 12}, 'same': 160, 'earlier': 13, 'later': {'n': 78, 'med': 2.0, 'max': 6}, 'later_s': {'n': 78, 'med': 12.0, 'max': 36.0}},
     'mix_en': (8, 54.4, 10, 66.4, [6, 8]),
     'mix_ms': (8, 54.4, 11, 72.4, [6, 8, 9]),
     'mix_es': (8, 54.4, 11, 72.4, [6, 7, 9]),
     'mix_fr': (8, 54.4, 10, 66.4, [7, 8]),
     'l2_votes': (['ok', 'ok', 'ok', 'ok'], [], 4, 0),
-    'chain_en_4': (12, None, 10, 6, 6),
-    'chain_en_8': (None, None, 16, 3, 6),
+    'chain_en_4': (12, 10, 10, 6, 6),
+    'chain_en_8': (None, 16, 16, 3, 6),
     'chain_en_12': (None, None, 21, 3, 5),
     'chain_en_20': (None, None, 29, 3, 5),
-    'chain_ms_4': (12, None, 10, 6, 6),
-    'chain_ms_8': (None, None, 16, 3, 6),
+    'chain_ms_4': (12, 10, 10, 6, 6),
+    'chain_ms_8': (None, 16, 16, 3, 6),
     'chain_ms_12': (None, None, 21, 3, 5),
     'chain_ms_20': (None, None, 29, 3, 5),
     'l4': {'r0.05_q0.03': [45, 5, 5, 5, 5, 4, 5, 0], 'r0.05_q0.08': [37, 15, 17, 21, 24, 23, 29, 2], 'r0.05_q0.15': [29, 24, 26, 57, 64, 55, 61, 2], 'r0.15_q0.03': [34, 0, 3, 0, 3, 1, 3, 3], 'r0.15_q0.08': [31, 10, 12, 14, 17, 12, 16, 3], 'r0.15_q0.15': [42, 30, 36, 54, 82, 50, 66, 9], 'r0.3_q0.03': [31, 0, 2, 0, 2, 0, 1, 2], 'r0.3_q0.08': [38, 5, 13, 7, 20, 3, 17, 9], 'r0.3_q0.15': [33, 13, 21, 22, 50, 17, 50, 11]},
@@ -227,15 +231,15 @@ GOLD = {   # 量到的數字 (第一次跑印出、人工看過後釘住)
     'x_ms_4_2': (([6], 10, 4, 4, 4), ([6], 10, 4, 4, 4)),
     'x_es_4_2': (([6], 10, 4, 4, 4), ([6], 10, 4, 4, 4)),
     'x_fr_4_2': (([6], 10, 4, 4, 4), ([6], 10, 4, 4, 4)),
-    'x_ms_1_10': (([6], 8, 1, 2, 2), ([6], 18, 1, 12, 2)),
-    'x_es_1_10': (([6], 8, 1, 2, 2), ([6], 18, 1, 12, 2)),
-    'x_fr_1_10': (([6], 8, 1, 2, 2), ([6], 18, 1, 12, 2)),
+    'x_ms_1_10': (([6], 8, 1, 2, 2), ([6], 11, 1, 5, 2)),
+    'x_es_1_10': (([6], 8, 1, 2, 2), ([6], 11, 1, 5, 2)),
+    'x_fr_1_10': (([6], 8, 1, 2, 2), ([6], 11, 1, 5, 2)),
     'x_ms_4_10': (([6], 10, 4, 4, 4), ([6], 10, 4, 4, 4)),
     'x_es_4_10': (([6], 10, 4, 4, 4), ([6], 10, 4, 4, 4)),
     'x_fr_4_10': (([6], 10, 4, 4, 4), ([6], 10, 4, 4, 4)),
-    'x_ms_1_16': (([6], 8, 1, 2, 2), ([6], 24, 1, 18, 2)),
-    'x_es_1_16': (([6], 8, 1, 2, 2), ([6], 24, 1, 18, 2)),
-    'x_fr_1_16': (([6], 8, 1, 2, 2), ([6], 24, 1, 18, 2)),
+    'x_ms_1_16': (([6], 8, 1, 2, 2), ([6], 11, 1, 5, 2)),
+    'x_es_1_16': (([6], 8, 1, 2, 2), ([6], 11, 1, 5, 2)),
+    'x_fr_1_16': (([6], 8, 1, 2, 2), ([6], 11, 1, 5, 2)),
     'x_ms_4_16': (([6], 10, 4, 4, 4), ([6], 10, 4, 4, 4)),
     'x_es_4_16': (([6], 10, 4, 4, 4), ([6], 10, 4, 4, 4)),
     'x_fr_4_16': (([6], 10, 4, 4, 4), ([6], 10, 4, 4, 4)),
@@ -322,16 +326,16 @@ def test_l1_random_guest_old_vs_new(m, monkeypatch):
 def test_l1_guest_all_mandarin_like_yue_never_detected(m, monkeypatch, F):
     """最短例子 (請看 1、3)：中文會議 6 片 zh 之後，外語來賓 8 片都被標 yue、寫成國語樣亂碼 (沒有拉丁字母)。
     6ad0b3a：來賓第 3 片外語模式成立、6 片換成 Whisper 的字。d0807d0：8 片全跳過 (跳過的片改記成 zh，中文情境一直成立)，
-    整場不比對、外語模式不成立、亂碼留著。"""
+    整場不比對、外語模式不成立、亂碼留著。PC 12-23 收候選修正 (連續最多跳 3 片) 後：只跳來賓前 3 片、第 11 片成立 (＝bounded)。"""
     kinds = ["zh"] * 6 + [f"g_{F}_yg"] * 8
     o, n = _run(m, monkeypatch, kinds, "old"), _run(m, monkeypatch, kinds, "new")
     assert on_idx(o) == 8 and used_whisper(o) == list(range(8, 14))
-    assert n.skipped == list(range(6, 14)) and n.n_live == 0 and on_idx(n) is None
+    assert n.skipped == [6, 7, 8] and on_idx(n) == 11
 
 
-@pytest.mark.xfail(strict=True, reason="P245 低1：國語樣的 <|yue|> 片改記成 zh 會連鎖，外語來賓的片全被標 yue 而且沒有拉丁字母時整段不比對")
 @pytest.mark.parametrize("F", F4)
 def test_l1_guest_all_mandarin_like_yue_detected_eventually(m, monkeypatch, F):
+    # 原 strict xfail「P245 低1」；PC 12-23 收候選修正 (連續標 yue 最多跳 3 片，ZH_YUE_SKIP_MAX_RUN) 後翻正 → 拿掉 xfail
     """同上的序列：來賓 8 片之內外語模式要成立 (晚幾片可以，PC 補充 5 說的「晚幾片成立」)。
     候選修正 (bounded：連續標 yue 的片最多跳過 3 片，之後這一串照比對) 下來賓第 6 片成立 (test_l1_bounded_candidate_flips)。"""
     n = _run(m, monkeypatch, ["zh"] * 6 + [f"g_{F}_yg"] * 8, "new")
@@ -369,10 +373,10 @@ def test_l1_guest_mixed_delay(m, monkeypatch, F):
 
 
 JK = {   # 日／韓文來賓 (中文會議 6 片 zh 之後 4 片)
-    "ja_kanji_yue": (["g_ja_k"] * 4, [6, 7, 8, 9]),     # 只有漢字被標 yue → 被當國語跳過 (Whisper 本來就寫日文、判支援)
+    "ja_kanji_yue": (["g_ja_k"] * 4, [6, 7, 8]),     # 只有漢字被標 yue → 被當國語跳過 (Whisper 本來就寫日文、判支援)；PC 12-23 連續最多跳 3 片
     "ja_kana_yue": (["g_ja_kana"] * 4, []),             # 有假名 → 不跳過
     "ja_label": (["g_ja_ja"] * 4, []),                  # 標 ja → early defer 那條路，⑪ 不管
-    "ko_hanja_yue": (["g_ko_h"] * 4, [6, 7, 8, 9]),     # 韓文寫成漢字被標 yue → 跳過 (Whisper 寫韓文、判支援)
+    "ko_hanja_yue": (["g_ko_h"] * 4, [6, 7, 8]),     # 韓文寫成漢字被標 yue → 跳過 (Whisper 寫韓文、判支援)；PC 12-23 連續最多跳 3 片
     "ko_label": (["g_ko_ko"] * 4, []),
 }
 
@@ -389,7 +393,8 @@ def test_l1_japanese_korean_guest(m, monkeypatch, name):
     if not want:
         assert R._fields(o) == R._fields(n) and o.fires == n.fires
     else:
-        assert all(v == "ok" for v in R._fields(o)["votes"]) and n.n_live == 0 and n.fires == []
+        # PC 12-23 收候選修正後第 4 片照比對 (記下、觸發)，Whisper 寫日／韓文判支援，不投外語票
+        assert all(v == "ok" for v in R._fields(o)["votes"]) and "foreign" not in R._fields(n)["votes"]
 
 
 # =====================================================================================================================
@@ -432,9 +437,8 @@ def test_l3_chain_after_n_mandarin_yue(m, monkeypatch, N, F):
     n = _run(m, monkeypatch, kinds, "new")
     nr = _run(m, monkeypatch, kinds, "norewrite")
     o = _run(m, monkeypatch, kinds, "old")
-    assert n.skipped == list(range(4, 4 + N + 6)) and n.n_live == 0
+    assert n.skipped == [4, 5, 6]   # PC 12-23 收候選修正：連續最多跳 3 片 (原本 N 片＋來賓 6 片全跳)
     assert nr.skipped == [4, 5]
-    assert sum(1 for i in range(4 + N, 4 + N + 6) if n.outs[i].get("wtext")) == 0
     _gold(f"chain_{F}_{N}", (on_idx(o), on_idx(n), on_idx(nr),
                              sum(1 for i in range(4 + N, 4 + N + 6) if o.outs[i].get("wtext")),
                              sum(1 for i in range(4 + N, 4 + N + 6) if nr.outs[i].get("wtext"))))
@@ -644,7 +648,7 @@ def test_x_early_defer_then_skipped_guest(m, monkeypatch, F, nko, ng):
     if nko == 4:
         assert runs["new"].skipped == [] and R._fields(runs["old"]) == R._fields(runs["new"])
     else:
-        assert runs["new"].skipped == list(range(7, 7 + ng))
+        assert runs["new"].skipped == list(range(7, 7 + min(ng, 3)))   # PC 12-23 收候選修正：連續最多跳 3 片
     _gold(f"x_{F}_{nko}_{ng}", tuple(got))
 
 
@@ -664,14 +668,14 @@ def test_x_trigger_moves_when_mandarin_yue_skipped(m, monkeypatch):
 ML = [   # (文字, 期望, 說明)
     ("会議開始。", True, "日文只有漢字 (沒有假名) → 當國語"),
     ("會議開始。", True, "韓文寫成漢字 → 當國語"),
-    ("好啰，我们开始。", True, "簡體「啰」不在 YUE_ONLY_CHARS (只有繁體「囉」)"),
+    ("好啰，我们开始。", False, "簡體「啰」(PC 12-23 收提醒3 補進 _ZH_YUE_EXTRA_CHARS；原本 True)"),
     ("好囉，我們開始。", False, "繁體「囉」在 YUE_ONLY_CHARS"),
     ("佢话唔得。", False, "佢"),
     ("我谂一下先。", False, "只有簡體「谂」(PC 的「我谂你啱」另有「啱」，拿掉「谂」那條抓不到；突變 L04)"),
-    ("唔该你。", True, "「唔」「该」不在 YUE_ONLY_CHARS"),
+    ("唔该你。", False, "「唔」(PC 12-23 收提醒3 補進 _ZH_YUE_EXTRA_CHARS；原本 True)"),
     ("今日我哋傾下。", False, "哋"),
     ("预算3×4。", False, "乘號 × 在 _LATIN_RE 的 À-ɏ 範圍 (P238 R7 記過)"),
-    ("\uff2f\uff2b我们开始。", True, "全形拉丁 \\uff2f\\uff2b 不在 _LATIN_RE"),
+    ("\uff2f\uff2b我们开始。", False, "全形拉丁 (PC 12-23 收提醒3 加 _FULLWIDTH_LATIN_RE；原本 True)"),
     ("䶮䶮。", True, "擴充 A 的漢字 (U+4DAE) 在 \\u3400-\\u9fff 裡，算漢字"),
     ("𠮷野家。", False, "擴充 B 的漢字 (U+20BB7) 不在 \\u3400-\\u9fff；這串只有它和「野家」→ 有漢字 → True? 見下"),
 ]
