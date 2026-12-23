@@ -124,6 +124,9 @@
     數位直送 (PipeWire) 的中文會議 SenseVoice 常把幾片國語標 <|yue|> (檔案直送 0 片)，⑩ 會為它卸 LLM (.228 v55 紀要 234 s)
     → 再疊提案 ⑪ `proposal/svauto-zh-yue-skip` (e1618d7＋Mac 測試 0b364f7)：前 5 片 ≥4 片 zh、文字國語樣 (沒拉丁／假名／諺文／粵語字) 的 yue 片不比對，連續上限 3、最近 8 片最多跳 3；
     v55 紀要 76 s、7 語言逐字稿一字不差；Mac P245～P247 審過 (P247 建議採用)；`PI5_LANG_GUARD_ZH_YUE_SKIP=0` 關。**測 ⑪ 要用數位直送** (scipy 重取樣做的檔案直送測資不重現)。
+    USB 實際收音 (GS3 喇叭→USB 麥克風) 30 分也常有 1～2 片 (v58 3 場都有，⑪ 全擋、紀要 58～81 s；沒有 ⑪ 那場卸 LLM 327.7 s)。
+    **整包 (⑦⑧⑨⑩⑪＋①②b③) 試併分支 `trial/all-1223`** (頭 ac13af4，本機)：Mac P248～P250 整合複審建議整包採用；期間修了詞彙寫回「臺」跨詞誤換 (`transcript_polish._TAI_WORDS`／`_TAI_RIGHT_WORDS` 查表，查表法的限制在決定稿) 與 ⑩ 帶進來的閒置保溫競爭 (保溫被錄音打斷不退避 600 s；.228 v62b 同一撞法 修正前 225.4 s → 修正後 73.5 s)。
+    給 Mac 的補丁 EXPECTED_TREE 一律在線性 patch 鏈上算＋附四個子樹 hash；解測試檔衝突用 `git merge-file` 三方合併。
     開頭記下的日／韓片補比對判支援時不投票、不留 Whisper 文字 (aeba900，Mac P228 低1)：原本日／韓文會議的支援票稀釋後面一段外語，高精度稿一片都不換。
   - **即時稿 SenseVoice／Qwen3-ASR 某片失敗時不退到 CPU (12-15，`voice_pipeline._live_npu_fallback`)**：原本那片走 `speech_to_text`，NPU 不能用就退到 CPU faster-whisper small；
     輪流模式下即時稿是 SenseVoice／Qwen3-ASR 時 LLM 整場占著 NPU，一定退到 CPU (.229 12-14 阿拉伯文藍牙 30 分 qwen06 有 8 片，同事回報「有 whisper-small、語系混英文」)。
