@@ -1974,11 +1974,14 @@ def _alt_llm_keep_warm_loop() -> None:
             ok = llm_backend.prewarm_hailo(wait_ready_sec=wait_s, timeout=240.0)
             took = time.time() - t0
             print(f"[NpuShare] 輪流模式{what} {llm_backend.hailo_model()}：{'OK' if ok else '失敗'} ({took:.1f} s)", flush=True)
-            if not ok and pause != "recording" and _npu_pause_reason() == "recording":
+            now_pause = _npu_pause_reason() if not ok else None
+            if not ok and pause is None and now_pause is not None:
                 # 12-24 (.228 v60)：閒置保溫載 4B 時剛好開始錄音、被錄音觸發的重啟 (外語片卸 LLM) 打斷，不是 hailo-ollama 壞掉 →
-                # 不退避，錄音結束後下一次檢查就重載。原本 ALT_WARM_FAIL_BACKOFF_S 內不再試，再下一場開錄時 LLM 不在、
+                # 不退避，NPU 閒下來後下一次檢查就重載。原本 ALT_WARM_FAIL_BACKOFF_S 內不再試，再下一場開錄時 LLM 不在、
                 # 錄音中不能預先整理 (zh10 紀要 226 s，v54 同條件 76 s)。90d1718 沒有這條路 (SenseVoice＋語系自動不保溫)。
-                print("[NpuShare] 輪流模式閒置保溫被錄音打斷：錄完再試 (不退避)", flush=True)
+                # 判斷：開始時完全閒置 (pause 是 None)、失敗時 NPU 正被用 (錄音中、錄完整理中 stt／summary、重置中) — 很短的錄音在
+                # 失敗前已結束 (狀態變整理中) 也算 (Mac P250 前自查)；整場連紀要都在一次 prewarm 內做完才會被當真失敗。
+                print(f"[NpuShare] 輪流模式閒置保溫被打斷 ({now_pause})：閒下來再試 (不退避)", flush=True)
             elif not ok:
                 retry_at = time.monotonic() + npu_share.ALT_WARM_FAIL_BACKOFF_S
             elif pause != "recording":   # 閒置保溫是載入 4B 的話，把被擠掉的 Whisper HEF 讀回頁快取 (開始錄音就停)
