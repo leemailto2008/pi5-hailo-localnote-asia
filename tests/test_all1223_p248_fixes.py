@@ -56,6 +56,39 @@ def test_restore_keeps_legit(text, terms, want):
     assert tp.restore_glossary_tai(text, terms) == want
 
 
+@pytest.mark.parametrize("text,terms,want", [
+    # 詞尾「臺」、右邊和下一字組成常見「台X」詞 → 不寫回 (12-23 P249 前 PC 自查)
+    ("南台灣的客戶很多", ["南臺"], "南台灣的客戶很多"),
+    ("提高台階的高度", ["高臺"], "提高台階的高度"),
+    ("電視台詞的版權", ["電視臺"], "電視台詞的版權"),
+    ("南台湾の顧客が多い。", ["南臺"], "南台湾の顧客が多い。"),
+    ("Sales in 南台灣 grew", ["南臺"], "Sales in 南台灣 grew"),
+    # 詞彙最後兩字本身就是常見「…台」詞：台屬於詞彙，右邊是什麼都照寫回
+    ("櫃台上放著樣品", ["櫃臺"], "櫃臺上放著樣品"),
+    ("這個平台幣別要統一", ["平臺"], "這個平臺幣別要統一"),
+    # 詞尾「臺」、右邊不是常見「台X」詞或在句尾 → 照寫回
+    ("南台科大的老師", ["南臺"], "南臺科大的老師"),
+    ("上了高台", ["高臺"], "上了高臺"),
+    ("華視電視台的記者", ["電視臺"], "華視電視臺的記者"),
+])
+def test_restore_right_neighbor(text, terms, want):
+    assert tp.restore_glossary_tai(text, terms) == want
+
+
+@pytest.mark.parametrize("text,terms,want", [
+    # 詞彙有兩個「臺」：整個詞一起寫回；左邊只看第一個「台」在詞首時
+    ("台灣台中分公司", ["臺灣臺中"], "臺灣臺中分公司"),
+    ("台北台中台南", ["臺北臺中"], "臺北臺中台南"),
+    ("在平台灣台中分公司", ["臺灣臺中"], "在平台灣台中分公司"),
+    ("台中支店と台灣台中分公司", ["臺灣臺中", "臺中"], "臺中支店と臺灣臺中分公司"),
+    # 兩個「臺」又以「臺」結尾：右邊看最後一個「台」
+    ("台灣電視台詞的版權", ["臺灣電視臺"], "台灣電視台詞的版權"),
+    ("台灣電視台的記者", ["臺灣電視臺"], "臺灣電視臺的記者"),
+])
+def test_restore_two_tai_in_term(text, terms, want):
+    assert tp.restore_glossary_tai(text, terms) == want
+
+
 def test_restore_no_tai_term_or_empty():
     assert tp.restore_glossary_tai("平台中", ["台揚通訊"]) == "平台中"
     assert tp.restore_glossary_tai("", ["臺中"]) == ""
