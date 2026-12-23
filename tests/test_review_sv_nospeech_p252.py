@@ -214,7 +214,8 @@ def test_stored_label_and_v65_variant_equivalent(m, monkeypatch, kinds, variant)
 def test_voice_pipeline_uses_guard_lang_only_for_early_and_keep():
     """0082 的寫法：guard_lang 只在 early(g_lang)、keep(…, g_lang, …) 兩處用；其他呼叫照舊傳 res.get("lang", "")。"""
     src = R.VP_SRC if hasattr(R, "VP_SRC") else (T.CD / "voice_pipeline.py").read_text(encoding="utf-8")
-    assert src.count("guard_lang(") == 1 and src.count("g_lang") == 3
+    # Mac P253 低1 (0086)：import 搬進 if lang_guard is not None，多一行先設原標記 → g_lang 出現 5 次 (原本 3 次)
+    assert src.count("guard_lang(") == 1 and src.count("g_lang") == 5
     assert "early(g_lang)" in src and "keep(audio_np, g_lang, res.get(\"raw_text\", \"\"), sv_out)" in src
     assert "defer(audio_np, res.get(\"lang\", \"\"), res.get(\"raw_text\", \"\"), sv_out, early=True)" in src
     assert "lang_guard.should_probe(res.get(\"lang\", \"\"))" in src

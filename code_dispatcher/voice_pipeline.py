@@ -1070,11 +1070,15 @@ def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: 
         else:
             if sv_out is not None:
                 sv_out.update(res)
-            from sv_lang_guard import guard_lang
             # 候選 ⑫：要不要先記下 (early)、名額外留音訊 (keep) 看的語言標記 (nospeech＋假名／諺文亂碼 → ja／ko)。
             # 其他呼叫照舊用 SenseVoice 原標記：should_probe 對 nospeech 與 ja 一樣回 False，zh_yue_skip／比對分支只在標 en／yue 時走到；
             # 先記下時存原標記也等價 (存下的標記只流進 whisper_verdict (只分 en) 與 short_latin_garbage (自己會換))。
-            g_lang = guard_lang(res.get("lang", ""), res.get("raw_text", ""))
+            # import 放在 lang_guard 判斷裡 (Mac P253 低1)：語系固定 (沒有 guard) 的場次用不到，只換 voice_pipeline.py、
+            # sv_lang_guard.py 還是舊版時不會每片 ImportError (原本整場即時稿空白)。部署時兩個檔仍要一起換。
+            g_lang = res.get("lang", "")
+            if lang_guard is not None:
+                from sv_lang_guard import guard_lang
+                g_lang = guard_lang(g_lang, res.get("raw_text", ""))
             defer = getattr(lang_guard, "defer", None)   # 只有 ForeignLangGuard 有 (測試的簡化 guard 沒有＝照原本當場比對)
             early = getattr(lang_guard, "wants_early_defer", None)
             # should_probe 有計數的副作用 (英文會議每 OK_PROBE_EVERY 片比對一次)，每片只呼叫一次

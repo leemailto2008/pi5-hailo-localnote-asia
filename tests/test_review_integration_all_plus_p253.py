@@ -656,8 +656,7 @@ def _one_slice(m, monkeypatch, kind, guard, language="auto"):
     return m.vp.speech_to_text_live(audio, "sensevoice", info_out={}, sv_out={}, lang_guard=guard, language=language)
 
 
-@pytest.mark.xfail(strict=True, reason="P253 低1：import guard_lang 放在 lang_guard 判斷之前，語系固定 (沒有 guard) 的 SenseVoice 切片也要它")
-@pytest.mark.parametrize("language", ["zh", "ja"])
+@pytest.mark.parametrize("language", ["zh", "ja"])   # P253 低1 已修 (0086：import 搬進 if lang_guard is not None)，strict xfail 拿掉
 def test_s5_new_vp_old_guard_fixed_language_still_transcribes(m, monkeypatch, language):
     """新 voice_pipeline＋舊 sv_lang_guard、語系固定 (lang_guard 是 None，用不到 guard_lang)：期望照出 SenseVoice 的字。
     現況每片 ImportError、整場即時稿空白 (只換一個檔時)。"""
