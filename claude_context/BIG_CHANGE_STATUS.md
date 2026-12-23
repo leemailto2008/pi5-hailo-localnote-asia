@@ -49,7 +49,22 @@
     - 突變 N1～N6 全抓到。
     - 全套 22047 passed／0 failed。
     - v65 檔案直送 SV＋auto 7 語言逐字稿＝v60 一字不差。
-  - Mac 補丁 0082 (鏈 c1c66c3 → f83715e) 備好，建議和保溫提案一起等下一批再送。說明 `.cc_scratch/verify/sv_nospeech_garble_note.md`。
+  - Mac 補丁 0082 (鏈 c1c66c3 → f83715e)。說明 `.cc_scratch/verify/sv_nospeech_garble_note.md`。
+  - Mac dr 審前提點：條件比描述寬 (1 個假名就換) → 收緊成假名／諺文佔去掉標點後字數一半以上 (ccf260e＝0083)。
+  - **Mac P252：0082＋0083 建議一起收，低優先** (0 中 0 低 6 提醒)。agy 測試 63 條 (a7c6e6f)。
+    08fcd31 (0084) 改正註解、把提醒 ①②⑤ 列成已知限制、補邊界測試。.228 全套 22121 passed／0 failed，突變 10/10。
+    Mac dr 抽查 0084 可以收。
+  - 半形片假名改成跳脫寫法 (5b71b39＝0085，鏈 88e90af → c0d911b)，下一版一起交。
+- **v66 (06:00～06:30)：藍牙西文交錯 A／B** (S W W S)：整疊 ⑦⑧⑨ 7.41%、整包＋⑫ 5.52% (2 場平均 wer_num)。
+  → 整包西文不比整疊差，v63／v64 和 v42 的差距是單場起伏，不是 ⑩。
+  - 兩邊各掉一次第 2 句：那片 SenseVoice 判 nospeech 只寫「.」，補比對的 Whisper 也回空字串。
+  - 三份母帶那段都是 −13～−16 dBFS，所以不是小聲。原因待查 (下一步：離線重送 Whisper 看閘門)。
+- **整合分支 `trial/all-1223-plus`** (wt_plus，頭 1ad6d11＝ac13af4＋保溫空窗 B＋⑫＋0085；Mac 鏈 88e90af 的子樹＝27a5780)：
+  - **Mac P253 整合複審** 06:53 派 agy (Opus high，期限 10:30；題目 `.cc_scratch/mac_tasks_1224a.md`)。
+  - .228 v67 (27a5780) 整合樹全套 22162 passed／2 failed。2 條是讀 CLAUDE.md 的測試：部署包沒帶 CLAUDE.md，測試樹用到舊版。
+    換上 27a5780 的 CLAUDE.md 後，這兩個檔 195 passed。
+  - v67 實機 (部署 27a5780)：檔案直送 SV＋auto 7 語言逐字稿全部＝v60。中文 10 分紀要 74.7 s、cer_num 1.16%，錄音中預先整理 1 段。
+  - Windows 全套 (07:45 拿到 L1 鎖)：整合分支 1ad6d11 22296 passed／0 failed、保溫 B 分支 8f92657 22193 passed／0 failed，都沒卡。
 - **落地步驟稿** `.cc_scratch/verify/to_andrew_all1223_landing.md` (只寫沒做)：
   - `--no-ff` 合併、不壓 commit；merge-tree 無衝突 (tree 782564e)。
   - 推之前跑全套＋部署＋實機檢查表；推送照 relay → GitLab → GitHub。
