@@ -19,7 +19,9 @@
     - 第一版 164a72b 在 .228 有 3 條 P251 測試失敗：它們精確斷言 should_abort 的呼叫順序。0081 照新順序改這 3 條 (意圖不變)，並新增「一開始就放棄 → 不放開 NPU」。
     - EXPECTED_TREE c1c66c3 (第一版的 c87542f 作廢)。
     - .228 驗證：相關 12 檔 694 passed；突變 W1～W6 6/6 抓到、對照組漏網；全套 22061 passed／0 failed (＝ac13af4 22018＋新測試 43)。
-    - PC Windows 全套沒跑：L1 鎖被 co-sim 占。
+    - PC Windows 全套沒跑：L1 鎖被 co-sim 占 (背景每 10 分試一次)。
+    - **Mac dr 抽查 0081 可以收**：tree 和四子樹對上；P251 檔的修改是跟著修正改、不算改弱；Mac 全套 0 failed／21977 passed；
+      拿掉放開前的檢查 5 條失敗、拿掉放開後的 9 條失敗。保溫空窗提案 (0079／0080／P251／0081) 複審收齊。
   - 說明 `.cc_scratch/verify/alt_warm_abort_before_send.md`。
 - **整包試併頭 ac13af4 第一次藍牙實錄 (v63，GS3→耳麥，SV＋auto)**：
   - A zh10：紀要 75.6 s、錄音中預先整理 1 段＋沿用、cer_num 1.26%、到達 100.0%、errors 0；切片 zh 92／en 1，沒卸 LLM、0 片 yue。
@@ -32,6 +34,22 @@
     - 4 場諺文／假名都是 0，到達 99.7～100%。
     - wer_num (整包／現行 v40／整疊 v42，都取第 1 場)：馬來 15.32／39.52／25.40、法 11.15／16.03／9.41、西 5.86／5.52／2.76、阿 27.07／33.62／25.33%。
     - 西／法比 v42 多的錯逐詞比過，分散全文、有好有壞、沒掉段，判斷是 Whisper 藍牙單場起伏。
+- **v64 (04:15～04:30)：整包外語第 2 輪** (藍牙，各 1 場；和 v63 合成每語言 2 場)：
+  - 2 場平均 wer_num 整包／現行 v40／整疊 v42：馬來 19.15／37.50／24.39、法 9.23／13.76／9.75、西 6.38／6.90／3.79、阿 27.94／30.13／28.61%。比現行四種都變好。
+  - 西文第 2 場留 7 個假名「ネモズバリをテ」、蓋掉一整句：SenseVoice 標 `<|nospeech|>` 卻寫假名亂碼，不當場比對也不先記下、又超過底噪長度 3 字。
+    現行就有的漏洞；.228 187 份切片紀錄只有這 1 片 (`.cc_scratch/verify/nospeech_text_scan.py`)。其他差異分散全文、有好有壞 (藍牙單場起伏)。
+  - 阿拉伯第 2 場撞上閒置保溫 (P239 R2：兩場只隔 30 s，重啟 hailo-ollama 63.9 s，外語會議 +93 s 才成立)，那場不乾淨；保溫失敗那行被 e2e 記成 1 筆 error。
+- **候選 ⑫ `proposal/sv-nospeech-garble`** (74f487b，疊在 ac13af4，沒併進去)：
+  - 修法：`sv_lang_guard.guard_lang` 把 nospeech＋≥4 字假名／諺文換成 ja／ko；voice_pipeline 只在「要不要先記下」「名額外留音訊」兩處用，
+    short_latin_garbage 的條件也先換。開關 `PI5_SV_NOSPEECH_AS_JAKO`。
+  - 第一版把所有呼叫都換，Mac P242／P245～P248 的 5 條靜態測試失敗 (斷言呼叫寫法與行號)。
+    縮小後只動那兩處 (其他呼叫對 nospeech 與 ja 結果相同)；guard_lang 放檔尾，class 行號不動。
+  - 驗證 (.228)：
+    - 新測試 29 條：v64 重現，以及 9 組「＝同文字 ja／ko 片」等價。
+    - 突變 N1～N6 全抓到。
+    - 全套 22047 passed／0 failed。
+    - v65 檔案直送 SV＋auto 7 語言逐字稿＝v60 一字不差。
+  - Mac 補丁 0082 (鏈 c1c66c3 → f83715e) 備好，建議和保溫提案一起等下一批再送。說明 `.cc_scratch/verify/sv_nospeech_garble_note.md`。
 - **落地步驟稿** `.cc_scratch/verify/to_andrew_all1223_landing.md` (只寫沒做)：
   - `--no-ff` 合併、不壓 commit；merge-tree 無衝突 (tree 782564e)。
   - 推之前跑全套＋部署＋實機檢查表；推送照 relay → GitLab → GitHub。
