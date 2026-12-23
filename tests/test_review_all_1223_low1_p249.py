@@ -164,8 +164,7 @@ KAN = [
 ]
 
 
-@pytest.mark.xfail(strict=True, reason="P249 低1：0071 把「看台」加進 _TAI_WORDS (transcript_polish.py:198-199)，"
-                                       "「看台北／看台灣／看台中」(動詞「看」＋地名) 的「台」被當成「看台」不寫回；0071 前會寫回")
+# P249 低1：12-24 localnote@pc 已修 (拿掉看台／台上／台下)，strict xfail 拿掉
 @pytest.mark.parametrize("text,terms,want", [c[1:] for c in KAN], ids=[c[0] for c in KAN])
 def test_kan_plus_place_written_back(text, terms, want):
     assert tp.restore_glossary_tai(text, terms) == want
@@ -184,7 +183,9 @@ RIGHT_CASES = [
     ("ja", "南台湾の顧客と南台の先生", ["南臺"], "南台湾の顧客と南臺の先生"),
     ("ko", "남부 南台灣 고객, 南台 동문", ["南臺"], "남부 南台灣 고객, 南臺 동문"),
     ("en", "Sales in 南台灣 and 南台 grew", ["南臺"], "Sales in 南台灣 and 南臺 grew"),
-    ("two_last", "台灣電視台詞和台灣電視台的記者", ["臺灣電視臺"], "台灣電視台詞和臺灣電視臺的記者"),
+    # 12-24 localnote@pc：0075 把「視台」收進 _TAI_WORDS 後，詞彙「臺灣電視臺」詞尾的台屬於詞彙本身 → 「電視台詞」也照寫回
+    # (「電視台詞」兩種讀法都通，mac dr 建議列已知限制；P249 寫這條時是 0073 的狀態)
+    ("two_last", "台灣電視台詞和台灣電視台的記者", ["臺灣電視臺"], "臺灣電視臺詞和臺灣電視臺的記者"),
     ("two_first", "平台灣台中分公司和台灣台中", ["臺灣臺中"], "平台灣台中分公司和臺灣臺中"),
     ("left_right", "平台南台灣", ["臺南臺"], "平台南台灣"),
     ("own_word", "櫃台上、櫃台灣", ["櫃臺"], "櫃臺上、櫃臺灣"),
@@ -210,8 +211,7 @@ UPDOWN = [
 
 
 @needs_right
-@pytest.mark.xfail(strict=True, reason="P249 低2：0073 的 _TAI_RIGHT_WORDS 有「台上」「台下」(transcript_polish.py:202-203)，"
-                                       "詞彙以「臺」結尾 (電視臺、高臺) 時「電視台下午」「高台上」也不寫回；0073 前會寫回")
+# P249 低2：12-24 localnote@pc 已修 (拿掉看台／台上／台下)，strict xfail 拿掉
 @pytest.mark.parametrize("text,terms,want", [c[1:] for c in UPDOWN], ids=[c[0] for c in UPDOWN])
 def test_updown_after_term_written_back(text, terms, want):
     assert tp.restore_glossary_tai(text, terms) == want
