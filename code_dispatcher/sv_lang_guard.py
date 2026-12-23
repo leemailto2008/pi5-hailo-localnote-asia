@@ -541,17 +541,21 @@ def pseudo_tokens(text: str, start: float, end: float):
 # 換成 ja／ko 之後，先記下、名額外留音訊、短拉丁換字、日／韓片判支援不投票都照現有規則；日／韓／中文會議記下的片不會叫 Whisper。
 # 底噪長度 (去掉標點後 < SHORT_LATIN_MIN_SV_CHARS 字) 與沒有假名／諺文的片照舊。PI5_SV_NOSPEECH_AS_JAKO=0／false／off／no 關。
 NOSPEECH_AS_JAKO = os.environ.get("PI5_SV_NOSPEECH_AS_JAKO", "1").strip().lower() not in ("0", "false", "off", "no")
+# 假名／諺文要佔去掉標點後字數的一半以上 (Mac dr P252 前提點 1)：v64 那片「ネモズバリをテ」7/7、同場標 ko 的亂碼 8/8；
+# 「中文中文の」(1/5)、「helloの」(1/6) 這種中文／英文句子夾一個假名的不換 (不然中文／英文會議多佔先記名額，用掉最後一個 DEFER_MAX 名額還會觸發 ⑩ 卸 LLM)。
+NOSPEECH_GARBLE_MIN_RATIO = 0.5
 _KANA_RE = re.compile("[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f]")   # _KANA_HANGUL_RE 的假名那幾段
 
 
 def guard_lang(sv_lang: str, sv_text: str) -> str:
-    """給外語比對用的語言標記：<|nospeech|> 而文字有假名／諺文、去掉標點後 ≥ SHORT_LATIN_MIN_SV_CHARS 字 → <|ja|> (假名多) 或 <|ko|>；其他照原樣。
+    """給外語比對用的語言標記：<|nospeech|>、去掉標點後 ≥ SHORT_LATIN_MIN_SV_CHARS 字、假名／諺文佔一半以上 (NOSPEECH_GARBLE_MIN_RATIO)
+    → <|ja|> (假名多) 或 <|ko|>；其他照原樣。
     用在 voice_pipeline 的「要不要先記下」「名額外留音訊」與 short_latin_garbage (錄完補換、高精度稿讀切片紀錄的原標記 nospeech)。
     放在檔案最後：class ForeignLangGuard 的行號不動 (Mac P247 test_s1_counter_sites_static 斷言行號)。"""
     if not NOSPEECH_AS_JAKO or sv_lang != "<|nospeech|>":
         return sv_lang
-    sv = sv_text or ""
-    garble = len(_KANA_HANGUL_RE.findall(sv))
-    if not garble or len(re.sub(r"[\W_]+", "", sv)) < SHORT_LATIN_MIN_SV_CHARS:
+    core = re.sub(r"[\W_]+", "", sv_text or "")
+    garble = len(_KANA_HANGUL_RE.findall(core))
+    if len(core) < SHORT_LATIN_MIN_SV_CHARS or garble < NOSPEECH_GARBLE_MIN_RATIO * len(core):
         return sv_lang
-    return "<|ja|>" if 2 * len(_KANA_RE.findall(sv)) >= garble else "<|ko|>"
+    return "<|ja|>" if 2 * len(_KANA_RE.findall(core)) >= garble else "<|ko|>"

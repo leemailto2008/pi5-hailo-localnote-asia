@@ -31,6 +31,7 @@ EXTRA = {
     "jx_ja": ("<|ja|>", JA_REAL, JA_REAL, T.UNK),
     "ns_short": ("<|nospeech|>", "ネ.", T.ES_WH, T.UNK),       # 底噪長度：照舊略過
     "ns_zh": ("<|nospeech|>", "あのですね", None, T.UNK),      # 中文會議裡的假名雜訊 (Whisper 寫中文)
+    "ns_zhmix": ("<|nospeech|>", "我們下週二再開會の", None, T.UNK),   # 中文句子夾一個假名 (1/9)：不換
     "jx_zh": ("<|ja|>", "あのですね", None, T.UNK),
 }
 KANA_HANGUL = re.compile("[぀-ヿ가-힯]")
@@ -57,6 +58,11 @@ def _run(m, monkeypatch, seq, on=True):
     ("<|nospeech|>", "ネ.", "<|nospeech|>"),                  # 底噪長度
     ("<|nospeech|>", "ネモ。", "<|nospeech|>"),               # 去掉標點後 2 字
     ("<|nospeech|>", "嗯那個就是", "<|nospeech|>"),            # 中文字 (沒有假名／諺文)
+    ("<|nospeech|>", "中文中文の", "<|nospeech|>"),            # 假名不到一半 (1/5，Mac dr P252 前提點 1)
+    ("<|nospeech|>", "helloの", "<|nospeech|>"),               # 1/6
+    ("<|nospeech|>", "中文中文テスト", "<|nospeech|>"),         # 3/7
+    ("<|nospeech|>", "テスト1", "<|ja|>"),                     # 3/4
+    ("<|nospeech|>", "上のエ페セモスルを4瀬マでおい。", "<|ja|>"),  # v64 第 1 片那種 (12/15)
     ("<|nospeech|>", "Hello there.", "<|nospeech|>"),         # 拉丁字母
     ("<|nospeech|>", "", "<|nospeech|>"),
     ("<|en|>", JA_GARBLE, "<|en|>"),                          # 其他標記一律不動
@@ -141,6 +147,21 @@ def test_no_extra_whisper_where_not_needed(m, monkeypatch, kinds, seq):
     off = _run(m, monkeypatch, seq, on=False)
     on = _run(m, monkeypatch, seq, on=True)
     assert on.whisper_calls == off.whisper_calls
+    assert on.final == off.final
+
+
+@pytest.mark.parametrize("seq", [
+    ["zh", "ns_zhmix", "zh", "ns_zhmix", "zh", "zh"],          # 中文會議：夾一個假名的 nospeech 句子不佔先記名額
+    ["zh", "zh", "ns_zhmix", "ns_zhmix", "ns_zhmix", "zh"],
+], ids=["spread", "run"])
+def test_mixed_sentence_takes_no_defer_slot(m, monkeypatch, kinds, seq):
+    """假名／諺文不到一半的 nospeech 片 (中文句子夾一個假名) 照舊：不先記下 (不佔 DEFER_MAX／EARLY_DEFER_MAX，⑩ 不會因它觸發卸 LLM)、
+    Whisper 次數與逐字稿＝開關關掉。"""
+    off = _run(m, monkeypatch, seq, on=False)
+    on = _run(m, monkeypatch, seq, on=True)
+    assert [o.get("probe_deferred") for o in on.outs] == [o.get("probe_deferred") for o in off.outs]
+    assert not any(o.get("probe_deferred") for o in on.outs)
+    assert on.whisper_calls == off.whisper_calls == []
     assert on.final == off.final
 
 
