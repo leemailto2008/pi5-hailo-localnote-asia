@@ -130,7 +130,7 @@ def short_latin_garbage(sv_lang: str, sv_text: str, whisper_text: str) -> bool:
     Whisper 寫了 ≥ SHORT_LATIN_MIN_LETTERS 個拉丁字母，但被 whisper_verdict 判看不出來 (不到 3 個詞)。
     whisper_verdict 是 None 而且字母 ≥ 4 個時，拉丁字母一定已佔八成以上 (不然判 ok)，所以不另外檢查比例 (Mac P238 R7)。"""
     sv = sv_text or ""
-    if sv_lang not in EARLY_DEFER_LANGS or not _KANA_HANGUL_RE.search(sv):
+    if guard_lang(sv_lang, sv) not in EARLY_DEFER_LANGS or not _KANA_HANGUL_RE.search(sv):
         return False
     if len(re.sub(r"[\W_]+", "", sv)) < SHORT_LATIN_MIN_SV_CHARS:
         return False
@@ -533,3 +533,25 @@ def pseudo_tokens(text: str, start: float, end: float):
         toks[0] = " " + toks[0]
     step = max(0.0, end - start) / len(toks)
     return toks, [start + i * step for i in range(len(toks))]
+
+
+# 12-24 候選 ⑫ (proposal/sv-nospeech-garble)：SenseVoice 標 <|nospeech|> 卻寫出假名／諺文亂碼的片，當成標 ja／ko 交給外語比對。
+# .228 v64 藍牙西文第 2 場第 2 片「ネモズバリをテ.」(標 nospeech、8 字) 沒比對 (只有 en／yue 當場比、ja／ko 先記下)、又超過底噪長度，
+# 亂碼留在逐字稿、蓋掉一整句 (「Tenemos varios temas…」約 12 詞；wer_num 比 v42 同場次 +2.07 點的主因)。.228 全部 187 份切片紀錄只有這 1 片。
+# 換成 ja／ko 之後，先記下、名額外留音訊、短拉丁換字、日／韓片判支援不投票都照現有規則；日／韓／中文會議記下的片不會叫 Whisper。
+# 底噪長度 (去掉標點後 < SHORT_LATIN_MIN_SV_CHARS 字) 與沒有假名／諺文的片照舊。PI5_SV_NOSPEECH_AS_JAKO=0／false／off／no 關。
+NOSPEECH_AS_JAKO = os.environ.get("PI5_SV_NOSPEECH_AS_JAKO", "1").strip().lower() not in ("0", "false", "off", "no")
+_KANA_RE = re.compile("[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f]")   # _KANA_HANGUL_RE 的假名那幾段
+
+
+def guard_lang(sv_lang: str, sv_text: str) -> str:
+    """給外語比對用的語言標記：<|nospeech|> 而文字有假名／諺文、去掉標點後 ≥ SHORT_LATIN_MIN_SV_CHARS 字 → <|ja|> (假名多) 或 <|ko|>；其他照原樣。
+    用在 voice_pipeline 的「要不要先記下」「名額外留音訊」與 short_latin_garbage (錄完補換、高精度稿讀切片紀錄的原標記 nospeech)。
+    放在檔案最後：class ForeignLangGuard 的行號不動 (Mac P247 test_s1_counter_sites_static 斷言行號)。"""
+    if not NOSPEECH_AS_JAKO or sv_lang != "<|nospeech|>":
+        return sv_lang
+    sv = sv_text or ""
+    garble = len(_KANA_HANGUL_RE.findall(sv))
+    if not garble or len(re.sub(r"[\W_]+", "", sv)) < SHORT_LATIN_MIN_SV_CHARS:
+        return sv_lang
+    return "<|ja|>" if 2 * len(_KANA_RE.findall(sv)) >= garble else "<|ko|>"
