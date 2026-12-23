@@ -1074,6 +1074,9 @@ def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: 
             early = getattr(lang_guard, "wants_early_defer", None)
             # should_probe 有計數的副作用 (英文會議每 OK_PROBE_EVERY 片比對一次)，每片只呼叫一次
             probe_now = lang_guard is not None and lang_guard.should_probe(res.get("lang", ""))
+            zh_yue_skip = getattr(lang_guard, "skip_mandarin_yue", None)   # 提案 ⑪ (測試的簡化 guard 沒有＝照原本)
+            if probe_now and zh_yue_skip is not None and zh_yue_skip(res.get("lang", ""), res.get("raw_text", "")):
+                probe_now = False   # 中文會議裡看起來是國語的 <|yue|> 片不比對 (Whisper 也是寫國語、判支援)
             if not probe_now and defer is not None and early is not None and early(res.get("lang", "")):
                 # 12-21：開頭標日／韓的片先記下來 (不叫 Whisper)，之後有要比對的片時一起補比對 (sv_lang_guard.EARLY_DEFER_LANGS)
                 defer(audio_np, res.get("lang", ""), res.get("raw_text", ""), sv_out, early=True)

@@ -30,6 +30,7 @@ import os
 import re
 import sys
 import threading
+from collections import deque
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -149,6 +150,24 @@ def replace_ok(sv_lang: str, sv_text: str, whisper_text: str) -> bool:
 # 中文會議裡標 en 的「.」「The.」「嗯。」這種) 照舊先記下，但不觸發卸 LLM、載 Whisper。.228 已存 139 份中文為主場次：
 # 第 1 個要比對的片就觸發會卸 LLM 55 場，不算底噪長度的片 40 場 (第 2 片才觸發 29 場，但外語會議開頭的比對要多等約 6 s，沒採用)。
 LAZY_NEED_MIN_CHARS = 4
+# 12-23 提案 ⑪ (svauto-zh-yue-skip)：中文會議裡 SenseVoice 把國語句子標成 <|yue|> (.228 已存 139 份中文場次，⑩ 會卸 LLM 的 40 份
+# 觸發片全是這種，例「已经加装8只警示灯，并在9月10日前完成全员复训。」)。這片比對 Whisper 也是寫國語 (判支援)，只是白卸 LLM／白叫 Whisper。
+# 前 ZH_CONTEXT_SLICES 片至少 ZH_CONTEXT_MIN 片標 <|zh|>、這片標 <|yue|>、SenseVoice 文字沒有拉丁字母也沒有粵語專用字 → 不比對。
+# 英文會議被標 yue 的片 60 片有 12 片也沒有拉丁字母／粵語字 (例「到德.」)，所以一定要看前面大多標 zh；外語模式成立後照舊全比對。
+# la_all 模擬：中文觸發 40→4、跳過 144 片；英文 13 場、韓文 10 場 0 片跳過。PI5_LANG_GUARD_ZH_YUE_SKIP=0／false／off／no 關。
+ZH_YUE_SKIP = os.environ.get("PI5_LANG_GUARD_ZH_YUE_SKIP", "1").strip().lower() not in ("0", "false", "off", "no")
+ZH_CONTEXT_SLICES = 5
+ZH_CONTEXT_MIN = 4
+
+
+def mandarin_like_yue(sv_text: str) -> bool:
+    """標 <|yue|> 的 SenseVoice 文字看起來是國語：有漢字、沒有拉丁字母、沒有假名／諺文 (日文漢字＋假名也有漢字)、
+    沒有粵語專用字 (yue_colloquial.YUE_ONLY_CHARS，加簡體「谂」)。"""
+    from yue_colloquial import YUE_ONLY_CHARS
+    t = sv_text or ""
+    if _LATIN_RE.search(t) or _KANA_HANGUL_RE.search(t) or not re.search(r"[\u3400-\u9fff]", t):
+        return False
+    return not any(c in YUE_ONLY_CHARS or c == "谂" for c in t)
 
 
 def need_triggers_npu(sv_text: str) -> bool:
@@ -162,6 +181,10 @@ class ForeignLangGuard:
     def __init__(self, clock=None) -> None:
         self._memory = LanguageMemory(clock=clock) if clock is not None else LanguageMemory()
         self._skipped = 0
+        # 提案 ⑪：最近幾片 SenseVoice 標的語系 (should_probe 每片記一次)；_zh_context＝這片之前大多標 zh
+        self._recent_langs: deque = deque(maxlen=ZH_CONTEXT_SLICES)
+        self._zh_context = False
+        self.zh_yue_skipped = 0
         # 12-19：Whisper 載好了沒 (meeting_minutes 開錄預載 _warm_whisper_for_lang_guard 做完就 set，成功或放棄都 set)。
         # 還沒載好時要比對的片先照用 SenseVoice 的字、記進 _pending (最多 DEFER_MAX 片)，載好後下一個要比對的片先補比對這些
         # (投票＋Whisper 文字給 retro_foreign_segments)。原本第一片同步等 Whisper 載入，英文會議第一段字約 12 s；
@@ -203,6 +226,8 @@ class ForeignLangGuard:
         return float(self._memory.forget_sec)
 
     def should_probe(self, sv_lang: str) -> bool:
+        self._zh_context = sum(1 for x in self._recent_langs if x == "<|zh|>") >= ZH_CONTEXT_MIN
+        self._recent_langs.append(sv_lang)
         if not ENABLED:
             return False
         if self.foreign_mode():
@@ -216,6 +241,16 @@ class ForeignLangGuard:
             if self._skipped < OK_PROBE_EVERY:
                 return False
         self._skipped = 0
+        return True
+
+    def skip_mandarin_yue(self, sv_lang: str, sv_text: str) -> bool:
+        """提案 ⑪：should_probe 說要比對之後呼叫。中文會議 (這片之前 ZH_CONTEXT_SLICES 片至少 ZH_CONTEXT_MIN 片標 zh) 裡
+        標 <|yue|>、文字看起來是國語的片 → True (不比對、不記片、不觸發)。外語模式成立後、開關關掉時一律 False。"""
+        if not (ZH_YUE_SKIP and sv_lang == "<|yue|>" and self._zh_context) or self.foreign_mode() or not mandarin_like_yue(sv_text):
+            return False
+        self.zh_yue_skipped += 1
+        if self._recent_langs:
+            self._recent_langs[-1] = "<|zh|>"   # 跳過的片當中文算：連續幾片國語被標 yue 時中文情境不會被吃掉
         return True
 
     def wants_early_defer(self, sv_lang: str) -> bool:
