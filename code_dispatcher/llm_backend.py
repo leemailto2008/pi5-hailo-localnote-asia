@@ -459,7 +459,7 @@ def prewarm(timeout: float = 120.0) -> Optional[LLMBackend]:
 def prewarm_hailo(wait_ready_sec: float = 30.0, timeout: float = 120.0,
                   should_abort: Optional[Callable[[], bool]] = None) -> Optional[bool]:
     """只載入 Hailo LLM (NPU 群組重置後用)：等 hailo-ollama 就緒再送 1 token 請求；不退回 CPU Ollama。
-    should_abort (選填，12-24 Mac P250 提醒 3)：等就緒的每一輪與放開 NPU 之後、送請求之前再看一次，回 True 就不送、回 None
+    should_abort (選填，12-24 Mac P250 提醒 3)：等就緒的每一輪、放開 NPU 之前與之後 (送請求之前) 各看一次，回 True 就不送、回 None
     (呼叫端分得出「沒送」和「送了失敗」)。輪流模式閒置保溫用：開頭判斷閒置之後才開始錄音時，4B 不要在錄音中載入。"""
     deadline = time.monotonic() + wait_ready_sec
     while not is_backend_healthy(HAILO_BACKEND, force_refresh=True):
@@ -472,6 +472,8 @@ def prewarm_hailo(wait_ready_sec: float = 30.0, timeout: float = 120.0,
     payload = HAILO_BACKEND.build_chat_payload(build_messages("Hello", "Reply with one word."), stream=False, num_predict=1)
     # 12-21 .228：和其他 Hailo 請求一樣先請 STT 子行程放開 NPU。錄完 Whisper 還 hold 著 (閒置 10 s 才放) 時閒置保溫就送了，
     # 載入 4B 失敗 (HAILO_OUT_OF_PHYSICAL_DEVICES)，之後 hailo-ollama 每個請求都回「LLM not loaded」，要等下一場開錄重啟才好。
+    if should_abort is not None and should_abort():   # 第一次就就緒時上面的迴圈不跑：放開 NPU 前也看一次 (剛開錄時別先把 Whisper 放掉)
+        return None
     _free_npu_for_llm()
     if should_abort is not None and should_abort():   # 放開 NPU 可能要等 STT 鎖，這段時間也可能開始錄音
         return None

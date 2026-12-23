@@ -207,27 +207,37 @@ def _post_times(sim):
 # ---------------------------------------------------------------------------------------------------------------------
 
 def test_abort_checked_each_wait_round_and_after_free_right_before_post(monkeypatch):
-    """hailo-ollama 第 3 次健康檢查才過：每次健康檢查失敗後看一次 (在逾時判斷、sleep 之前)，放開 NPU 之後再看一次，接著就送。"""
+    """hailo-ollama 第 3 次健康檢查才過：每次健康檢查失敗後看一次 (在逾時判斷、sleep 之前)，放開 NPU 之前、之後各看一次 (0081)，接著就送。"""
     sim = _Sim(spans={"notready": [(0.0, 2.0)]})
     lb = _install_llm(monkeypatch, sim)
     assert lb.prewarm_hailo(wait_ready_sec=30.0, timeout=240.0, should_abort=_traced_abort(sim, lambda: False)) is True
-    assert sim.trace == ["health", "abort", "sleep", "health", "abort", "sleep", "health", "free", "abort", "post"]
+    assert sim.trace == ["health", "abort", "sleep", "health", "abort", "sleep", "health", "abort", "free", "abort", "post"]
 
 
-def test_ready_immediately_only_one_check_after_free(monkeypatch):
-    """一開始就就緒：等就緒迴圈一輪都不跑，只有放開 NPU 之後那一次。"""
+def test_ready_immediately_checks_before_and_after_free(monkeypatch):
+    """一開始就就緒：等就緒迴圈一輪都不跑，放開 NPU 之前、之後各看一次 (0081 加了之前那次；原本只有之後那一次)。"""
     sim = _Sim()
     lb = _install_llm(monkeypatch, sim)
     assert lb.prewarm_hailo(wait_ready_sec=30.0, timeout=240.0, should_abort=_traced_abort(sim, lambda: False)) is True
-    assert sim.trace == ["health", "free", "abort", "post"]
+    assert sim.trace == ["health", "abort", "free", "abort", "post"]
 
 
 def test_abort_after_free_returns_none_but_stt_already_released(monkeypatch):
-    """放開 NPU 之後才放棄：不送、回 None；但 _free_npu_for_llm 已經做了 (STT 子行程放開 NPU，和 6b863d4 送出前一樣)。"""
+    """放開 NPU 之後才放棄 (放開前還沒、放開時等 STT 鎖那段才開錄)：不送、回 None；但 _free_npu_for_llm 已經做了
+    (STT 子行程放開 NPU，和 6b863d4 送出前一樣)。0081 起放開前也看一次，所以這裡讓 should_abort 在放開之後才變 True。"""
+    sim = _Sim()
+    lb = _install_llm(monkeypatch, sim)
+    assert lb.prewarm_hailo(wait_ready_sec=30.0, timeout=240.0,
+                            should_abort=_traced_abort(sim, lambda: "free" in sim.trace)) is None
+    assert sim.trace == ["health", "abort", "free", "abort"] and sim.posts == []
+
+
+def test_abort_before_free_skips_free(monkeypatch):
+    """一開始就就緒、放開 NPU 之前就要放棄 (0081)：不放開 NPU (剛開錄時別先把獨占的 Whisper 放掉)、不送、回 None。"""
     sim = _Sim()
     lb = _install_llm(monkeypatch, sim)
     assert lb.prewarm_hailo(wait_ready_sec=30.0, timeout=240.0, should_abort=_traced_abort(sim, lambda: True)) is None
-    assert sim.trace == ["health", "free", "abort"] and sim.posts == []
+    assert sim.trace == ["health", "abort"] and sim.posts == []
 
 
 def test_abort_wins_over_deadline(monkeypatch):

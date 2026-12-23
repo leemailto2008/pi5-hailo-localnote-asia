@@ -23,13 +23,15 @@ class _Stop(Exception):
 class _Rig:
     """假時鐘＋假 hailo-ollama：healthy_after＝第幾次健康檢查起就緒；rec_at＝假時鐘到這秒起開始錄音 (rec_until 之後結束)。"""
 
-    def __init__(self, healthy_after=0, rec_at=None, rec_until=None, free_starts_rec=False):
+    def __init__(self, healthy_after=0, rec_at=None, rec_until=None, free_starts_rec=False, health_starts_rec=False):
         self.clock = 0.0
         self.health_calls = 0
         self.healthy_after = healthy_after
         self.rec_at = rec_at
         self.rec_until = rec_until
         self.free_starts_rec = free_starts_rec
+        self.health_starts_rec = health_starts_rec
+        self.free_calls = 0
         self.rec_forced = False
         self.posts = []
 
@@ -42,12 +44,15 @@ class _Rig:
 
     def healthy(self, backend, force_refresh=False):
         self.health_calls += 1
+        if self.health_starts_rec:
+            self.rec_forced = True   # 健康檢查 (一次 HTTP) 這段時間開始錄音
         return self.health_calls > self.healthy_after
 
     def sleep(self, s):
         self.clock += s
 
     def free_npu(self):
+        self.free_calls += 1
         if self.free_starts_rec:
             self.rec_forced = True   # 放開 NPU 等 STT 鎖的這段時間開始錄音
 
@@ -88,6 +93,14 @@ def test_prewarm_abort_during_wait_never_ready_is_none_not_false(monkeypatch):
     _install_llm(monkeypatch, rig)
     assert llm_backend.prewarm_hailo(wait_ready_sec=30.0, timeout=240.0, should_abort=rig.recording) is None
     assert rig.posts == [] and rig.clock < 30.0
+
+
+def test_prewarm_ready_at_once_abort_before_free(monkeypatch):
+    """hailo-ollama 第一次健康檢查就就緒 (等待迴圈不跑)、檢查這段時間開始錄音：不放開 NPU (別先把 Whisper 放掉)、不送、回 None。"""
+    rig = _Rig(healthy_after=0, health_starts_rec=True)
+    _install_llm(monkeypatch, rig)
+    assert llm_backend.prewarm_hailo(wait_ready_sec=30.0, timeout=240.0, should_abort=rig.recording) is None
+    assert rig.posts == [] and rig.free_calls == 0
 
 
 def test_prewarm_abort_after_free_npu(monkeypatch):
