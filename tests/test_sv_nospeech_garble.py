@@ -63,6 +63,10 @@ def _run(m, monkeypatch, seq, on=True):
     ("<|nospeech|>", "中文中文テスト", "<|nospeech|>"),         # 3/7
     ("<|nospeech|>", "テスト1", "<|ja|>"),                     # 3/4
     ("<|nospeech|>", "上のエ페セモスルを4瀬マでおい。", "<|ja|>"),  # v64 第 1 片那種 (12/15)
+    ("<|nospeech|>", "ネモズバ", "<|ja|>"),                    # 剛好 4 字 (Mac P252 M01：< 改 <= 要抓到)
+    ("<|nospeech|>", "ネモ나비", "<|ja|>"),                    # 假名＝諺文平手 → ja (M02)
+    ("<|nospeech|>", "ﾈﾓｽﾞﾊﾞﾘ", "<|ja|>"),                    # 半形片假名算假名 (M11)
+    ("<|nospeech|>", "ーーーー", "<|ja|>"),                    # 長音算假名 (P252 提醒 ⑤，列已知限制)
     ("<|nospeech|>", "Hello there.", "<|nospeech|>"),         # 拉丁字母
     ("<|nospeech|>", "", "<|nospeech|>"),
     ("<|en|>", JA_GARBLE, "<|en|>"),                          # 其他標記一律不動
