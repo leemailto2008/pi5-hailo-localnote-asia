@@ -542,7 +542,7 @@ def pseudo_tokens(text: str, start: float, end: float):
 # 日／韓／中文會議記下的片平常不叫 Whisper，但中途有標 en／yue 的片要比對時會一起補比對 (多 1 次 Whisper、on_first_need 提早)；
 # 中文／粵語會議裡照換的片用掉最後一個 DEFER_MAX 名額時也會觸發 on_first_need (need_triggers_npu 只看字數) (Mac P252 提醒 ①③)。
 # 外語會議開頭 2 片 nospeech 假名底噪佔掉 DEFER_MAX，後面標 ko 的亂碼變成「多記的」，補比對的片沒判外語時不補 (P252 提醒 ②)；
-# 長音「ー」「ｰ」算假名，「ーーーー」也會換 (P252 提醒 ⑤)。都和真的標 ja 的片同樣處理；已存資料這種片只有 1 片 (v64)。
+# 長音「ー」和半形長音 (U+FF70) 算假名，「ーーーー」也會換 (P252 提醒 ⑤)。都和真的標 ja 的片同樣處理；已存資料這種片只有 1 片 (v64)。
 # 底噪長度 (去掉標點後 < SHORT_LATIN_MIN_SV_CHARS 字) 與沒有假名／諺文的片照舊。PI5_SV_NOSPEECH_AS_JAKO=0／false／off／no 關。
 NOSPEECH_AS_JAKO = os.environ.get("PI5_SV_NOSPEECH_AS_JAKO", "1").strip().lower() not in ("0", "false", "off", "no")
 # 假名／諺文要佔去掉標點後字數的一半以上 (Mac dr P252 前提點 1)：v64 那片「ネモズバリをテ」7/7、同場標 ko 的亂碼 8/8；
