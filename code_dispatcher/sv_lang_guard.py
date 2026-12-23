@@ -162,8 +162,14 @@ ZH_CONTEXT_MIN = 4
 # 連續標 yue 的片最多跳過 ZH_YUE_SKIP_MAX_RUN 片，之後這一串照比對；遇到不是 yue 的片才重新計數。
 # .228 已存 139 份中文場次最長連續國語樣 yue 片：0 片 100 份、1 片 36 份、2 片 3 份 (沒有 ≥4)，上限 3 不會多比對任何一片。
 ZH_YUE_SKIP_MAX_RUN = 3
+# Mac P246 低1：連續上限會被中間的 zh 片歸 0。外語來賓的 yue 片寫成國語樣亂碼、每 ≤3 片夾一片主持人或口譯的 zh (逐段口譯) 時，
+# 每串都跳滿又改記 zh，中文情境一直成立、外語模式不成立。再加：最近 ZH_YUE_SKIP_WINDOW 片 (含這片) 已跳過 ZH_YUE_SKIP_WINDOW_MAX 片就照比對。
+# .228 已存中文 139 場任 8 片內國語樣 yue 最多 2 片 (12 場；0 片 100、1 片 27)，不會多比對任何一片。
+ZH_YUE_SKIP_WINDOW = 8
+ZH_YUE_SKIP_WINDOW_MAX = 3
 # Mac P245 提醒3：SenseVoice 原文是簡體，yue_colloquial.YUE_ONLY_CHARS 是繁體寫法；補簡體「谂」「啰」和「唔」(不改共用的那張表)
-_ZH_YUE_EXTRA_CHARS = "谂啰唔"
+# Mac P246 提醒2：再補簡體／粵語專用的「揾」(搵)、「㖞」(喎)、「乜」「啫」「嘥」(.228 已存中文場次 35,407 片都沒出現，不會讓國語多比對)
+_ZH_YUE_EXTRA_CHARS = "谂啰唔揾㖞乜啫嘥"
 _FULLWIDTH_LATIN_RE = re.compile(r"[\uff21-\uff3a\uff41-\uff5a]")
 
 
@@ -193,6 +199,7 @@ class ForeignLangGuard:
         self._zh_context = False
         self.zh_yue_skipped = 0
         self._yue_skip_run = 0   # 這一串連續標 yue 的片已經跳過幾片 (Mac P245 低1)
+        self._recent_skips: deque = deque(maxlen=ZH_YUE_SKIP_WINDOW)   # 最近幾片是不是被 ⑪ 跳過 (Mac P246 低1)
         # 12-19：Whisper 載好了沒 (meeting_minutes 開錄預載 _warm_whisper_for_lang_guard 做完就 set，成功或放棄都 set)。
         # 還沒載好時要比對的片先照用 SenseVoice 的字、記進 _pending (最多 DEFER_MAX 片)，載好後下一個要比對的片先補比對這些
         # (投票＋Whisper 文字給 retro_foreign_segments)。原本第一片同步等 Whisper 載入，英文會議第一段字約 12 s；
@@ -236,6 +243,7 @@ class ForeignLangGuard:
     def should_probe(self, sv_lang: str) -> bool:
         self._zh_context = sum(1 for x in self._recent_langs if x == "<|zh|>") >= ZH_CONTEXT_MIN
         self._recent_langs.append(sv_lang)
+        self._recent_skips.append(False)
         if sv_lang != "<|yue|>":
             self._yue_skip_run = 0
         if not ENABLED:
@@ -260,7 +268,11 @@ class ForeignLangGuard:
             return False
         if self._yue_skip_run >= ZH_YUE_SKIP_MAX_RUN:
             return False   # 這一串已跳過上限片數：之後照比對 (外語來賓被標 yue 時外語模式還能成立)
+        if sum(self._recent_skips) >= ZH_YUE_SKIP_WINDOW_MAX:
+            return False   # 最近幾片已跳滿 (中間夾 zh 片時連續上限會被歸 0，Mac P246 低1)
         self._yue_skip_run += 1
+        if self._recent_skips:
+            self._recent_skips[-1] = True
         self.zh_yue_skipped += 1
         if self._recent_langs:
             self._recent_langs[-1] = "<|zh|>"   # 跳過的片當中文算：連續幾片國語被標 yue 時中文情境不會被吃掉

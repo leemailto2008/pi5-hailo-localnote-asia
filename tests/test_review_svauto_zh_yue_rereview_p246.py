@@ -90,6 +90,7 @@ def _run2(m, monkeypatch, kinds, ver="new", cap=None, lit0=False, delay=13.0):
         if lit0:
             mp.setattr(m.g, "_ZH_YUE_EXTRA_CHARS", "谂")
             mp.setattr(m.g, "_FULLWIDTH_LATIN_RE", _NEVER)
+            mp.setattr(m.g, "ZH_YUE_SKIP_WINDOW_MAX", BIG)   # PC 12-23 收 P246 低1 後：重現 d0807d0 也要關掉 window
         if ver == "window":
             P5._patch_method(m, mp, "should_probe", WIN_SP, "win")
             P5._patch_method(m, mp, "skip_mandarin_yue", WIN_SK, "win")
@@ -116,19 +117,19 @@ def p244_ok(r):
 GOLD = {   # 量到的數字 (第一次跑印出、逐項看過、對過規則後釘住)
     'r1_y3_l_y2': ([6, 7, 8], 11, [9], [11]),
     'r1_y3_c_y2': ([6, 7, 8], None, [9], []),
-    'r1_y3z_x3': ([6, 7, 8, 10, 11, 12, 14, 15, 16], None, [], []),
-    'r1_y3z_g3': ([6, 7, 8, 10, 11, 12, 14, 15, 16], None, [], []),
+    'r1_y3z_x3': ([6, 7, 8], None, [10], []),
+    'r1_y3z_g3': ([6, 7, 8], 12, [10], [12, 14, 15, 16]),
     'r1_ye_alt': ([6, 8], 10, [7], [10, 11, 12, 13]),
-    'win_en': (12, [12, 14, 15, 16, 18, 19, 20, 22, 23, 24], [11], [1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], [6, 7, 8, 10, 11, 12, 14, 15, 16], [], [6, 7, 8], [10]),
-    'win_ms': (12, [12, 14, 15, 16, 18, 19, 20, 22, 23, 24], [10], [2, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], [6, 7, 8, 10, 11, 12, 14, 15, 16], [], [6, 7, 8], [10]),
-    'win_es': (12, [12, 14, 15, 16, 18, 19, 20, 22, 23, 24], [10], [2, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], [6, 7, 8, 10, 11, 12, 14, 15, 16], [], [6, 7, 8], [10]),
-    'win_fr': (12, [12, 14, 15, 16, 18, 19, 20, 22, 23, 24], [11], [1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], [6, 7, 8, 10, 11, 12, 14, 15, 16], [], [6, 7, 8], [10]),
-    'fam_y4z': ((8, 0), (19, 9), (12, 3)),
-    'fam_y3e': ((8, 0), (14, 6), (11, 3)),
+    'win_en': (12, [12, 14, 15, 16, 18, 19, 20, 22, 23, 24], [11], [1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], [6, 7, 8], [10], [6, 7, 8], [10]),
+    'win_ms': (12, [12, 14, 15, 16, 18, 19, 20, 22, 23, 24], [10], [2, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], [6, 7, 8], [10], [6, 7, 8], [10]),
+    'win_es': (12, [12, 14, 15, 16, 18, 19, 20, 22, 23, 24], [10], [2, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], [6, 7, 8], [10], [6, 7, 8], [10]),
+    'win_fr': (12, [12, 14, 15, 16, 18, 19, 20, 22, 23, 24], [11], [1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], [6, 7, 8], [10], [6, 7, 8], [10]),
+    'fam_y4z': ((8, 0), (12, 3), (12, 3)),
+    'fam_y3e': ((8, 0), (11, 3), (11, 3)),
     'fam_y3l': ((8, 0), (11, 3), (11, 3)),
-    'fam_y2z': ((9, 0), (None, 10), (13, 3)),
-    'r2_zh': {'pc_1': (3, 5, 0), 'pc_2': (0, 0, 0), 'pc_3': (0, 0, 0), 'pc_4': (0, 0, 0), 'pc_inf': (0, 0, 0), 'stress_1': (39, 258, 236), 'stress_2': (39, 205, 187), 'stress_3': (39, 150, 125), 'stress_4': (35, 101, 70), 'stress_inf': (0, 0, 0)},
-    'r2_guest': {1: (4, 81, 1, 5), 2: (14, 83, 2, 5), 3: (20, 78, 2, 6), 4: (25, 73, 2, 7), 'inf': (44, 54, 1, 7)},
+    'fam_y2z': ((9, 0), (13, 3), (13, 3)),
+    'r2_zh': {'pc_1': (3, 5, 0), 'pc_2': (1, 1, 0), 'pc_3': (1, 1, 0), 'pc_4': (1, 1, 0), 'pc_inf': (1, 1, 0), 'stress_1': (39, 258, 236), 'stress_2': (39, 205, 187), 'stress_3': (39, 153, 130), 'stress_4': (39, 153, 130), 'stress_inf': (39, 153, 130)},
+    'r2_guest': {1: (4, 81, 1, 5), 2: (13, 82, 2, 5), 3: (17, 79, 2, 5), 4: (17, 79, 2, 5), 'inf': (17, 79, 2, 5)},
     'r3_um': [45, 45, 0, 43, 0],
     'r4_chain_en_4': (10, 6, [7]),
     'r4_chain_ms_4': (10, 6, [7]),
@@ -152,7 +153,7 @@ GOLD = {   # 量到的數字 (第一次跑印出、逐項看過、對過規則�
     'x4_en_0': ([], None, []),
     'x4_en_13': ([], None, []),
     'x4_en_60': ([], None, []),
-    'r5': [('en', 3, 1, 2, False, 0, 0, 9), ('en', 3, 3, 0, False, 0, 0, 9), ('en', 4, 2, 2, False, 0, 0, 7), ('en', 4, 3, 1, False, 0, 0, 12), ('en', 5, 3, 2, False, 0, 0, 11), ('en', 5, 3, 2, False, 0, 0, 13), ('en', 7, 4, 3, True, 1, 2, 8), ('en', 10, 3, 7, True, 4, 3, 10), ('es', 4, 3, 1, False, 0, 0, 9), ('es', 4, 3, 1, True, 0, 0, 7), ('es', 5, 3, 2, False, 0, 0, 8), ('fr', 4, 3, 1, True, 0, 0, 12), ('fr', 5, 3, 2, False, 2, 2, 12), ('ms', 3, 3, 0, False, 0, 0, 12), ('ms', 4, 2, 2, False, 0, 0, 11), ('ms', 4, 3, 1, False, 0, 0, 11), ('ms', 4, 3, 1, True, 0, 0, 11), ('ms', 5, 3, 2, False, 0, 0, 9), ('ms', 5, 3, 2, False, 0, 0, 10), ('ms', 5, 3, 2, False, 2, 1, 9)],
+    'r5': [('en', 3, 1, 2, False, 0, 0, 9), ('en', 3, 3, 0, False, 0, 0, 9), ('en', 4, 2, 2, False, 0, 0, 7), ('en', 4, 3, 1, False, 0, 0, 12), ('en', 5, 3, 2, False, 0, 0, 13), ('en', 7, 3, 4, True, 2, 2, 8), ('en', 10, 3, 7, True, 4, 3, 10), ('es', 4, 2, 2, False, 2, 1, 9), ('es', 4, 3, 1, True, 0, 0, 7), ('es', 5, 3, 2, False, 0, 0, 8), ('fr', 4, 3, 1, True, 0, 0, 12), ('fr', 5, 3, 2, False, 2, 2, 12), ('ms', 3, 3, 0, False, 0, 0, 12), ('ms', 4, 2, 2, False, 0, 0, 11), ('ms', 4, 2, 2, False, 0, 0, 11), ('ms', 5, 3, 2, False, 0, 0, 10), ('ms', 5, 3, 2, False, 2, 1, 9)],
 }
 
 
@@ -199,8 +200,9 @@ def test_r1_sequences(m, monkeypatch, name):
     _gold(f"r1_{name}", (n.skipped, on_idx(n), fires(n), used_whisper(n)))
 
 
-def _model(kinds, cap=3):
-    """⑪＋上限照 docstring 自己算 (不經產品程式；外語模式成立前)。字面判斷用 542764d 的 (含「谂啰唔」、全形拉丁)。"""
+def _model(kinds, cap=3, win=8, wmax=3):
+    """⑪＋上限照 docstring 自己算 (不經產品程式；外語模式成立前)。字面判斷用 542764d 的 (含「谂啰唔」、全形拉丁)。
+    PC 12-23 收 P246 低1：再加「最近 win 片 (含這片) 已跳過 wmax 片就照比對」；字表再補「揾㖞乜啫嘥」。"""
     recent, out, run = [], [], 0
     for i, k in enumerate(kinds):
         lang, text = R.X[k][0], R.X[k][1]
@@ -208,7 +210,7 @@ def _model(kinds, cap=3):
         recent.append(lang)
         if lang != "<|yue|>":
             run = 0
-        elif ctx and _ml(text) and run < cap:
+        elif ctx and _ml(text) and run < cap and sum(1 for j in out if i - j < win) < wmax:
             out.append(i)
             run += 1
             recent[-1] = "<|zh|>"
@@ -222,7 +224,7 @@ def _ml(t):
         return False
     if not re.search("[\u3400-\u9fff]", t):
         return False
-    return not any(c in "嘅咗喺佢哋嘢冇啲嚟嗰咩睇畀啱搵攞諗㗎囉喎嘞噉咁谂啰唔" for c in t)
+    return not any(c in "嘅咗喺佢哋嘢冇啲嚟嗰咩睇畀啱搵攞諗㗎囉喎嘞噉咁谂啰唔揾㖞乜啫嘥" for c in t)
 
 
 # ---- 低1：每串跳 3 片、中間夾 zh 重新計數 ----
@@ -235,18 +237,18 @@ def _interleave(F, runs=5):
 @pytest.mark.parametrize("F", F4)
 def test_l1_interleaved_never_detected(m, monkeypatch, F):
     """最短例子：6ad0b3a 來賓第 3 片 (片 8) 成立；542764d／d0807d0 來賓的國語樣 yue 片全跳過 (每串 3 片、zh 歸 0)、
-    整場不比對、外語模式不成立、亂碼留在稿上。"""
+    整場不比對、外語模式不成立、亂碼留在稿上。PC 12-23 收 window 後：d0807d0 (d08) 照樣不成立，產品 (new) 成立 (＝window)。"""
     kinds = _interleave(F)
     o, n, d = _run2(m, monkeypatch, kinds, "old"), _run2(m, monkeypatch, kinds), _run2(m, monkeypatch, kinds, "d08")
     guest = [i for i in range(6, len(kinds)) if kinds[i] != "zh"]
     assert on_idx(o) == 8
-    assert n.skipped == guest and d.skipped == guest
-    assert on_idx(n) is None and n.n_live == 0 and fires(n) == [] and used_whisper(n) == []
+    assert d.skipped == guest and on_idx(d) is None
+    assert n.skipped != guest and on_idx(n) is not None and p244_ok(n)
 
 
-@pytest.mark.xfail(strict=True, reason="P246 低1：連續上限 3 被中間的 zh 片歸 0，外語來賓的國語樣 yue 片每串 3 片一直被跳過，外語模式不成立")
 @pytest.mark.parametrize("F", F4)
 def test_l1_interleaved_detected_eventually(m, monkeypatch, F):
+    # 原 strict xfail「P246 低1」；PC 12-23 收 window (最近 8 片已跳過 3 片就照比對) 後翻正 → 拿掉 xfail
     """同上：來賓 20 片 (15 片國語樣 yue) 之內外語模式要成立。候選修正 window (最近 8 片已跳過 3 片就照比對) 下成立
     (test_l1_window_candidate)。"""
     n = _run2(m, monkeypatch, _interleave(F))

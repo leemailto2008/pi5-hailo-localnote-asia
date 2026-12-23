@@ -165,10 +165,11 @@ def summary(r):
             "use_w": used_whisper(r), "fm_end": r.fm_end}
 
 
-def model_skips(kinds, rewrite=True, smin=4, nslice=5, maxrun=3):
+def model_skips(kinds, rewrite=True, smin=4, nslice=5, maxrun=3, win=8, wmax=3):
     """⑪ 的規則照 docstring 自己算一次 (不經產品程式)：這片之前 nslice 片至少 smin 片標 zh、這片標 yue、文字國語樣 → 跳過，
     跳過的片改記成 zh。只用在外語模式沒成立、沒有 tail_only 的序列。
-    PC 12-23 收 P245 低1 的候選修正：連續標 yue 的片最多跳 maxrun 片，遇到不是 yue 的片才重新計數 (maxrun=None＝不限，d0807d0)。"""
+    PC 12-23 收 P245 低1 的候選修正：連續標 yue 的片最多跳 maxrun 片，遇到不是 yue 的片才重新計數 (maxrun=None＝不限，d0807d0)。
+    PC 12-23 收 P246 低1：再加「最近 win 片 (含這片) 已跳過 wmax 片就照比對」(wmax=None＝不限)。"""
     recent, out, run = [], [], 0
     for i, k in enumerate(kinds):
         lang, text = R.X[k][0], R.X[k][1]
@@ -176,7 +177,8 @@ def model_skips(kinds, rewrite=True, smin=4, nslice=5, maxrun=3):
         recent.append(lang)
         if lang != "<|yue|>":
             run = 0
-        if lang == "<|yue|>" and ctx and _mandarin_like_model(text) and (maxrun is None or run < maxrun):
+        if (lang == "<|yue|>" and ctx and _mandarin_like_model(text) and (maxrun is None or run < maxrun)
+                and (wmax is None or sum(1 for j in out if i - j < win) < wmax)):
             out.append(i)
             run += 1
             if rewrite:
@@ -191,7 +193,7 @@ def _mandarin_like_model(t):
         return False
     if not re.search("[㐀-鿿]", t):
         return False
-    return not any(c in "嘅咗喺佢哋嘢冇啲嚟嗰咩睇畀啱搵攞諗㗎囉喎嘞噉咁谂啰唔" for c in t)   # PC 12-23 收提醒3 補「啰」「唔」
+    return not any(c in "嘅咗喺佢哋嘢冇啲嚟嗰咩睇畀啱搵攞諗㗎囉喎嘞噉咁谂啰唔揾㖞乜啫嘥" for c in t)   # PC 12-23 收提醒3 補「啰」「唔」、P246 提醒2 補「揾㖞乜啫嘥」
 
 
 def _pct(xs):
@@ -203,7 +205,7 @@ def _pct(xs):
 
 
 GOLD = {   # 量到的數字 (第一次跑印出、人工看過後釘住；PC 12-23 收 P245 低1 候選修正與提醒3 後重量 l1、chain_*_4／8、x_*_1_10／16)
-    'l1': {'guest_skip_sessions': 121, 'guest_skips': {'n': 121, 'med': 2, 'max': 5}, 'per_f': {'en': [43, 83], 'ms': [22, 86], 'es': [26, 76], 'fr': [30, 75]}, 'old_on': 271, 'new_on': 253, 'never': 20, 'never_pg': {0.2: 1, 0.5: 7, 1.0: 12}, 'same': 160, 'earlier': 13, 'later': {'n': 78, 'med': 2.0, 'max': 6}, 'later_s': {'n': 78, 'med': 12.0, 'max': 36.0}},
+    'l1': {'guest_skip_sessions': 121, 'guest_skips': {'n': 121, 'med': 2, 'max': 3}, 'per_f': {'en': [43, 83], 'ms': [22, 86], 'es': [26, 76], 'fr': [30, 75]}, 'old_on': 271, 'new_on': 256, 'never': 17, 'never_pg': {0.2: 1, 0.5: 6, 1.0: 10}, 'same': 162, 'earlier': 13, 'later': {'n': 79, 'med': 2, 'max': 5}, 'later_s': {'n': 79, 'med': 12.0, 'max': 30.0}},
     'mix_en': (8, 54.4, 10, 66.4, [6, 8]),
     'mix_ms': (8, 54.4, 11, 72.4, [6, 8, 9]),
     'mix_es': (8, 54.4, 11, 72.4, [6, 7, 9]),
@@ -217,7 +219,7 @@ GOLD = {   # 量到的數字 (第一次跑印出、人工看過後釘住；PC 12
     'chain_ms_8': (None, 16, 16, 3, 6),
     'chain_ms_12': (None, None, 21, 3, 5),
     'chain_ms_20': (None, None, 29, 3, 5),
-    'l4': {'r0.05_q0.03': [45, 5, 5, 5, 5, 4, 5, 0], 'r0.05_q0.08': [37, 15, 17, 21, 24, 23, 29, 2], 'r0.05_q0.15': [29, 24, 26, 57, 64, 55, 61, 2], 'r0.15_q0.03': [34, 0, 3, 0, 3, 1, 3, 3], 'r0.15_q0.08': [31, 10, 12, 14, 17, 12, 16, 3], 'r0.15_q0.15': [42, 30, 36, 54, 82, 50, 66, 9], 'r0.3_q0.03': [31, 0, 2, 0, 2, 0, 1, 2], 'r0.3_q0.08': [38, 5, 13, 7, 20, 3, 17, 9], 'r0.3_q0.15': [33, 13, 21, 22, 50, 17, 50, 11]},
+    'l4': {'r0.05_q0.03': [45, 5, 5, 5, 5, 4, 5, 0], 'r0.05_q0.08': [37, 15, 17, 21, 24, 23, 29, 2], 'r0.05_q0.15': [29, 24, 26, 57, 64, 55, 61, 2], 'r0.15_q0.03': [34, 0, 3, 0, 3, 1, 3, 3], 'r0.15_q0.08': [31, 10, 12, 14, 17, 12, 16, 3], 'r0.15_q0.15': [42, 30, 36, 54, 82, 50, 66, 9], 'r0.3_q0.03': [31, 0, 0, 0, 0, 0, 1, 0], 'r0.3_q0.08': [38, 5, 12, 7, 17, 3, 17, 8], 'r0.3_q0.15': [33, 13, 21, 22, 46, 17, 41, 11]},
     's6_new_differs': 97,
     'x_ms_1_0': (([6], 8, 1, 2, 2), ([6], 8, 1, 2, 2)),
     'x_es_1_0': (([6], 8, 1, 2, 2), ([6], 8, 1, 2, 2)),
