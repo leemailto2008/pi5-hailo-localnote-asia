@@ -193,17 +193,37 @@ _GLOSSARY_SPLIT_RE = re.compile(r"[\s,，、;；/|｜]+")
 _HANZI_RE = re.compile(r"[一-鿿]")
 
 
+# 常見的「…台」詞 (前一字＋台)：詞彙寫回時，比對到的「台」和前一字組成這些詞就不寫回 (12-23 Mac P248 低1，跨詞誤換)。
+# Mac 候選 14 個＋會議常見的 站台／看台、工作台／操作台 (作台)、控制台 (制台)、服務台 (務台)、收銀台 (銀台)。
+_TAI_WORDS = frozenset(("平台", "舞台", "櫃台", "後台", "電台", "陽台", "講台", "月台", "吧台", "前台", "擂台", "天台", "窗台", "燈台",
+                        "站台", "看台", "作台", "制台", "務台", "銀台"))
+
+
 def restore_glossary_tai(text: str, terms: Sequence[str]) -> str:
     """台灣用字修正一律寫「台」(summary_utils._TW_FIXES 的「臺→台」)；使用者會議詞彙寫「臺」的詞 (例「臺灣大學」) 照詞彙寫回。
     只換和詞彙一模一樣、只差臺／台的字串；詞彙沒有「臺」時不動。12-22 Mac P235 低2：詞彙把逐字稿換成「臺灣大學」後，
-    紀要 (clean_summary_markdown→to_taiwan_traditional) 與 LLM 潤稿 (_run_fix／_run_rewrite 的輸出轉繁) 又變回「台灣大學」。"""
+    紀要 (clean_summary_markdown→to_taiwan_traditional) 與 LLM 潤稿 (_run_fix／_run_rewrite 的輸出轉繁) 又變回「台灣大學」。
+    12-23 Mac P248 低1：原本 str.replace 換子字串會跨詞誤換 (詞彙「臺中」把「平台中」「櫃台中午」、日文「舞台中央」寫成「平臺中」…)；
+    比對到的「台」和前一個字是常見的「…台」詞 (_TAI_WORDS) 時這一處不寫回。日文裡詞彙本身照樣寫回。"""
     if not text:
         return text or ""
     for term in terms:
-        if "臺" in term:
-            variant = term.replace("臺", "台")
-            if variant in text:
-                text = text.replace(variant, term)
+        if "臺" not in term:
+            continue
+        variant = term.replace("臺", "台")
+        k = variant.index("台")
+        out, i = [], 0
+        while True:
+            j = text.find(variant, i)
+            if j < 0:
+                out.append(text[i:])
+                break
+            # 只看詞彙外面的前一字：「台」在詞首 (k＝0) 才可能和前一字組成別的詞；不在詞首時前一字就是詞彙本身 (例「舞臺劇」)，照寫回
+            pair = text[j - 1:j + 1] if k == 0 and j > 0 else ""
+            out.append(text[i:j])
+            out.append(variant if pair in _TAI_WORDS else term)
+            i = j + len(variant)
+        text = "".join(out)
     return text
 
 

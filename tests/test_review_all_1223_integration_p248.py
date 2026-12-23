@@ -462,9 +462,7 @@ LEGIT = [("去台中出差", "去臺中出差"), ("台灣大學的報告", "臺�
          ("台風が来るので台中に集合します。", "台風が来るので臺中に集合します。")]
 
 
-@pytest.mark.xfail(strict=True, reason="P248 低1：transcript_polish.restore_glossary_tai 用 str.replace 換子字串，"
-                                       "詞彙「臺中」把「平台中」「櫃台中午」換成「平臺中」「櫃臺中午」，日文「舞台中央」也換成「舞臺中央」"
-                                       "(PC 的設計是日文裡只換詞彙那個詞，這裡的「台中」不是那個詞)；紀要 (meeting_minutes:2430、:2536) 與 LLM 潤稿 (transcript_polish:801) 都會走到")
+# P248 低1：12-23 localnote@pc 已修 (transcript_polish.restore_glossary_tai 只在「台」詞首、前一字是常見「…台」詞時不寫回)，strict xfail 拿掉
 @pytest.mark.parametrize("text,want", [(t, w) for _, t, w in OVERMATCH], ids=[i for i, _, _ in OVERMATCH])
 def test_s3_restore_overmatch(text, want):
     import transcript_polish as tp
