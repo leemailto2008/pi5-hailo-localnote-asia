@@ -1952,7 +1952,8 @@ def _alt_llm_keep_warm_loop() -> None:
     """輪流模式閒置保溫 (npu_share.alt_llm_warm_needed)：每 ALT_WARM_CHECK_S 秒看一次，要就送 1 token 請求 (LLM 不在就載入約 70 s)。
     錄音中只續命 (npu_share.alt_llm_refresh_while_recording：只用 SenseVoice、LLM 還在 (再問 hailo-ollama /api/ps)、快到期才送；
     不在就不送，錄音中不載入)。閒置保溫是載入時把 Whisper HEF 讀回頁快取 (npu_share.prefetch_after_warm_load)。
-    失敗 (hailo-ollama 沒就緒、被錄音開始重啟) 後 ALT_WARM_FAIL_BACKOFF_S 內不再試。"""
+    失敗 (hailo-ollama 沒就緒) 後 ALT_WARM_FAIL_BACKOFF_S 內不再試；但閒置保溫開始時 NPU 閒、失敗時 NPU 正被用
+    (錄音中、錄完整理中、重置中＝被錄音觸發的重啟打斷) 不退避，閒下來後下一次檢查就再試 (12-24，Mac P250)。"""
     import llm_backend
     import npu_share
     retry_at = 0.0
@@ -1978,7 +1979,8 @@ def _alt_llm_keep_warm_loop() -> None:
             if not ok and pause is None and now_pause is not None:
                 # 12-24 (.228 v60)：閒置保溫載 4B 時剛好開始錄音、被錄音觸發的重啟 (外語片卸 LLM) 打斷，不是 hailo-ollama 壞掉 →
                 # 不退避，NPU 閒下來後下一次檢查就重載。原本 ALT_WARM_FAIL_BACKOFF_S 內不再試，再下一場開錄時 LLM 不在、
-                # 錄音中不能預先整理 (zh10 紀要 226 s，v54 同條件 76 s)。90d1718 沒有這條路 (SenseVoice＋語系自動不保溫)。
+                # 錄音中不能預先整理 (zh10 紀要 226 s，v54 同條件 76 s；那場前一場是不寫紀要的測試場次，錄完用 Hailo 寫紀要時紀要自己會把 4B 載回)。
+                # ⑩ 讓 SenseVoice＋語系自動也保溫後最常撞；90d1718 在保溫中開錄、這場改用 Whisper (例 PI5_LIVE_SV_ON_BT=0 的藍牙) 時也會撞 (Mac P250 提醒 4)。
                 # 判斷：開始時完全閒置 (pause 是 None)、失敗時 NPU 正被用 (錄音中、錄完整理中 stt／summary、重置中) — 很短的錄音在
                 # 失敗前已結束 (狀態變整理中) 也算 (Mac P250 前自查)；整場連紀要都在一次 prewarm 內做完才會被當真失敗。
                 print(f"[NpuShare] 輪流模式閒置保溫被打斷 ({now_pause})：閒下來再試 (不退避)", flush=True)
