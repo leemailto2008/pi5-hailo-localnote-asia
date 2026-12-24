@@ -1,6 +1,6 @@
 """候選 ⑮ 的交錯測試 (Mac P256 第 6 點)：keep_dropped_extra、keep_overflow (⑬ 噪音片／⑧ 日韓片)、take_overflow 多執行緒同時呼叫。
 產品裡錄音中這三個都在同一條切片執行緒 (meeting_minutes 的 to_thread(speech_to_text_live …) 一片一片做)，take_overflow 在錄完的
-backfill_overflow／外層 finally；這裡用鎖壓力測：不死結、_overflow 任何時候 ≤ OVERFLOW_MAX、被擠掉的片 overflow_kept 標回 False、
+backfill_overflow／外層 finally；這裡用鎖壓力測：不死結、_overflow 任何時候 ≤ OVERFLOW_MAX、被擠掉的片 (只會是 ⑬／⑮ 片) overflow_kept 標回 False、
 每片最後的 overflow_kept 和「有沒有被取出」一致。"""
 import sys
 import threading
@@ -90,8 +90,9 @@ def test_interleaved_keep_and_take():
     held = {id(it["sv_out"]) for it in taken + rest if it.get("sv_out") is not None}
     for kind, lst in outs.items():
         for o in lst:
-            # 留下過 (overflow_kept 標過) 的片：還被取出 (taken／rest) ＝ True；被擠掉的 (只有 ⑬ 片會被擠) ＝ False；沒留的沒有這個鍵
+            # 留下過 (overflow_kept 標過) 的片：還被取出 (taken／rest) ＝ True；被擠掉的 ＝ False；沒留的沒有這個鍵。
+            # 會被擠的只有 ⑬ 片和 ⑮ 片 (0091：⑧ 的日／韓片沒有 ⑬ 片時擠最新 ⑮ 片)；⑧ 的日／韓片不會被擠。
             if id(o) in held:
                 assert o.get("overflow_kept") is True, kind
             elif "overflow_kept" in o:
-                assert o["overflow_kept"] is False and kind == "gap", kind
+                assert o["overflow_kept"] is False and kind in ("gap", "extra"), kind

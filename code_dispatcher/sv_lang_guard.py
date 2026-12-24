@@ -345,7 +345,6 @@ class ForeignLangGuard:
             return 0
         with self._pending_lock:
             keep = [it for it in self._pending if not _is_extra(it)]
-            dropped = [it for it in self._pending if _is_extra(it)]
             n = len(self._pending) - len(keep)
             self._pending = keep
         return n
@@ -383,6 +382,7 @@ class ForeignLangGuard:
         候選 ⑬：標 nospeech、只寫底噪長度的片 (nospeech_gap_keep) 不看名額也留 (不佔名額、不觸發 on_first_need)。
         Mac P254 低1 (候選 D)：⑬ 片名額沒滿就收、通常比 ⑧ 早，開場噪音片會先佔滿 OVERFLOW_MAX，⑧ 名額外的日／韓亂碼片留不到。
         所以 OVERFLOW_MAX 滿時，日／韓片擠掉最新一片 ⑬ 片 (總數仍 ≤ OVERFLOW_MAX、錄完 Whisper 上限不變)；⑬ 片不擠別人。
+        沒有 ⑬ 片時擠最新一片 ⑮ 片 (keep_dropped_extra 留的，標 dek；Mac P256 低1)。
         錄音中不叫 Whisper、不投票；錄完 take_overflow 取出，是外語會議才補比對 (voice_pipeline.backfill_overflow)。"""
         gap = nospeech_gap_keep(sv_lang, sv_text)   # 純函式放鎖外 (鎖內呼叫照 Mac P233 靜態測試列的那幾個)
         old = None
@@ -391,7 +391,10 @@ class ForeignLangGuard:
             if not ENABLED or not (ja_ko_full or gap) or self.tail_only or self.foreign_mode():
                 return False
             if len(self._overflow) >= OVERFLOW_MAX:
-                gaps = [i for i, it in enumerate(self._overflow) if it.get("gap")]
+                # Mac P256 低1：先擠最新一片 ⑬ 片，沒有 ⑬ 片再擠最新一片 ⑮ 片 (dek)；⑮ 留的若是 Whisper 回空字串的底噪片，
+                # 原本後面錄完會換掉的 ⑧ 片留不到 (5400 場掃描 MAX 4 有 2 場、3 有 4 場亂碼 +1)。⑬ 片不擠別人。
+                gaps = ([i for i, it in enumerate(self._overflow) if it.get("gap")]
+                        or [i for i, it in enumerate(self._overflow) if it.get("dek")])
                 if gap or not gaps:
                     return False
                 old = self._overflow.pop(gaps[-1])
@@ -411,7 +414,8 @@ class ForeignLangGuard:
         return t is not None and any(float(t) <= on <= float(t) + EARLY_DEFER_TTL for on in self._foreign_on_times)
 
     def take_overflow(self) -> List[Dict[str, Any]]:
-        """取出並清空 keep_overflow 留的片 (照錄音順序)。錄完補比對、外層 finally 丟音訊都用它。"""
+        """取出並清空 keep_overflow／keep_dropped_extra 留的片 (照留下的順序；⑮ 的片在觸發時才放進來，排在較晚錄的 ⑧ 片後面，
+        所以不一定是錄音順序，Mac P256 提醒 ⑤；目前沒有程式依賴順序)。錄完補比對、外層 finally 丟音訊都用它。"""
         with self._pending_lock:
             out, self._overflow = self._overflow, []
         return out
@@ -435,7 +439,7 @@ class ForeignLangGuard:
                     return False
                 old = self._overflow.pop(gaps[-1])
             self._overflow.append({"audio": item.get("audio"), "lang": item.get("lang", ""), "text": item.get("text", ""),
-                                   "sv_out": item.get("sv_out"), "t": item.get("t"), "gap": False})
+                                   "sv_out": item.get("sv_out"), "t": item.get("t"), "gap": False, "dek": True})
         if old is not None and old.get("sv_out") is not None:
             old["sv_out"]["overflow_kept"] = False   # 被擠掉的 ⑬ 片錄完不補 (鎖外改)
         out = item.get("sv_out")

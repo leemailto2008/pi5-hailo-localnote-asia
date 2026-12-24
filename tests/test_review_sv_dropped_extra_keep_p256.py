@@ -192,7 +192,7 @@ WORSE = {
 }
 
 
-@pytest.mark.xfail(strict=True, reason="P256 低1：⑮ 的片先佔 OVERFLOW_MAX，後面 ⑧ 名額外會被換掉的片留不到，亂碼比 ⑮ 關多")
+# 12-24 PC 0091 修好 (候選：⑧ 的日／韓片沒有 ⑬ 片時擠最新 ⑮ 片)，原本的 strict xfail 拿掉：P256 低1：⑮ 的片先佔 OVERFLOW_MAX，後面 ⑧ 名額外會被換掉的片留不到，亂碼比 ⑮ 關多
 @pytest.mark.parametrize("name", list(WORSE))
 def test_s2_low1_keep_never_more_garble_than_off(m, monkeypatch, name):
     omax, delay, kinds = WORSE[name]

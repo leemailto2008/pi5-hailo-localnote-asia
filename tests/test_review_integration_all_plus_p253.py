@@ -560,30 +560,42 @@ def _rand_foreign(rng, p_noise):
 def test_s3_random_worse_only_when_noise_takes_a_seat(m, monkeypatch):
     """隨機外語會議 (SEED_W、N_W 場、開頭每片 25% 是 nospeech 假名底噪)：⑫ 開著比關掉多留亂碼的場次，
     一定是前 DEFER_MAX 個記下的片裡有 ⑫ 換標記的底噪片 (只有這條路會讓多記的片不補)。"""
-    # 12-24 候選 ⑮：上面的性質是「多記片不補」那條路造成的，在 ⑮ 關 (DROPPED_EXTRA_KEEP=False＝e53b33e) 時照驗；
-    # ⑮ 開時不補的多記片錄完會補，⑫ 開關的差別改由名額 (OVERFLOW_MAX) 交互決定 → 只斷言變差的場次不比 ⑮ 關多。
-    counts = {}
-    for keep in (False, True):
-        rng = random.Random(SEED_W)
-        worse = better = 0
-        with monkeypatch.context() as mk:
-            mk.setattr(m.g, "DROPPED_EXTRA_KEEP", keep)
-            for _ in range(N_W):
-                kinds = _rand_foreign(rng, 0.25)
-                on, _, _ = _run_jako(m, mk, kinds, True)
-                off, _, _ = _run_jako(m, mk, kinds, False)
-                if on > off:
-                    worse += 1
-                    if not keep:
-                        g = m.g
-                        deferred = [k for k in kinds if R.X.get(k, T.KINDS.get(k, ("",)))[0] in ("<|ja|>", "<|ko|>", NS)
-                                    and g.guard_lang(R.X.get(k, T.KINDS.get(k))[0], R.X.get(k, T.KINDS.get(k))[1]) in g.EARLY_DEFER_LANGS]
-                        assert any(k in ("nsn", "nsn_ty") for k in deferred[:g.DEFER_MAX]), kinds
-                elif on < off:
-                    better += 1
-        counts[keep] = (worse, better)
-    assert counts[False][0] > 0 and counts[False][1] > 0
-    assert counts[True][0] <= counts[False][0]
+    # 12-24 候選 ⑮ (Mac P256 提醒 ①)：⑮ 開／關各跑一次，逐場斷言三個性質 (只比場次數太弱)：
+    # (a) 同一個 ⑫ 設定下 ⑮ 開的亂碼段數 ≤ ⑮ 關；
+    # (b) ⑫ 開比 ⑫ 關多留亂碼的場次，前 N 個記下的片裡一定有 ⑫ 換標記的底噪片 (⑮ 關 N＝DEFER_MAX＝原性質；⑮ 開 N＝EARLY_DEFER_MAX)；
+    # (c) 錄完多叫的 Whisper ≤ OVERFLOW_MAX；錄音中的 Whisper 呼叫與 on_first_need 和 ⑮ 關逐次相同。
+    # 「⑮ 開的變差場次是 ⑮ 關的子集」不成立 (P256)，不斷言。
+    g = m.g
+    rng = random.Random(SEED_W)
+    worse = {False: 0, True: 0}
+    better = 0
+    for _ in range(N_W):
+        kinds = _rand_foreign(rng, 0.25)
+        res = {}
+        for keep in (False, True):
+            for jako in (True, False):
+                with monkeypatch.context() as mp:
+                    mp.setattr(g, "NOSPEECH_AS_JAKO", jako)
+                    mp.setattr(g, "DROPPED_EXTRA_KEEP", keep)
+                    r = R._run_timed(m, mp, kinds, "post", 13.0)
+                res[keep, jako] = (_garble_left(m, r), r)
+                assert r.n_after_backfill - r.n_live <= g.OVERFLOW_MAX, kinds                       # (c)
+        for jako in (True, False):
+            (g_on, r_on), (g_off, r_off) = res[True, jako], res[False, jako]
+            assert g_on <= g_off, (kinds, jako)                                                     # (a)
+            assert r_on.fakes.whisper_calls[:r_on.n_live] == r_off.fakes.whisper_calls[:r_off.n_live], kinds   # (c)
+            assert r_on.fires == r_off.fires, kinds                                                 # (c)
+        deferred = [k for k in kinds if R.X.get(k, T.KINDS.get(k, ("",)))[0] in ("<|ja|>", "<|ko|>", NS)
+                    and g.guard_lang(R.X.get(k, T.KINDS.get(k))[0], R.X.get(k, T.KINDS.get(k))[1]) in g.EARLY_DEFER_LANGS]
+        for keep in (False, True):
+            g_j, g_n = res[keep, True][0], res[keep, False][0]
+            if g_j > g_n:
+                worse[keep] += 1
+                lim = g.EARLY_DEFER_MAX if keep else g.DEFER_MAX
+                assert any(k in ("nsn", "nsn_ty") for k in deferred[:lim]), (keep, kinds)        # (b)
+            elif g_j < g_n and not keep:
+                better += 1
+    assert worse[False] > 0 and better > 0
 
 
 # =====================================================================================================================
