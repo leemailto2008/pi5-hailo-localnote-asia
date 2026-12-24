@@ -294,7 +294,7 @@ class QwenWorker:
                 _log(f"[QwenWorker] warm up failed: {e}")
 
     def transcribe(self, audio: Any, engine: str, language: str = "auto") -> Dict[str, Any]:
-        """audio：16 kHz 單聲道 (float32 −1～1 或 int16)；language：語音語系 (auto／zh／yue／en／ja／ko／fr／es／ms／ar)。
+        """audio：16 kHz 單聲道 (float32 −1～1 或 int16)；language：語音語系 (auto／zh／yue／en／ja／ko／fr／es／pt／it／de／ms／ar)。
         回傳 {"text" (已轉台灣繁體), "raw_text" (模型原始輸出), "inference_time_ms", "engine", "lang_sent" (實際送的語言名稱，空＝自動)}；
         失敗 raise RuntimeError。指定語言而 VAD 找不到語音的片改用自動偵測送 (見檔頭)。"""
         pcm = to_pcm16(audio)
