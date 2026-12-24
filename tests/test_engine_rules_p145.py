@@ -38,7 +38,7 @@ SOURCES = {"null": "ln_null_sink.monitor", "usb": "alsa_input.usb-GS3_Speaker-00
 BOOLS = (True, False)
 QWEN = ("qwen06", "qwen17")
 SV_LANGS = frozenset({"auto", "zh", "yue", "en", "ja", "ko"})       # SenseVoiceSmall 認得的 (文件：CLAUDE.md 重點十二、README)
-WHISPER_CODES = {"zh", "en", "ja", "ko", "fr", "es", "id", "ar"}     # Hailo Whisper 實際收到的語言碼 (auto → None)
+WHISPER_CODES = {"zh", "en", "ja", "ko", "fr", "es", "pt", "it", "de", "id", "ar"}     # Hailo Whisper 實際收到的語言碼 (auto → None)
 
 
 @pytest.fixture(autouse=True)
@@ -117,7 +117,7 @@ def all_refine():
 
 # ======================= 即時稿 =======================
 def test_live_combination_count():
-    assert len(list(all_live())) == 4 * 10 * 4 * 8 == 1280
+    assert len(list(all_live())) == 4 * 13 * 4 * 8 == 1664       # 12-24 加葡、義、德
 
 
 def test_live_engine_always_allowed_and_supports_language():
@@ -205,7 +205,7 @@ def test_decode_as_targets_are_real_choices():
 def test_sv_supported_matches_documented_set():
     """文件 (CLAUDE.md 重點十二、tools/qwen_asr/README.md:42)：SenseVoice 只認得中／英／粵／日／韓 (＋自動)。"""
     assert {l for l in LANGS if al.sv_supported(l)} == SV_LANGS
-    assert {l for l in LANGS if not al.engine_supports("sensevoice", l)} == {"fr", "es", "ms", "ar"}
+    assert {l for l in LANGS if not al.engine_supports("sensevoice", l)} == {"fr", "es", "pt", "it", "de", "ms", "ar"}
     assert all(al.engine_supports(e, l) for e in ("whisper",) + QWEN for l in LANGS)
 
 
@@ -221,7 +221,7 @@ def test_live_session_mirrors_meeting_minutes():
 # ======================= 高精度稿 =======================
 def test_refine_combination_count():
     n = len(list(all_refine()))
-    assert 0 < n <= 4 * 10 * 4 * 11 * 2
+    assert 0 < n <= 4 * 13 * 4 * 14 * 2
 
 
 def test_refine_engine_always_allowed():

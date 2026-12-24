@@ -189,7 +189,7 @@ def test_lang_num_norm_switch_off_is_old():
 def test_lang_num_norm_others_unchanged():
     for lang, f in (("en", scoring.en_num_norm), ("ms", scoring.ms_num_norm), ("ar", scoring.ar_wer_norm), ("ko", scoring.ko_num_norm),
                     ("ja", scoring.ja_num_norm), ("yue", scoring.yue_num_norm), ("zh", scoring.en_num_norm), (None, scoring.en_num_norm),
-                    ("de", scoring.en_num_norm)):
+                    ("de", scoring.de_num_norm), ("pt", scoring.pt_num_norm), ("it", scoring.it_num_norm), ("nl", scoring.en_num_norm)):
         assert scoring.lang_num_norm(lang) is f
 
 

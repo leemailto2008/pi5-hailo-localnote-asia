@@ -283,7 +283,7 @@ def test_minutes_json_fields_and_skip_reasons(tmp_path):
     _w(tmp_path / "e2e_bad.json", "not json")
     _w(tmp_path / "e2e_list.json", "[1]")
     _w(tmp_path / "e2e_nosum.json", {"transcript": "x"})
-    _w(tmp_path / "e2e_de.json", _min(lang="de", summary="- 5 Punkte", transcript="fünf Punkte"))
+    _w(tmp_path / "e2e_nl.json", _min(lang="nl", summary="- 5 punten", transcript="vijf punten"))
     out = tmp_path / "o.json"
     assert mna.main([str(tmp_path), "--json", str(out)]) == 0
     d = _read_json(out)
@@ -293,11 +293,11 @@ def test_minutes_json_fields_and_skip_reasons(tmp_path):
     assert [set(r) >= {"path", "file", "lang", "lang_source"} for r in d["files"]] == [True]
 
 
-@pytest.mark.parametrize("asr,want", [("de", None), ("id", None), ("de-DE", None), ("jp", "ja"), ("auto-detect", "unknown")],
-                         ids=["de", "id", "deDE", "jp", "autodetect"])
+@pytest.mark.parametrize("asr,want", [("nl", None), ("id", None), ("nl-NL", None), ("de", "de"), ("de-DE", "de"), ("jp", "ja"), ("auto-detect", "unknown")],
+                         ids=["nl", "id", "nlNL", "de", "deDE", "jp", "autodetect"])
 def test_minutes_unsupported_metrics_lang_skipped(tmp_path, asr, want):
-    """12-14 原意：de／id 等沒有數字統一的語系跳過。P211 起 detect_lang 回 unknown，舊版 (cb41f60) 把它當中文算。
-    jp 不認得但目錄 ja/ 猜得到 → 照 ja 算 (de 放在 ja/ 底下也一樣照 detect_lang 判 ja，見報告待決)。"""
+    """12-14 原意：nl／id 等沒有數字統一的語系跳過 (12-24 起德文有數字統一，照算)。P211 起 detect_lang 回 unknown，舊版 (cb41f60) 把它當中文算。
+    jp 不認得但目錄 ja/ 猜得到 → 照 ja 算 (nl 放在 ja/ 底下也一樣照 detect_lang 判 ja，見報告待決)。"""
     _w(tmp_path / ("ja" if want == "ja" else "runs") / "e2e_1.json", _min(lang=asr, summary="- 5 Punkte", transcript="fünf Punkte"))
     res = mna.audit([str(tmp_path)])
     if want is None:

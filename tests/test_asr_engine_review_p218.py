@@ -34,16 +34,16 @@ MODEL = {"M": "Whisper-Medium.hef", "S": "Whisper-Small.hef"}
 
 # ---- 文件寫的 (CLAUDE.md 重點十一總表，逐格抄；auto 跟 zh) ----
 DOC_ROWS = (
-    "| 數位／檔案直送 | 粵 韓 西 馬來 阿拉伯 | 中 (zh／auto) 日 法 | 英 |",
-    "| USB | 中 (zh／auto) 英 西 | 粵 日 韓 法 馬來 阿拉伯 | — |",
-    "| 藍牙 | 中 (zh／auto) 粵 日 韓 阿拉伯 | — | 英 法 西 馬來 |",
+    "| 數位／檔案直送 | 粵 韓 西 馬來 阿拉伯 | 中 (zh／auto) 日 法 葡 義 德 | 英 |",
+    "| USB | 中 (zh／auto) 英 西 | 粵 日 韓 法 馬來 阿拉伯 葡 義 德 | — |",
+    "| 藍牙 | 中 (zh／auto) 粵 日 韓 阿拉伯 | — | 英 法 西 馬來 葡 義 德 |",
 )
 DOC_TABLE = {   # 收音 → 欄位 → 語系
-    "digital": {"3-7": {"yue", "ko", "es", "ms", "ar"}, "split": {"zh", "auto", "ja", "fr"}, "nosplit": {"en"}},
-    "usb": {"3-7": {"zh", "auto", "en", "es"}, "split": {"yue", "ja", "ko", "fr", "ms", "ar"}, "nosplit": set()},
-    "bt": {"3-7": {"zh", "auto", "yue", "ja", "ko", "ar"}, "split": set(), "nosplit": {"en", "fr", "es", "ms"}},
+    "digital": {"3-7": {"yue", "ko", "es", "ms", "ar"}, "split": {"zh", "auto", "ja", "fr", "pt", "it", "de"}, "nosplit": {"en"}},
+    "usb": {"3-7": {"zh", "auto", "en", "es"}, "split": {"yue", "ja", "ko", "fr", "ms", "ar", "pt", "it", "de"}, "nosplit": set()},
+    "bt": {"3-7": {"zh", "auto", "yue", "ja", "ko", "ar"}, "split": set(), "nosplit": {"en", "fr", "es", "ms", "pt", "it", "de"}},
 }
-SV_LANGS_DOC = {"auto", "zh", "yue", "en", "ja", "ko"}   # 重點十二：SenseVoice＋fr／es／ms／ar 改用 Whisper
+SV_LANGS_DOC = {"auto", "zh", "yue", "en", "ja", "ko"}   # 重點十二：SenseVoice＋fr／es／pt／it／de／ms／ar 改用 Whisper
 
 
 def doc_column(kind, lang):
@@ -286,7 +286,7 @@ LANG_BAD = {   # id → (內容, 是否二進位)；現行全部回 auto
     "missing": None, "empty": ("", False), "garbage": ("{not json", False), "list": ('["zh"]', False),
     "str": ('"zh"', False), "null": ("null", False), "nokey": ("{}", False), "val_null": ('{"language": null}', False),
     "val_list": ('{"language": ["zh"]}', False), "upper": ('{"language": "ZH"}', False), "space": ('{"language": " zh"}', False),
-    "region": ('{"language": "zh-TW"}', False), "unknown": ('{"language": "de"}', False),
+    "region": ('{"language": "zh-TW"}', False), "unknown": ('{"language": "nl"}', False),
     "bom": (b'\xef\xbb\xbf{"language": "ja"}', True), "latin1": (b'{"language": "\xe9"}', True),
 }
 
@@ -332,7 +332,7 @@ def test_engine_config_valid_roundtrip(mods, monkeypatch, pref):
 def test_save_rejects_out_of_choice_values(mods, monkeypatch, tmp_path):
     monkeypatch.setattr(mods.al, "ASR_LANG_PATH", str(tmp_path / "a" / "asr_language.json"))
     monkeypatch.setattr(mods.vp, "LIVE_ASR_PATH", str(tmp_path / "b" / "live_asr.json"))
-    for bad in ("ZH", "zh-TW", "", "de"):
+    for bad in ("ZH", "zh-TW", "", "nl"):
         with pytest.raises(ValueError):
             mods.al.save_asr_language(bad)
     for bad in ("Whisper", "qwen", "off", ""):

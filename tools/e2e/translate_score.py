@@ -43,7 +43,7 @@ NO_SACREBLEU = "sacrebleu 沒裝，chrF 跳過"
 SCAN_SHOW = 5
 SCAN_V2_WINDOW = 30      # --scan-v2 --show-text：證據前後各印幾個字
 V2_ONLY = ("residue_latin", "other_script")   # v2 才算的原因
-SHORT_MEETINGS = tuple(f"meeting_{x}_short" for x in "en ja es fr ar ms ko yue zh".split())      # 同一場會議的各語言版
+SHORT_MEETINGS = tuple(f"meeting_{x}_short" for x in "en ja es fr pt it de ar ms ko yue zh".split())      # 同一場會議的各語言版
 LOW_FACT_RATE = 0.2        # 事實保住率低於這個：可能不是同一場會議 (P166b)
 
 

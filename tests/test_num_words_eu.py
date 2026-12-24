@@ -3,6 +3,8 @@
 被當成西文的 2，譯文沒有 2 就保留原文。法、西、馬來文的判斷不能變。"""
 import json
 import os
+import subprocess
+import sys
 
 import pytest
 
@@ -13,7 +15,8 @@ import scoring
 import stage_cer
 import transcript_translate as tt
 
-FIX = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "e2e", "fixtures")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIX = os.path.join(ROOT, "tools", "e2e", "fixtures")
 
 PT = [("vinte e dois", "22"), ("cento e vinte e duas pessoas", "122 pessoas"), ("dois mil e quinhentos", "2500"), ("mil e novecentos e oitenta e quatro", "1984"),
       ("dois milhões", "2000000"), ("2,5 milhões", "2500000"), ("dois bilhões", "2000000000"), ("mil milhões", "1000000000"),
@@ -115,3 +118,16 @@ def test_audit_tools_know_the_languages(lang):
 def test_portuguese_marco_milestone_is_not_march():
     assert minutes_num_audit.month_numbers("um marco importante", "pt") == set()
     assert minutes_num_audit.month_numbers("em março", "pt") == {"3"}
+
+
+def test_scoring_uses_its_own_tree(tmp_path):
+    """.228 的 Python 路徑尾端掛著已安裝版 code_dispatcher：命令列評分要用自己這棵樹的 num_words，不是裝的那版 (12-24)。"""
+    (tmp_path / "num_words.py").write_text("raise RuntimeError('用到已安裝的舊版')", encoding="utf-8")
+    code = ("import sys; sys.path.append(sys.argv[1]); sys.path.insert(0, sys.argv[2]); import scoring, num_words, num_words_eu; "
+            "print(num_words.__file__); print(num_words_eu.__file__)")
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    p = subprocess.run([sys.executable, "-c", code, str(tmp_path), os.path.join(ROOT, "tools", "e2e")],
+                       capture_output=True, encoding="utf-8", timeout=120, cwd=str(tmp_path / ".."), env=dict(env, PYTHONIOENCODING="utf-8"))
+    assert p.returncode == 0, p.stderr
+    want = os.path.normcase(os.path.abspath(os.path.join(ROOT, "code_dispatcher")))
+    assert [os.path.normcase(os.path.dirname(os.path.abspath(x))) for x in p.stdout.splitlines()] == [want, want]

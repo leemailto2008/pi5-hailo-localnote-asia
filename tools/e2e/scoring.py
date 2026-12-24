@@ -344,18 +344,16 @@ def en_num_norm(text: str) -> str:
 
 
 # 法、西、馬來文的數字詞正規化放在 code_dispatcher/num_words.py (P156：翻譯的數字保護也用同一份)
-try:
-    from num_words import (_num_runs, _FR_MULT, _FR_NUM_RUN_RE, _FR_UNITS, _fr_words_to_int, es_num_norm,  # noqa: F401
-                           fr_num_norm, mixed_cjk_int, ms_num_norm)
-except ImportError:
-    import os as _os
-    import sys as _sys
-    _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "..", "code_dispatcher"))
-    from num_words import (_num_runs, _FR_MULT, _FR_NUM_RUN_RE, _FR_UNITS, _fr_words_to_int, es_num_norm,  # noqa: F401
-                           fr_num_norm, mixed_cjk_int, ms_num_norm)
-
-
-from num_words_eu import de_num_norm, it_num_norm, pt_num_norm  # noqa: E402  (12-24 葡、義、德文；和 num_words 同一個目錄)
+# 一律先找自己這棵樹的 code_dispatcher (12-24)：.228 的 Python 路徑尾端掛著已安裝版 /home/pi/code_dispatcher，原本「import 得到就用」，
+# 在 .228 用命令列評分時拿到的是當下安裝的那一版，不是這棵樹的 (新舊版規則不同時分數就不對；裝的那版沒有新模組時直接 ImportError)。
+import os as _os  # noqa: E402
+import sys as _sys  # noqa: E402
+_PRODUCT_DIR = _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "..", "code_dispatcher"))
+if _os.path.isdir(_PRODUCT_DIR) and _PRODUCT_DIR not in _sys.path:
+    _sys.path.insert(0, _PRODUCT_DIR)
+from num_words import (_num_runs, _FR_MULT, _FR_NUM_RUN_RE, _FR_UNITS, _fr_words_to_int, es_num_norm,  # noqa: E402,F401
+                       fr_num_norm, mixed_cjk_int, ms_num_norm)
+from num_words_eu import de_num_norm, it_num_norm, pt_num_norm  # noqa: E402  (12-24 葡、義、德文)
 
 
 # ---- 西、法文 wer_num 用 (P173)：產品的 fr／es_num_norm (num_words.py，P109／P153) 再補它漏掉的寫法。只統一寫法、不判對錯，兩邊同一套。
