@@ -355,6 +355,9 @@ except ImportError:
                            fr_num_norm, mixed_cjk_int, ms_num_norm)
 
 
+from num_words_eu import de_num_norm, it_num_norm, pt_num_norm  # noqa: E402  (12-24 葡、義、德文；和 num_words 同一個目錄)
+
+
 # ---- 西、法文 wer_num 用 (P173)：產品的 fr／es_num_norm (num_words.py，P109／P153) 再補它漏掉的寫法。只統一寫法、不判對錯，兩邊同一套。
 ESFR_WER_NORM = True      # False＝照舊直接用 fr_num_norm／es_num_norm (rescore_esfr.py 在同一個樹裡切換新舊)
 _FR_REGION = {"septante": "soixante-dix", "huitante": "quatre-vingt", "octante": "quatre-vingt", "nonante": "quatre-vingt-dix"}
@@ -989,7 +992,7 @@ def yue_num_norm(text: str) -> str:
 
 
 _LANG_NUM_NORM = {"en": en_num_norm, "fr": fr_wer_norm, "es": es_wer_norm, "ms": ms_num_norm, "ar": ar_wer_norm, "ko": ko_num_norm,
-                  "ja": ja_num_norm, "yue": yue_num_norm}
+                  "ja": ja_num_norm, "yue": yue_num_norm, "pt": pt_num_norm, "it": it_num_norm, "de": de_num_norm}
 CER_NUM_LANGS = ("ko", "ja", "yue")      # 不用空白分字、cer_num 給 lang 時要先統一數字寫法的語系 (P162、P164)；中文沒有
 
 

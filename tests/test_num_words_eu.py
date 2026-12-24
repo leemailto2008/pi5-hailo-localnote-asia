@@ -1,0 +1,80 @@
+"""葡、義、德文的數字寫法統一 (num_words_eu) 與翻譯數字保護的語言判斷 (transcript_translate.foreign_source_lang)。
+12-24 Andrew 新增義大利文、德文；葡萄牙文是 .229 回報 20261220_110047。原本這三種被判成法／西／馬來文，葡文的「dos」(＝的)
+被當成西文的 2，譯文沒有 2 就保留原文。法、西、馬來文的判斷不能變。"""
+import json
+import os
+
+import pytest
+
+import num_words_eu as eu
+import scoring
+import stage_cer
+import transcript_translate as tt
+
+FIX = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "e2e", "fixtures")
+
+PT = [("vinte e dois", "22"), ("cento e vinte e duas pessoas", "122 pessoas"), ("dois mil e quinhentos", "2500"), ("mil e novecentos e oitenta e quatro", "1984"),
+      ("dois milhões", "2000000"), ("2,5 milhões", "2500000"), ("dois bilhões", "2000000000"), ("mil milhões", "1000000000"),
+      ("seis por cento", "6 porcento"), ("6%", "6 porcento"), ("6 %", "6 porcento"), ("dois e três", "2 e 3"), ("O João e a Maria", "o joão e a maria"),
+      ("na quarta-feira", "na quarta-feira"), ("a quarta ronda", "a 4 ronda"), ("dia 1º", "dia 1"), ("1.000 euros", "1000 euros"),
+      ("cem unidades", "100 unidades"), ("trinta, quarenta", "30, 40"), ("dezasseis dezesseis", "16 16"), ("um dos primeiros", "1 dos 1")]
+IT = [("ventidue", "22"), ("centoventi", "120"), ("duemilacinquecento", "2500"), ("millenovecentottantaquattro", "1984"), ("due milioni trecentomila", "2300000"),
+      ("ventotto", "28"), ("ventitré", "23"), ("ventun giorni", "21 giorni"), ("sei per cento", "6 percento"), ("6 percento", "6 percento"), ("6%", "6 percento"),
+      ("il terzo piano", "il 3 piano"), ("trenta, quaranta", "30, 40"), ("un milione", "1000000"), ("3,5 miliardi", "3500000000"), ("due tre", "2 3"),
+      ("cento unità", "100 unità"), ("duemila trecento", "2300"), ("mille", "1000"), ("non c'è nessuno", "non c'è nessuno")]
+DE = [("zweiundzwanzig", "22"), ("einhundertzwanzig", "120"), ("zweitausendfünfhundert", "2500"), ("neunzehnhundertvierundachtzig", "1984"),
+      ("zwei Millionen", "2000000"), ("sechs Prozent", "6 prozent"), ("6 %", "6 prozent"), ("am zweiten September", "am 2 september"),
+      ("dreißig dreissig", "30 30"), ("tausend", "1000"), ("eintausendzweihundert", "1200"), ("2,5 Millionen", "2500000"),
+      ("die Hunde und Katzen", "die hunde und katzen"), ("am einundzwanzigsten Mai", "am 21 mai"), ("hunderttausend", "100000"),
+      ("zweitausendsechsundzwanzig", "2026"), ("1.000 Euro", "1000 euro"), ("ein Hund", "1 hund")]
+
+
+@pytest.mark.parametrize("norm,cases", [(eu.pt_num_norm, PT), (eu.it_num_norm, IT), (eu.de_num_norm, DE)])
+def test_number_words(norm, cases):
+    for text, want in cases:
+        assert norm(text) == want, text
+        assert norm(want) == want, want          # 冪等：已經是數字的不再變
+
+
+@pytest.mark.parametrize("norm,text,want", [
+    (eu.pt_num_norm, "Uma pessoa e um cão, o segundo dia, vinte e uma vagas", "uma pessoa e um cão, o segundo dia, 21 vagas"),
+    (eu.it_num_norm, "Un cane e una casa, il secondo giorno, ventuno posti", "un cane e una casa, il secondo giorno, 21 posti"),
+    (eu.de_num_norm, "Ein Hund und eine Katze, der zweite Tag, einundzwanzig Plätze, eine Million", "ein hund und eine katze, der zweite tag, 21 plätze, 1000000"),
+])
+def test_required_keeps_articles_and_ordinals(norm, text, want):
+    """翻譯用：單獨的冠詞、序數詞不當成數字 (不要求譯文出現)。"""
+    assert norm(text, required=True) == want
+
+
+def _lines(lang):
+    with open(os.path.join(FIX, f"meeting_{lang}_short.json"), encoding="utf-8") as f:
+        return [t for _, t in json.load(f)["lines"]]
+
+
+@pytest.mark.parametrize("lang,least", [("pt", 24), ("it", 23), ("de", 24)])
+def test_new_languages_detected(lang, least):
+    got = [tt.foreign_source_lang(t) for t in _lines(lang)]
+    assert set(got) <= {lang, None} and got.count(lang) >= least, got
+
+
+@pytest.mark.parametrize("lang,least", [("fr", 26), ("es", 26), ("ms", 19)])
+def test_old_languages_unchanged(lang, least):
+    got = [tt.foreign_source_lang(t) for t in _lines(lang)]
+    assert set(got) <= {lang, None} and got.count(lang) >= least, got
+
+
+def test_portuguese_dos_is_not_two():
+    src = "nas reuniões do G oito e dos G vinte isto antes de se tornar embaixador"
+    assert tt.foreign_source_lang(src) == "pt"
+    out = tt.check_source(src, "zh")
+    assert "g 8 e dos g 20" in out and " 2 " not in out
+
+
+@pytest.mark.parametrize("lang,ref,hyp", [
+    ("pt", "Já se inscreveram 22 pessoas, 6 por cento", "já se inscreveram vinte e duas pessoas seis por cento"),
+    ("it", "Si sono iscritte 22 persone, 6 per cento", "si sono iscritte ventidue persone 6 percento"),
+    ("de", "am 2. September, 6 Prozent, 22 Personen", "am zweiten September sechs Prozent zweiundzwanzig Personen"),
+])
+def test_wer_ignores_number_style(lang, ref, hyp):
+    assert stage_cer.wer_num(ref, hyp, spaced=True, lang=lang) == 0
+    assert scoring.lang_num_norm(lang) is {"pt": eu.pt_num_norm, "it": eu.it_num_norm, "de": eu.de_num_norm}[lang]
