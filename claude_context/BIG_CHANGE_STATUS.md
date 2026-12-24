@@ -122,7 +122,7 @@
   - 同事那場 (藍牙葡文 30 分、qwen06 自動) 有 2% 的字寫成俄／丹麥／瑞典文：`.cc_scratch/qwenasr/build_qlang.sh` 在 .228 `/home/pi/qwen-asr-lang` 另外編一份會回傳「模型自己判的語言」的常駐程式 (不動現用的)，`qlang_eval.py` 逐片看語言跳掉幾片、改用多數語言重做有沒有變好。
   - 和整包合併的版本 `proposal/lang-pt-on-final` (00e689e，wt_ptfinal)：產品改動和 lang-pt 逐行相同，只有文件與測試檔要手解。整包的 `SV_LANG_ENGINE` (韓法西阿改用 Qwen0.6B) 要不要加葡義德，看 v78。
   - **12-24 深夜的狀態 (取代上面的引擎與分支)**：選 SenseVoice＋語系固定葡／義／德時預設改用 Qwen3-ASR-0.6B (`SV_LANG_ENGINE`；沒裝 Qwen 才退 Whisper)。
-    兩個可合併的頭，擇一：A `proposal/lang-eu-qwen-on-main` 5f2bbee (只收三種語言)、B `proposal/lang-eu-qwen-default` d750003 (整包 e4786fc＋三種語言)。決定稿 `.cc_scratch/verify/eu_lang_decision.md`。
+    兩個可合併的頭，擇一：A `proposal/lang-eu-qwen-on-main` 7be934e (只收三種語言)、B `proposal/lang-eu-qwen-default` 16ac7b5 (整包 e4786fc＋三種語言)。決定稿 `.cc_scratch/verify/eu_lang_decision.md`。
   - 語系固定的 WER (各 1 場，Qwen0.6B／Whisper-Medium)：檔案直送真人朗讀 葡 7.5／9.4、義 6.9／11.1、德 8.2／18.6%；檔案直送會議 7.7／6.4、1.5／8.5、2.3／10.9%；藍牙會議 7.0／5.7、3.7／9.2、2.6／9.4%。
     Qwen1.7B 檔案直送會議 3.3／1.1／0.4%，但 2.4 分的會議錄完要多等將近 5 分鐘。
   - Whisper 德文把 zweiundzwanzig 寫成「2 und 20」(`de_text.py` 換回 22)、義文字幕幻覺「Sottotitoli…」(片尾字樣規則)、葡文 quarta-feira 被 4B 翻成週四 (照原文改回)，三項都已收進 A、B。
@@ -130,7 +130,16 @@
   要用 Whisper 的那場 (含 SenseVoice＋自動錄法西葡義德馬阿) 就整份亂碼。潤稿、逐字稿翻譯會在開錄時停，不受影響。
   - 修正 (已收進 A、B)：下一場要用 Whisper 時尾端先停、「翻譯」回 409。不用 Whisper 的場次照樣把尾端翻完 (.228：25 段全部處理完)。
   - .228 v82 檔案直送，前一場留著尾端就錄義文會議 SV＋自動：現行 99.3%、A 33.1%、B 6.25%。A 剩下的是開頭標日／韓的亂碼 (要整包 ⑦⑧)。按「翻譯」後馬上錄法文：現行 100%、A 8.0%。
-  - 再下一場的葡文會議 (前面沒有留尾端) 現行與 A 都是 10.7%。
+  - 再下一場的葡文會議 (前面沒有留尾端) 現行與 A 都是 10.7%、B 6.35%；按「翻譯」後馬上錄法文 B 也是 8.0%。以上是修星期規則之前的 e0a7500／66c96d2。
+  - 現行 eeee8f5 的影響範圍 (v85，按「翻譯」2 s 後開錄，檔案直送各 1 場)：英文 SV＋自動 0.37%、中文 SV＋自動 cer_num 2.10%、法文 qwen06 自動 5.23% 都不受影響；
+    中文選 Whisper 有 6／28 段掉到 CPU faster-whisper (cer_num 3.72%，群組重置 1 次 151 s)。
+  - 救回亂碼那場：高精度逐字稿選 Qwen3-ASR-0.6B、語系自動，按「重新辨識並分說話人」→ 義 3.68%、法 5.57%。選 SenseVoice 重做沒用 (99.6／99.3%)；選 Whisper 會退回 SenseVoice。母帶在 RAM，約留最近 7 場。
+- **Mac P258 審 A 版 (12-25)：建議採用，0 中、11 低、12 提醒**。B 只看了 ⑩ 交接那段，沒整包審。
+  - 低9 (A、B 都已修)：譯文星期照原文改回的規則 (`transcript_translate.fix_swapped_weekday`，12-24 才加，main 沒有) 會把「週一後兩天」譯成的週三改成週一。
+    現在原文有「幾天前／後、隔天、翌日」或「Frau Sonntag」這種姓氏時不改。A 全套 20,229 項全過；用已存譯文比新舊還在排隊。
+  - 其餘低項 (義文 sei un、葡文 cinco／seis／mil、德文兩個編號、Amara.org 的真句子、短句判成英文、剛錄完按翻譯、重複重啟) 做成候選 `proposal/eu-p258-lows` b383490，疊在 A 上；.228 全套與新舊比對還沒跑。
+- **開錄時卸 LLM 偶爾要 1 分鐘 (12-25 統計)**：12-20 起 73 次卸 LLM，48 次 2 s 內、18 次 2–15 s、7 次超過 15 s (最長 70.7 s)，都是上一場剛結束就開錄、4B 還在載入：`systemctl restart hailo-ollama` 要等它載完才停得下來。
+  字不會掉，只是晚出來。直接 SIGKILL 會不會快、有沒有後遺症，排在 .228 佇列最後量 (`killload_228.sh`)。
 - **網頁「重新整理」紀要做完，畫面與「複製紀要」還是舊的 (12-24 找到，現行有)**：網頁只在換一場時重讀結果，重新整理是同一場。修在 `proposal/minutes-from-refine` 18a4c24 (另加「用這份重新整理紀要」：
   即時稿壞掉時，用重做的高精度逐字稿重出紀要)。本機用假後端看過網頁，.228 全套與 v86 還沒跑。
 - **外語 Whisper 逐字稿句子中間的「...」(12-24，候選 `proposal/whisper-cut-dots` 9406305)**：長片切兩半時 Whisper 在切口寫刪節號。後處理跑完才拿掉，因為 `drop_repeated_tail` 把「...」當句尾，先拿會漏刪重複幻覺。
