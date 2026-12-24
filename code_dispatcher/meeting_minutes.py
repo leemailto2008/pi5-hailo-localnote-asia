@@ -1227,6 +1227,7 @@ class MeetingJobManager:
         self._chunk_worker_task: Optional[asyncio.Task] = None
         self._live_tr: Optional[LiveTranslator] = None        # 錄音中的即時翻譯 (_start_live_translate)
         self._live_tr_task: Optional[asyncio.Task] = None
+        self._npu_llm_released: List[bool] = [False]          # 這場錄音已為 Whisper 卸掉 LLM 沒 (npu_for_whisper)
         self._premap_task: Optional[asyncio.Task] = None
         self._peaks_task: Optional[asyncio.Task] = None   # 錄音後背景算波形峰值 (留參考，避免被回收)
         self._premap_prefix: str = ""          # 錄音中已預先整理的逐字稿前段 (tidy_live_transcript 後)
@@ -1619,7 +1620,7 @@ class MeetingJobManager:
             foreign_retro_done = [False]    # 錄音中外語會議一成立就補換一次 (切片迴圈裡)
             # 輪流 NPU 模式 (switch.sh npu alt)：這場會用到 Whisper (即時稿 Whisper，或 auto 的外語比對) 才在錄音開始卸 LLM；
             # 即時稿在 CPU 上 (SenseVoice 固定語系、Qwen3-ASR) 時常駐的 4B 留著，錄完直接寫紀要 (省約 70 s 載入)。共用模式 release 不做事。
-            llm_released = [False]
+            llm_released = self._npu_llm_released = [False]
 
             def _ensure_npu_for_whisper() -> Optional[threading.Thread]:
                 if not llm_released[0]:
@@ -3130,8 +3131,11 @@ class MeetingJobManager:
             self.notify_status_update()
 
         def should_stop() -> bool:
-            # 輪流模式：LLM 中途被卸掉 (收音來源確定後即時稿退回 Whisper) 就停，再送請求會把 LLM 載回 NPU、Whisper 開不了
-            return self._cancellation_token.is_set() or not live_translate_allowed(alt, alt_llm_resident)
+            # 輪流模式：LLM 中途被卸掉 (收音來源確定後即時稿退回 Whisper) 就停，再送請求會把 LLM 載回 NPU、Whisper 開不了。
+            # 看的是「現在這場」：這場已錄完、尾端在背景翻時，下一場為 Whisper 卸了 LLM 也要停 (12-24 .228：葡文會議尾端
+            # 打到剛卸掉的 LLM → 「LLM not loaded」→ 背景重置載回 4B，接下來兩場外語會議 Whisper 都開不了)
+            return (self._cancellation_token.is_set() or not live_translate_allowed(alt, alt_llm_resident)
+                    or (alt and self.npu_for_whisper()))
 
         tr = make_live_translator(mode, language=getattr(self, "_asr_lang", "auto"), on_update=on_update,
                                   should_stop=should_stop, npu_busy=npu_busy, npu_shared=npu_shared)
@@ -3173,6 +3177,11 @@ class MeetingJobManager:
                 task.cancel()
         self._live_tr_task = None
         self._live_tr = None
+
+    def npu_for_whisper(self) -> bool:
+        """現在 (最近) 這場錄音已為 Whisper 卸掉 LLM：輪流模式下 NPU 是 Whisper 的，別再送 LLM 請求。共用模式這個值沒有意義。"""
+        released = getattr(self, "_npu_llm_released", None)
+        return bool(released and released[0])
 
     def _newer_live_tr_pending(self, tail: "LiveTranslator") -> bool:
         cur = getattr(self, "_live_tr", None)
