@@ -381,9 +381,10 @@ class ForeignLangGuard:
         """這片標日／韓、還不是外語會議、錄音還沒結束、但記片名額 (EARLY_DEFER_MAX) 已滿 → 只留音訊 (最多 OVERFLOW_MAX 片)，回 True。
         候選 ⑬：標 nospeech、只寫底噪長度的片 (nospeech_gap_keep) 不看名額也留 (不佔名額、不觸發 on_first_need)。
         錄音中不叫 Whisper、不投票；錄完 take_overflow 取出，是外語會議才補比對 (voice_pipeline.backfill_overflow)。"""
+        gap = nospeech_gap_keep(sv_lang, sv_text)   # 純函式放鎖外 (鎖內呼叫照 Mac P233 靜態測試列的那幾個)
         with self._pending_lock:
             ja_ko_full = sv_lang in EARLY_DEFER_LANGS and self._deferred_total >= EARLY_DEFER_MAX
-            if (not ENABLED or not (ja_ko_full or nospeech_gap_keep(sv_lang, sv_text)) or self.tail_only or self.foreign_mode()
+            if (not ENABLED or not (ja_ko_full or gap) or self.tail_only or self.foreign_mode()
                     or len(self._overflow) >= OVERFLOW_MAX):
                 return False
             self._overflow.append({"audio": audio, "lang": sv_lang, "text": sv_text, "sv_out": sv_out, "t": self._memory.clock()})
