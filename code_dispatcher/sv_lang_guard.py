@@ -379,10 +379,12 @@ class ForeignLangGuard:
 
     def keep_overflow(self, audio: Any, sv_lang: str, sv_text: str, sv_out: Optional[Dict[str, Any]]) -> bool:
         """這片標日／韓、還不是外語會議、錄音還沒結束、但記片名額 (EARLY_DEFER_MAX) 已滿 → 只留音訊 (最多 OVERFLOW_MAX 片)，回 True。
+        候選 ⑬：標 nospeech、只寫底噪長度的片 (nospeech_gap_keep) 不看名額也留 (不佔名額、不觸發 on_first_need)。
         錄音中不叫 Whisper、不投票；錄完 take_overflow 取出，是外語會議才補比對 (voice_pipeline.backfill_overflow)。"""
         with self._pending_lock:
-            if (not ENABLED or sv_lang not in EARLY_DEFER_LANGS or self.tail_only or self.foreign_mode()
-                    or self._deferred_total < EARLY_DEFER_MAX or len(self._overflow) >= OVERFLOW_MAX):
+            ja_ko_full = sv_lang in EARLY_DEFER_LANGS and self._deferred_total >= EARLY_DEFER_MAX
+            if (not ENABLED or not (ja_ko_full or nospeech_gap_keep(sv_lang, sv_text)) or self.tail_only or self.foreign_mode()
+                    or len(self._overflow) >= OVERFLOW_MAX):
                 return False
             self._overflow.append({"audio": audio, "lang": sv_lang, "text": sv_text, "sv_out": sv_out, "t": self._memory.clock()})
         if sv_out is not None:
@@ -563,3 +565,17 @@ def guard_lang(sv_lang: str, sv_text: str) -> str:
     if len(core) < SHORT_LATIN_MIN_SV_CHARS or garble < NOSPEECH_GARBLE_MIN_RATIO * len(core):
         return sv_lang
     return "<|ja|>" if 2 * len(_KANA_RE.findall(core)) >= garble else "<|ko|>"
+
+# 12-24 候選 ⑬ (proposal/sv-nospeech-gap-keep)：外語會議成立前，SenseVoice 標 <|nospeech|>、只寫底噪長度 (去標點 < SHORT_LATIN_MIN_SV_CHARS 字，
+# 例「.」) 的片也只留音訊 (keep_overflow，和 ⑧ 名額外的日／韓片同一套；不佔記片名額、不觸發 on_first_need)。錄完是外語會議才補比對
+# (backfill_overflow，判外語才寫 Whisper 文字)，⑦ 的 insert_foreign_gaps 才插得回這片 (原本這種片不比對，沒有 Whisper 文字、插不回)。
+# .228 v66 S1／W2、v68 (現行) 藍牙西文第 2 句「Tenemos varios temas que tratar. El primer tema es la formación」整句掉，就是這種片；
+# 離線把那段送 Whisper 24/24 寫對。.228 已存 193 份切片紀錄：外語會議成立前這種片 3 片 (西 2、阿 1)；非外語會議錄完丟掉、不叫 Whisper。
+# 錄完每片多一次 Whisper (約 3–4 s)，和 ⑧ 共用 OVERFLOW_MAX 上限與 EARLY_DEFER_TTL。PI5_SV_NOSPEECH_GAP_KEEP=0／false／off／no 關。
+NOSPEECH_GAP_KEEP = os.environ.get("PI5_SV_NOSPEECH_GAP_KEEP", "1").strip().lower() not in ("0", "false", "off", "no")
+
+
+def nospeech_gap_keep(sv_lang: str, sv_text: str) -> bool:
+    """標 <|nospeech|>、去掉標點後不到 SHORT_LATIN_MIN_SV_CHARS 字 (底噪長度，SenseVoice 不出字的那種片) → True。"""
+    return (NOSPEECH_GAP_KEEP and sv_lang == "<|nospeech|>"
+            and len(re.sub(r"[\W_]+", "", sv_text or "")) < SHORT_LATIN_MIN_SV_CHARS)
