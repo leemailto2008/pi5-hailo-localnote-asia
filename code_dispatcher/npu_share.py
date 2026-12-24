@@ -118,7 +118,7 @@ def _restart_hailo_ollama() -> None:
                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
-def _recording_needs_whisper() -> bool:
+def recording_needs_whisper() -> bool:
     """輪流模式、正在錄音、這場已為 Whisper 卸掉 LLM (即時稿 Whisper，或 SenseVoice＋語系自動的外語比對)。"""
     try:
         from meeting_minutes import minutes_manager
@@ -144,7 +144,7 @@ def reset_group(reason: str, prewarm: Optional[Callable[[], Any]] = None) -> boo
                 time.sleep(0.5)
     except Exception as e:
         ok, err = False, f"{type(e).__name__}: {e}"
-    if ok and prewarm is not None and _recording_needs_whisper():
+    if ok and prewarm is not None and recording_needs_whisper():
         print("[NpuShare] 錄音中 NPU 要給 Whisper：重置後不載回 LLM", flush=True)
     elif ok and prewarm is not None:
         try:
@@ -256,13 +256,13 @@ def release_llm_for_recording() -> bool:
             if not _reset_state["running"]:
                 _reset_state["running"] = True
                 break
-        if not _recording_needs_whisper():
+        if not recording_needs_whisper():
             return False
         waited = True
         time.sleep(RELEASE_WAIT_POLL_SEC)
     t0 = time.time()
     try:
-        if waited and not _recording_needs_whisper():      # 等的時候錄完了：紀要要用 LLM，不卸
+        if waited and not recording_needs_whisper():      # 等的時候錄完了：紀要要用 LLM，不卸
             return False
         # 重啟期間擋住 STT (同 reset_group)：hailo-ollama 正在載入 4B 時停下來要約 1 分鐘 (12-02 .228 56.8 s)，
         # 這段時間 Whisper 開 NPU 會 HAILO_OUT_OF_PHYSICAL_DEVICES；擋住讓切片排隊等，不要失敗或退回 CPU。

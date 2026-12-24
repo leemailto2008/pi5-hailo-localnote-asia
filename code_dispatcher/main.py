@@ -2369,14 +2369,19 @@ async def post_demo_regenerate(request: Request) -> Dict[str, Any]:
     return {"job": job_id}
 
 
+TRANSLATE_NPU_DETAIL = "正在錄音，NPU 給語音辨識用；這時翻譯會讓錄音的字出不來。等這場錄完再翻。"
+
+
 @app.post("/api/translate", tags=["Demo UI"])
 async def post_demo_translate(req: DemoTranslateRequest) -> Dict[str, Any]:
     """Translate the minutes into Mandarin (to='zh') or English (to='en'); text already in that language comes back as is.
-    紀要跟著逐字稿的語言 (2026-11-03)，所以來源可能是中文也可能是英文。"""
+    紀要跟著逐字稿的語言 (2026-11-03)，所以來源可能是中文也可能是英文。
+    輪流模式、錄音要用 Whisper 時回 409 (12-24)：送 LLM 請求會把 LLM 載回 NPU，那場 Whisper 就開不了 (同錄音中翻譯的尾端)。"""
     # 逐行翻 (transcript_translate.translate_minutes，2026-11-19 多國語言測資自測後改)：
     # 原本整段送模型，數字常翻錯 (「200萬」→「200,000」、「$800,000」→「八百萬美元」)、德文那份完全沒翻、
     # 整份判成英文的會議裡夾的德文／西文行被直接當成英文；現在已是目標語言的行照抄、其他行翻譯並檢查數值。
     from llm_backend import LLMError
+    from npu_share import recording_needs_whisper
     from voice_streaming import is_any_recording_active
     from transcript_translate import translate_minutes
     target = "en" if req.to.lower() == "en" else "zh"
@@ -2384,12 +2389,23 @@ async def post_demo_translate(req: DemoTranslateRequest) -> Dict[str, Any]:
         return {"text": ""}
     # 錄音中、高精度逐字稿在跑時只用 Hailo (CPU 推論會跟錄音／高精度稿搶 CPU)；其他時候 Hailo 與 CPU 兩路同時翻。
     use_cpu = not is_any_recording_active() and not _refine_job.running
-    try:
+
+    async def run(cpu: bool) -> Dict[str, Any]:
+        # 翻到一半開始錄音：CPU 那路要停 (錄音中禁止 CPU 推論)；那場要用 Whisper 時 Hailo 那路也要停
+        stop = lambda: recording_needs_whisper() or (cpu and is_any_recording_active())
         # 兩個人同時按同一份翻譯：第二個等第一個的結果，不再占一次 LLM (12-16 多人同時連線)
-        res = await client_presence.single_flight(("translate_minutes", target, use_cpu, req.text),
-                                                  lambda: translate_minutes(req.text, target, use_cpu=use_cpu))
+        return await client_presence.single_flight(("translate_minutes", target, cpu, req.text),
+                                                   lambda: translate_minutes(req.text, target, should_stop=stop, use_cpu=cpu))
+    if recording_needs_whisper():
+        raise HTTPException(status_code=409, detail=TRANSLATE_NPU_DETAIL)
+    try:
+        res = await run(use_cpu)
+        if res.get("stopped") and use_cpu and not recording_needs_whisper():
+            res = await run(False)      # 錄音不用 Whisper、LLM 還在 NPU 上：改只用 Hailo 重翻
     except LLMError as e:
         raise HTTPException(status_code=503, detail=f"翻譯失敗：{e}")
+    if res.get("stopped"):
+        raise HTTPException(status_code=409, detail=TRANSLATE_NPU_DETAIL)
     return res
 
 
