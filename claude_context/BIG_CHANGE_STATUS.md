@@ -121,6 +121,21 @@
   - 量測 (今晚)：v78 檔案直送 3 語言 × qwen06 自動／固定、whisper、qwen17；v79 SV＋自動與葡→中翻譯新舊比；v80 藍牙；pslice1224eu Whisper 切片長度。第一場葡文會議 qwen06 自動＝固定 wer_num 7.69%、非拉丁字 0。
   - 同事那場 (藍牙葡文 30 分、qwen06 自動) 有 2% 的字寫成俄／丹麥／瑞典文：`.cc_scratch/qwenasr/build_qlang.sh` 在 .228 `/home/pi/qwen-asr-lang` 另外編一份會回傳「模型自己判的語言」的常駐程式 (不動現用的)，`qlang_eval.py` 逐片看語言跳掉幾片、改用多數語言重做有沒有變好。
   - 和整包合併的版本 `proposal/lang-pt-on-final` (00e689e，wt_ptfinal)：產品改動和 lang-pt 逐行相同，只有文件與測試檔要手解。整包的 `SV_LANG_ENGINE` (韓法西阿改用 Qwen0.6B) 要不要加葡義德，看 v78。
+  - **12-24 深夜的狀態 (取代上面的引擎與分支)**：選 SenseVoice＋語系固定葡／義／德時預設改用 Qwen3-ASR-0.6B (`SV_LANG_ENGINE`；沒裝 Qwen 才退 Whisper)。
+    兩個可合併的頭，擇一：A `proposal/lang-eu-qwen-on-main` 5f2bbee (只收三種語言)、B `proposal/lang-eu-qwen-default` d750003 (整包 e4786fc＋三種語言)。決定稿 `.cc_scratch/verify/eu_lang_decision.md`。
+  - 語系固定的 WER (各 1 場，Qwen0.6B／Whisper-Medium)：檔案直送真人朗讀 葡 7.5／9.4、義 6.9／11.1、德 8.2／18.6%；檔案直送會議 7.7／6.4、1.5／8.5、2.3／10.9%；藍牙會議 7.0／5.7、3.7／9.2、2.6／9.4%。
+    Qwen1.7B 檔案直送會議 3.3／1.1／0.4%，但 2.4 分的會議錄完要多等將近 5 分鐘。
+  - Whisper 德文把 zweiundzwanzig 寫成「2 und 20」(`de_text.py` 換回 22)、義文字幕幻覺「Sottotitoli…」(片尾字樣規則)、葡文 quarta-feira 被 4B 翻成週四 (照原文改回)，三項都已收進 A、B。
+- **上一場的 LLM 工作還在跑就開錄，下一場 Whisper 整場不能用 (12-24 v79 發現，現行 eeee8f5 也有)**：輪流模式下，錄音中翻譯的尾端、紀要「翻譯」按鈕會在下一場錄音中把 LLM 載回 NPU，
+  要用 Whisper 的那場 (含 SenseVoice＋自動錄法西葡義德馬阿) 就整份亂碼。潤稿、逐字稿翻譯會在開錄時停，不受影響。
+  - 修正 (已收進 A、B)：下一場要用 Whisper 時尾端先停、「翻譯」回 409。不用 Whisper 的場次照樣把尾端翻完 (.228：25 段全部處理完)。
+  - .228 v82 檔案直送，前一場留著尾端就錄義文會議 SV＋自動：現行 99.3%、A 33.1%、B 6.25%。A 剩下的是開頭標日／韓的亂碼 (要整包 ⑦⑧)。按「翻譯」後馬上錄法文：現行 100%、A 8.0%。
+  - 再下一場的葡文會議 (前面沒有留尾端) 現行與 A 都是 10.7%。
+- **網頁「重新整理」紀要做完，畫面與「複製紀要」還是舊的 (12-24 找到，現行有)**：網頁只在換一場時重讀結果，重新整理是同一場。修在 `proposal/minutes-from-refine` 18a4c24 (另加「用這份重新整理紀要」：
+  即時稿壞掉時，用重做的高精度逐字稿重出紀要)。本機用假後端看過網頁，.228 全套與 v86 還沒跑。
+- **外語 Whisper 逐字稿句子中間的「...」(12-24，候選 `proposal/whisper-cut-dots` 9406305)**：長片切兩半時 Whisper 在切口寫刪節號。後處理跑完才拿掉，因為 `drop_repeated_tail` 把「...」當句尾，先拿會漏刪重複幻覺。
+  只動外語、不影響 WER；.228 全套與新舊逐字比對 v87 還沒跑。
+- **部署包清單由 git 產生 (12-24)**：手寫清單漏過 `hailo_whisper/engine.py`，改用 `.cc_scratch/tmp/mk_chg_auto.sh <sha> <基底>`。
 - **.228 用命令列評分以前拿到的是「已安裝版」的數字規則 (12-24)**：系統 Python 路徑尾端掛著 /home/pi/code_dispatcher，`tools/e2e/scoring.py` 原本 import 得到 num_words 就用。改成先放自己那棵樹 (7233159)，有測試。
   num_words.py 上次改是 12-17 (只動法文「數字＋cent(s)」)，以前的報告幾乎不受影響。
 - **停測試腳本時 bash 的 EXIT 收尾不一定會跑 (12-24 17:38)**：錄音中對 v78 的行程送 TERM，25 s 後行程不見、收尾沒印、設定與部署沒還原 (為什麼沒查)。停之後一定要自己查引擎／語系／COMMIT，沒還原就補做 (`recover1224.sh` 的寫法)。
