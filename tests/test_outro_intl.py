@@ -45,3 +45,27 @@ def test_idempotent():
     for t in ("警告と箱設置しましたご視聴ありがとうございました!", "fabricamos ropa ¡Gracias por ver!", "구독! 좋아요!"):
         once = strip_outro(t)
         assert strip_outro(once) == once
+
+
+# ---- 12-24：字幕社群字樣 (Amara.org)，葡、義、德、西、法
+@pytest.mark.parametrize("raw,want", [
+    ("sarà responsabile dei test di regressione. Sottotitoli creati dalla comunità Amara.org", "sarà responsabile dei test di regressione."),
+    ("dei test di regressione Sottotitoli creati dalla comunità Amara.org, e la proveremo", "dei test di regressione e la proveremo"),
+    ("Obrigado a todos. Legendas pela comunidade Amara.org", "Obrigado a todos."),
+    ("Vielen Dank. Untertitel der Amara.org-Community", "Vielen Dank."),
+    ("Gracias. Subtítulos realizados por la comunidad de Amara.org", "Gracias."),
+    ("Merci. Sous-titres réalisés para la communauté d'Amara.org", "Merci."),
+    ("Legendas pela comunidade Amara.org", ""),
+])
+def test_amara_subtitles_removed(raw, want):
+    assert strip_outro(raw) == want
+    assert strip_outro(strip_outro(raw)) == strip_outro(raw)
+
+
+@pytest.mark.parametrize("text", [
+    "Dobbiamo aggiungere i sottotitoli al video entro venerdì.", "As legendas do vídeo ficam prontas na quinta-feira.",
+    "Die Untertitel für das Video fehlen noch.", "Los subtítulos los hace la comunidad.", "Les sous-titres seront prêts vendredi.",
+    "Amara será a responsável pelas vendas.", "I sottotitoli sono pronti. Il sito è amara.org",      # 不在同一句：不拿
+])
+def test_real_subtitle_talk_kept(text):
+    assert strip_outro(text) == text
