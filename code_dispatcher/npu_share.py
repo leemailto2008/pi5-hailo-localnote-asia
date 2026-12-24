@@ -145,6 +145,7 @@ def reset_group(reason: str, prewarm: Optional[Callable[[], Any]] = None) -> boo
     except Exception as e:
         ok, err = False, f"{type(e).__name__}: {e}"
     if ok and prewarm is not None and recording_needs_whisper():
+        _llm_released_at[0] = time.monotonic()      # LLM 不在 NPU 上了：沒記的話閒置保溫約 25 分鐘以為還在 (Mac P258 低1)
         print("[NpuShare] 錄音中 NPU 要給 Whisper：重置後不載回 LLM", flush=True)
     elif ok and prewarm is not None:
         try:

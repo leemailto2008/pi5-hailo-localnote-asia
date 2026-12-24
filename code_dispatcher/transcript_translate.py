@@ -1417,11 +1417,25 @@ _ZH_DAY_RE = re.compile(r"(週|周|星期|禮拜|礼拜)([一二三四五六日�
 _EN_DAY_RE = re.compile(r"\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b", re.I)
 # 後面接量詞、數字單位就不是星期 (「一週四次」「上週三樓」「下週五百台」)：看不準，整段不動
 _ZH_DAY_COUNTER_RE = re.compile(r"(?:週|周|星期|禮拜|礼拜)[一二三四五六日天](?=[次個个人件場场位樓楼號号台臺天日小時时百千萬万十遍輪轮項项點点成分]|回(?![報报覆复應应來来]))")
-# 原文講的是「那天的前一天／後一天」，譯文寫別天是對的
+# 原文講的是「離那天幾天」(前一天、兩天後、三天內)，譯文寫別天可能是算好的 → 整段不動。寧可漏改 (維持模型原樣)，不要把對的期限改錯
+# (12-25 Mac P258 低9：「Drei Tage nach Montag」譯對的週四被改成週一；原本只認「前一天／後一天」)
+_NUM_CH = "[0-9〇零一二兩两三四五六七八九十]+"
 _DAY_SHIFT_RE = re.compile(
-    r"\bday (?:before|after)\b|\beve of\b|\bveille\b|\blendemain\b|\bv[ií]spera\b|\bvéspera\b|\bdía (?:antes|después|siguiente)\b"
-    r"|\bdia (?:antes|depois|seguinte)\b|\bvigilia\b|\bgiorno (?:prima|dopo)\b|\btag (?:vor|nach|davor|danach)\b|\bvortag\b|\bvorabend\b"
-    r"|\bsehari (?:sebelum|selepas)\b|前一[天日]|後一[天日]|后一[天日]|隔[天日]|翌日|次日|前日|قبل يوم|بعد يوم", re.I)
+    # 複數的「幾天」一律算；單數的 day／hari／يوم 平常也接在星期旁邊，要連著前／後才算
+    r"\b(?:days|jours|d[ií]as|giorni|(?:werk|arbeits)?tagen?|(?:werk|arbeits)tag|أيام|يومين|يومان)\b"
+    r"|\b(?:day|night|evening|morning|hours?) (?:before|after|prior|earlier|later|from|following)\b|\b(?:next|following|previous|preceding) day\b|\beve of\b"
+    r"|\b(?:jour|nuit|soir|heures?) (?:avant|après|suivant|précédent|plus t)|\b(?:avant-)?veille\b|\b(?:sur)?lendemain\b"
+    r"|\b(?:d[ií]a|noche|noite|horas?) (?:antes|despu[ée]s|depois|ap[óo]s|siguiente|seguinte|anterior|previo)\b|\b(?:ante)?v[ií]spera\b|\b(?:ante)?véspera\b"
+    r"|\b(?:giorno|notte|or[ae]) (?:prima|dopo|successiv|seguent|precedent)|\b(?:anti)?vigilia\b|\bindomani\b"
+    r"|\b(?:tag|nacht|abend|stunden?) (?:vor|nach|davor|danach|darauf|vorher|zuvor|später|früher|auf|zum)\b|\bvor(?:tag|abend)|\bfolgetag|\bübermorgen\b"
+    r"|\b(?:se)?(?:hari|malam|jam) (?:kerja |bekerja )?(?:sebelum|selepas|setelah|sesudah|kemudian|berikut)"
+    # 中、日文：「N 天」一律算；「N 日」也是日期，要連著前／後／內才算
+    r"|" + _NUM_CH + r"\s*[個个]?\s*(?:工作)?天|" + _NUM_CH + r"\s*[個个]?\s*(?:小時|小时|時間|(?:工作|営業)?日)\s*[之以]?[前後后內内間间]"
+    r"|[前後后隔過过早晚]\s*" + _NUM_CH + r"\s*[個个]?\s*(?:工作)?(?:日|小時|小时)|[前後后隔]天|隔日|翌[日朝々]|次[日の]|前日|前の[日晩]|前夜"
+    r"|قبل يوم|بعد يوم", re.I)
+# 「Frau Sonntag」「Señor Domingo」：稱謂後面的星期詞是姓
+_TITLED_WORD_RE = re.compile(r"\b(?:mr|mrs|ms|dr|prof|herrn?|frau|monsieur|madame|mme|señora?|senhora?|sra?|signora?|sig)\.?\s+"
+                             r"(?:(?:dr|prof)\.?\s+)?([^\W\d_]+)", re.I)
 
 
 def fix_swapped_weekday(src: str, translation: Optional[str], target: str) -> Optional[str]:
@@ -1433,7 +1447,8 @@ def fix_swapped_weekday(src: str, translation: Optional[str], target: str) -> Op
     said, wrote = _said_weekdays(src), _said_weekdays(translation)
     if len(said) != 1 or len(wrote) != 1 or said == wrote:
         return translation
-    if _ZH_DAY_COUNTER_RE.search(src) or _ZH_DAY_COUNTER_RE.search(translation) or _DAY_SHIFT_RE.search(src):
+    if _ZH_DAY_COUNTER_RE.search(src) or _ZH_DAY_COUNTER_RE.search(translation) or _DAY_SHIFT_RE.search(src) \
+            or any(_said_weekdays(name) for name in _TITLED_WORD_RE.findall(src)):
         return translation
     day = said.pop()
     en = _EN_WEEKDAY["一二三四五六日"[day]]

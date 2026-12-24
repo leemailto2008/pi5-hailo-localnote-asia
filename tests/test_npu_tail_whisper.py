@@ -105,6 +105,7 @@ def rig(monkeypatch):
     monkeypatch.setattr(lb, "HAILO_KEEP_ALIVE", 1800)
     monkeypatch.setattr(ns, "_reset_state", {"running": False, "last_time": 0.0, "last": None})
     monkeypatch.setattr(ns, "RELEASE_WAIT_POLL_SEC", 0.01)
+    monkeypatch.setattr(ns, "_llm_released_at", [0.0])
     return log
 
 
@@ -118,7 +119,7 @@ def _recording(monkeypatch, state="recording", released=True):
 
 def _release_in_thread():
     out = []
-    th = threading.Thread(target=lambda: out.append(ns.release_llm_for_recording()))
+    th = threading.Thread(target=lambda: out.append(ns.release_llm_for_recording()), daemon=True)     # 等待迴圈壞掉時 pytest 不要跟著卡住
     th.start()
     th.join(0.1)
     return th, out
@@ -171,6 +172,7 @@ def test_reset_prewarm_only_when_llm_may_use_npu(rig, monkeypatch, state, releas
     warmed = []
     assert ns.reset_group("test", prewarm=lambda: warmed.append(1)) is True
     assert rig == ["restart"] and bool(warmed) is loads
+    assert (ns._llm_released_at[0] > 0) is (not loads)      # 沒載回要記成已卸掉，不然閒置保溫、下一場都以為 LLM 還在 (Mac P258 低1)
 
 
 def test_pipeline_wires_the_same_flag():
