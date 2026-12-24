@@ -18,7 +18,7 @@ FIX = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 PT = [("vinte e dois", "22"), ("cento e vinte e duas pessoas", "122 pessoas"), ("dois mil e quinhentos", "2500"), ("mil e novecentos e oitenta e quatro", "1984"),
       ("dois milhões", "2000000"), ("2,5 milhões", "2500000"), ("dois bilhões", "2000000000"), ("mil milhões", "1000000000"),
       ("seis por cento", "6 porcento"), ("6%", "6 porcento"), ("6 %", "6 porcento"), ("dois e três", "2 e 3"), ("O João e a Maria", "o joão e a maria"),
-      ("na quarta-feira", "na quarta-feira"), ("a quarta ronda", "a 4 ronda"), ("dia 1º", "dia 1"), ("1.000 euros", "1000 euros"),
+      ("na quarta-feira", "na quarta-feira"), ("na quinta feira", "na quinta feira"), ("a quarta ronda", "a 4 ronda"), ("dia 1º", "dia 1"), ("1.000 euros", "1000 euros"),
       ("cem unidades", "100 unidades"), ("trinta, quarenta", "30, 40"), ("dezasseis dezesseis", "16 16"), ("um dos primeiros", "1 dos 1")]
 IT = [("ventidue", "22"), ("centoventi", "120"), ("duemilacinquecento", "2500"), ("millenovecentottantaquattro", "1984"), ("due milioni trecentomila", "2300000"),
       ("ventotto", "28"), ("ventitré", "23"), ("ventun giorni", "21 giorni"), ("sei per cento", "6 percento"), ("6 percento", "6 percento"), ("6%", "6 percento"),
@@ -48,6 +48,17 @@ def test_required_keeps_articles_and_ordinals(norm, text, want):
     assert norm(text, required=True) == want
 
 
+def test_homographs_are_not_required():
+    """義大利文 sei 也是「你是」、德文 Acht geben／außer Acht 是「注意／忽略」：翻譯時不要求譯文出現 6、8；真的數字照舊。"""
+    it, de = eu.it_num_norm, eu.de_num_norm
+    assert it("Tu sei pronto? Sei sicuro? Non sei solo.", required=True) == "tu sei pronto? sei sicuro? non sei solo."
+    assert it("sei per cento, sei %, ventisei, cento sei", required=True) == "6 percento, 6 percento, 26, 106"
+    assert it("sono sei persone") == "sono 6 persone"          # 評分兩邊都換，只統一寫法
+    assert de("Geben Sie acht, dass nichts passiert. Gib acht! Das darf man nicht außer Acht lassen.", required=True) == \
+        "geben sie acht, dass nichts passiert. gib acht! das darf man nicht außer acht lassen."
+    assert de("Geben Sie acht Personen Bescheid, in acht Wochen, um acht.", required=True) == "geben sie 8 personen bescheid, in 8 wochen, um 8."
+
+
 def _lines(lang):
     with open(os.path.join(FIX, f"meeting_{lang}_short.json"), encoding="utf-8") as f:
         return [t for _, t in json.load(f)["lines"]]
@@ -63,6 +74,15 @@ def test_new_languages_detected(lang, least):
 def test_old_languages_unchanged(lang, least):
     got = [tt.foreign_source_lang(t) for t in _lines(lang)]
     assert set(got) <= {lang, None} and got.count(lang) >= least, got
+
+
+@pytest.mark.parametrize("text", [
+    "Cualquier persona que se proponga conducir en latitudes altas o en pasos de montañas debe prever la posibilidad de que haya nieve, hielo o bajas temperaturas.",
+    "Procure no dejar que la tela se caliente demasiado, ya que podría encogerse o, en casos extremos, quemarse.",
+])
+def test_spanish_with_o_stays_spanish(text):
+    """西文的 o (或) 也是葡文的冠詞：不能因此被判成葡文 (FLEURS 真人語句，加葡文時一度判錯)。"""
+    assert tt.foreign_source_lang(text) == "es"
 
 
 def test_portuguese_dos_is_not_two():

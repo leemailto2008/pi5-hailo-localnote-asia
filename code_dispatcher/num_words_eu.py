@@ -16,6 +16,11 @@ from num_words import _es_parse, _mask_singles, _num_runs
 Token = Tuple[str, int]
 
 
+def _split(w: str) -> str:
+    """詞中間插佔位字元，不讓它被當成數字詞 (最後再拿掉)。"""
+    return w[:1] + "\ue004" + w[1:]
+
+
 def _digits(t: str, mult: Dict[str, int], percent: str, percent_out: str) -> str:
     """阿拉伯數字的寫法：千分位點 (1.000)、「2,5 milhões」、百分比。"""
     t = re.sub(r"(?<=\d)[.   ](?=\d{3}\b)", "", t)
@@ -83,9 +88,9 @@ def _pt_parse(toks: List[Token]) -> List[str]:
 
 def pt_num_norm(text: str, required: bool = False) -> str:
     """vinte e dois／22、cento e vinte／120、dois mil e quinhentos／2500、2,5 milhões／2500000、6 %／seis por cento → 6 porcento。"""
-    t = _PT_WEEKDAY_RE.sub(lambda m: "" + m.group(1), unicodedata.normalize("NFKC", text or "").lower())
+    t = _PT_WEEKDAY_RE.sub(lambda m: _split(m.group(1)), unicodedata.normalize("NFKC", text or "").lower())
     t = re.sub(r"\b(\d+)\.?(?:o|a|os|as)\b", r"\1", t)                 # 1º、2.ª (NFKC 後是 1o、2.a)
-    return _norm(t, required, _pt_lex, _pt_parse, _PT_MULT, r"por\s*cento", "porcento", ("um", "uma"), tuple(_PT_ORD), ("e",)).replace("", "")
+    return _norm(t, required, _pt_lex, _pt_parse, _PT_MULT, r"por\s*cento", "porcento", ("um", "uma"), tuple(_PT_ORD), ("e",)).replace("\ue004", "")
 
 
 # ---------------------------------------------------------------- 義、德文：0～999999 黏成一個詞，查表 (0～999)＋千位拆開
@@ -141,6 +146,8 @@ _DE_ORD = {stem + e: v for w, v in _DE.items() if 0 < v <= 100 and w not in ("ei
 _IT_MULT = {"mila": 1000, "milione": 10 ** 6, "milioni": 10 ** 6, "miliardo": 10 ** 9, "miliardi": 10 ** 9}
 _DE_MULT = {"tausend": 1000, "million": 10 ** 6, "millionen": 10 ** 6, "milliarde": 10 ** 9, "milliarden": 10 ** 9}
 _DE_ARTICLES = ("ein", "eine", "einen", "einem", "einer", "eines")
+# 「Acht geben」(注意)、「außer Acht lassen」(忽略) 的 acht 不是 8；後面接名詞 (geben Sie acht Personen…) 才是數字
+_DE_ACHT_RE = re.compile(r"\b((?:au(?:ß|ss)er|gib|gibt|gebt|geben\s+sie)\s+)(acht)\b(?!\s+(?!auf\b|dass\b|gelassen\b|lassen\b|zu\b)\w)", re.I)
 
 
 def _thousands(w: str, table: Dict[str, int], seps: Tuple[str, ...], bare: str, link: str = "") -> Optional[int]:
@@ -202,9 +209,12 @@ def _compound_parse(toks: List[Token]) -> List[str]:
 def it_num_norm(text: str, required: bool = False) -> str:
     """ventidue／22、centoventi／120、duemilacinquecento／2500、due milioni／2000000、6 %／sei per cento／percento → 6 percento。"""
     t = re.sub(r"\b(\d+)\.?(?:o|a)\b", r"\1", unicodedata.normalize("NFKC", text or ""))      # 1º、2ª
-    return _norm(t, required, _it_lex, _compound_parse, _IT_MULT, r"per\s*cento", "percento", ("un", "uno", "una"), tuple(_IT_ORD))
+    if required:      # sei 也是「你是」(Tu sei pronto?)：單獨出現不要求譯文有 6 (同法文 neuf)，後面接百分比才算
+        t = re.sub(r"\bsei(?=\s+per\s*cento\b|\s*%)", "6", t, flags=re.I)
+    return _norm(t, required, _it_lex, _compound_parse, _IT_MULT, r"per\s*cento", "percento", ("un", "uno", "una", "sei"), tuple(_IT_ORD))
 
 
 def de_num_norm(text: str, required: bool = False) -> str:
     """zweiundzwanzig／22、einhundertzwanzig／120、zweitausendfünfhundert／2500、zwei Millionen／2000000、zweiten／2.、6 %／sechs Prozent → 6 prozent。"""
-    return _norm(text, required, _de_lex, _compound_parse, _DE_MULT, r"prozent", "prozent", _DE_ARTICLES, tuple(_DE_ORD))
+    t = _DE_ACHT_RE.sub(lambda m: m.group(1) + _split(m.group(2)), unicodedata.normalize("NFKC", text or ""))
+    return _norm(t, required, _de_lex, _compound_parse, _DE_MULT, r"prozent", "prozent", _DE_ARTICLES, tuple(_DE_ORD)).replace("\ue004", "")

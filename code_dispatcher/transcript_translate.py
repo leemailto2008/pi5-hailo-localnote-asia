@@ -1442,18 +1442,21 @@ _HANGUL_RE = re.compile(r"[가-힯]")
 _LANG_HINT_WORDS = {
     "fr": frozenset("le les des du et est une pour dans avec sur au aux pas qui ce sont nous vous avons avez il ils elle elles "
                     "on ont été cette ces mais donc beaucoup très aussi".split()),
-    "es": frozenset("el los las del que y por para con una lo su al es hay son está están tenemos hemos muy pero este esta "
+    "es": frozenset("el los las del que y o por para con una lo su al es hay son está están tenemos hemos muy pero este esta "
                     "estos estas también muchas muchos".split()),
     "ms": frozenset("yang dan di ini itu dengan untuk tidak ada kami kita akan dari ke juga pada dalam sudah telah boleh perlu "
                     "orang saya anda mereka adalah".split()),
     # 12-24 葡、義、德文：原本被判成法／西／馬來文，葡文的「dos」(＝的) 被當成西文的 2，譯文沒有 2 就保留原文 (.229 回報 20261220_110047)
-    # 和法、西文同形的詞 (que、para、no、la、un、con、non、des、es) 不列；重音字母共用的兩邊都算：法、西文會被拖成平手 (同樣的測資 26 句掉到 15、17 句)
-    "pt": frozenset("o os as do da dos das em na nas um uma não é são estão mais mas também com pelo pela ao aos isso isto foi seu sua "
-                    "temos vamos muito muita nós você vocês eu ele ela até já foram".split()),
-    "it": frozenset("il gli i di della dei delle degli che è sono uno per ho abbiamo hanno anche questo questa nel nella alla come più molto "
-                    "ci dal dalla sul sulla ed io noi entro".split()),
-    "de": frozenset("der die das und ist ein eine einen nicht wir ich sie mit für auf von zu den dem im auch wird werden haben hat sind aber oder "
-                    "bis noch wie nach bei aus dass sich am zum zur".split()),
+    # 和法／西／馬來文共用、而且那邊也列了的詞 (para、que、o、le、es、des) 兩邊都列：不影響誰多，平手照舊判法／西／馬來文。
+    # 那邊沒列的共用詞 (no、la、un、non、ma) 不列：法、西文句子會多算葡、義文的分。
+    "pt": frozenset("o os as do da dos das em na nas um uma não é são está estão mais mas também com para que por pelo pela ao aos isso isto este esta "
+                    "esse essa foi foram seu sua nosso nossa temos vamos tem têm pode muito muita nós você vocês eu ele ela até já ainda então "
+                    "tudo hoje agora depois quando bom boa bem obrigado obrigada".split()),
+    "it": frozenset("il lo le gli i o di della dei delle degli che con una è sono uno per ho abbiamo hanno anche questo questa questi queste nel nella alla "
+                    "come più molto ci dal dalla sul sulla ed io noi entro oggi bene quindi dopo ogni tutti tutto quando perché così essere stato "
+                    "stata loro".split()),
+    "de": frozenset("der die das des es und ist ein eine einen nicht wir ich sie mit für auf von zu den dem im auch wird werden haben hat sind aber "
+                    "oder bis noch wie nach bei aus dass sich am zum zur".split()),
 }
 _LANG_HINT_CHARS = {"fr": set("èêëàâçùûôîïœ"), "es": set("ñáíóúü¿¡"), "pt": set("ãõáíóúâêôç"), "it": set("ìòèàù"), "de": set("äöüß")}
 _FOREIGN_NORM = {"fr": fr_num_norm, "es": es_num_norm, "ms": ms_num_norm, "ja": ja_num_norm, "ko": ko_num_norm,
