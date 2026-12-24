@@ -43,9 +43,9 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import audit_common  # noqa: E402
 
-LANGS = ("zh", "yue", "ja", "ko", "ar", "ms", "es", "fr", "en")
+LANGS = ("zh", "yue", "ja", "ko", "ar", "ms", "es", "fr", "pt", "it", "de", "en")      # 12-24 加葡、義、德文
 CHINESE = ("zh", "yue")
-NON_ZH = ("ja", "ko", "ar", "ms", "es", "fr", "en")
+NON_ZH = ("ja", "ko", "ar", "ms", "es", "fr", "pt", "it", "de", "en")
 ALIAS = {"cmn": "zh"}
 CONTEXT = 20
 EXAMPLES = 3

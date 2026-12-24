@@ -6,7 +6,9 @@ import os
 
 import pytest
 
+import minutes_num_audit
 import num_words_eu as eu
+import punct_audit
 import scoring
 import stage_cer
 import transcript_translate as tt
@@ -78,3 +80,18 @@ def test_portuguese_dos_is_not_two():
 def test_wer_ignores_number_style(lang, ref, hyp):
     assert stage_cer.wer_num(ref, hyp, spaced=True, lang=lang) == 0
     assert scoring.lang_num_norm(lang) is {"pt": eu.pt_num_norm, "it": eu.it_num_norm, "de": eu.de_num_norm}[lang]
+
+
+@pytest.mark.parametrize("lang", ["pt", "it", "de"])
+def test_audit_tools_know_the_languages(lang):
+    """中文紀要的「9月2日」：逐字稿寫月份名稱，不算多編；真的多編的 77 照樣列出。"""
+    tr = " ".join(_lines(lang))
+    zh = "9月2日 30個名額，22人報名，剩8個。8月15日、3月15日"
+    assert minutes_num_audit.missing_numbers(zh, tr, lang)[1] == []
+    assert minutes_num_audit.missing_numbers(zh + " 77個", tr, lang)[1] == ["77"]
+    assert lang in punct_audit.LANGS and lang in punct_audit.NON_ZH
+
+
+def test_portuguese_marco_milestone_is_not_march():
+    assert minutes_num_audit.month_numbers("um marco importante", "pt") == set()
+    assert minutes_num_audit.month_numbers("em março", "pt") == {"3"}

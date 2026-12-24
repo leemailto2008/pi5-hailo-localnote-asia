@@ -41,7 +41,7 @@ def case_specs(minutes, en, fixtures_dir, data_dir):
             meta = json.load(f)
         mins = float(meta["minutes"])
         lang_name = {"en": "英文", "fr": "法文", "ja": "日文", "es": "西班牙文", "ar": "阿拉伯文", "ms": "馬來文",
-                     "yue": "粵語", "ko": "韓文"}.get(meta.get("lang", "en"), meta.get("lang", ""))
+                     "yue": "粵語", "ko": "韓文", "pt": "葡萄牙文", "it": "義大利文", "de": "德文"}.get(meta.get("lang", "en"), meta.get("lang", ""))
         specs.append({"label": name, "title": f"{lang_name} {name}", "minutes": mins,
                       "fixture": fx, "wav": os.path.join(data_dir, f"meeting_{name}.wav")})
     return specs
