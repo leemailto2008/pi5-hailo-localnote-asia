@@ -1411,9 +1411,40 @@ def fix_next_one(translation: Optional[str], target: str) -> Optional[str]:
     return _NEXT_ONE_RE.sub("下一", translation)
 
 
+# 譯文的星期換成別天 (12-24 .228：葡文「quarta-feira」(週三，字面是「第四」) 4B 翻成「週四」，中翻英「週五回報」→「by Thursday」；
+# 已存 16,272 段裡講到星期的 1,939 段有 7 段)。原文、譯文各只講到一個星期、又不是同一天時，照原文改譯文。
+_ZH_DAY_RE = re.compile(r"(週|周|星期|禮拜|礼拜)([一二三四五六日天])")
+_EN_DAY_RE = re.compile(r"\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b", re.I)
+# 後面接量詞、數字單位就不是星期 (「一週四次」「上週三樓」「下週五百台」)：看不準，整段不動
+_ZH_DAY_COUNTER_RE = re.compile(r"(?:週|周|星期|禮拜|礼拜)[一二三四五六日天](?=[次個个人件場场位樓楼號号台臺天日小時时百千萬万十遍輪轮項项點点成分]|回(?![報报覆复應应來来]))")
+# 原文講的是「那天的前一天／後一天」，譯文寫別天是對的
+_DAY_SHIFT_RE = re.compile(
+    r"\bday (?:before|after)\b|\beve of\b|\bveille\b|\blendemain\b|\bv[ií]spera\b|\bvéspera\b|\bdía (?:antes|después|siguiente)\b"
+    r"|\bdia (?:antes|depois|seguinte)\b|\bvigilia\b|\bgiorno (?:prima|dopo)\b|\btag (?:vor|nach|davor|danach)\b|\bvortag\b|\bvorabend\b"
+    r"|\bsehari (?:sebelum|selepas)\b|前一[天日]|後一[天日]|后一[天日]|隔[天日]|翌日|次日|前日|قبل يوم|بعد يوم", re.I)
+
+
+def fix_swapped_weekday(src: str, translation: Optional[str], target: str) -> Optional[str]:
+    if not translation or not src or src == translation:
+        return translation
+    if not (_ZH_DAY_RE.search(translation) or _EN_DAY_RE.search(translation)):      # 多數段落沒有星期：先擋掉
+        return translation
+    from summary_utils import _said_weekdays          # 各語言的星期詞 (和紀要的星期對照同一份)
+    said, wrote = _said_weekdays(src), _said_weekdays(translation)
+    if len(said) != 1 or len(wrote) != 1 or said == wrote:
+        return translation
+    if _ZH_DAY_COUNTER_RE.search(src) or _ZH_DAY_COUNTER_RE.search(translation) or _DAY_SHIFT_RE.search(src):
+        return translation
+    day = said.pop()
+    en = _EN_WEEKDAY["一二三四五六日"[day]]
+    out = _ZH_DAY_RE.sub(lambda m: m.group(1) + "一二三四五六日"[day], translation)
+    return _EN_DAY_RE.sub(lambda m: en.lower() if m.group(0).islower() else en.upper() if m.group(0).isupper() else en, out)
+
+
 def postfix(src: str, translation: Optional[str], target: str) -> Optional[str]:
     """模型輸出的固定修正：重複迴圈 (collapse_repeats)、數字 (fix_numerals)、職稱 (fix_titles)、職稱後的中文人名轉拼音 (romanize_titled_names)、
-    姓名後的中文職稱 (fix_name_zh_titles)、常見商用詞 (fix_common_zh_words)、中文星期 (fix_weekdays)、臺灣縣市名 (fix_place_names)。"""
+    姓名後的中文職稱 (fix_name_zh_titles)、常見商用詞 (fix_common_zh_words)、中文星期 (fix_weekdays)、臺灣縣市名 (fix_place_names)、
+    星期換成別天 (fix_swapped_weekday，放最後：前面幾步會補上或換掉星期)。"""
     # 中文星期、常見商用詞、縣市名先換掉：姓名前後緊接這些中文字時 (「Team Lead蔡星期五」「全员培训劉課長」「新竹劉課長」)
     # 姓名的比對 (前後不能是中文字) 不成立，原本要做第二次才換 (P10、P11)。後面原本那幾次照舊 (都是做兩次一樣)
     translation = fix_place_names(src, fix_common_zh_words(fix_weekdays(collapse_repeats(translation), target), target), target)
@@ -1427,7 +1458,7 @@ def postfix(src: str, translation: Optional[str], target: str) -> Optional[str]:
         src, drop_invented_time(src, collapse_repeats(fix_wrong_place(src, out, target)), target), target)))
     # 地名重複 (「Taichung Taichung Taichung」) 要到 collapse_sentence_loops 才收成一次，fix_wrong_place 只換「剛好一次」：
     # 最後再判斷一次 (P59 慢速 fuzz；P59 之前就有，原本做第二次 postfix 才換成 Hsinchu)
-    return fix_next_one(fix_wrong_place(src, out, target), target)
+    return fix_swapped_weekday(src, fix_next_one(fix_wrong_place(src, out, target), target), target)
 
 
 # ---------------------------------------------------------------- P156：外語原文翻中文的數字保護
