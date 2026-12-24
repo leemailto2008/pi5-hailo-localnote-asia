@@ -174,3 +174,47 @@ def test_dropped_extra_ttl(monkeypatch):
     monkeypatch.setattr(guard, "foreign_mode", lambda: True)
     calls = _whisper(monkeypatch, ES)
     assert vp.backfill_overflow(guard) == 0 and calls == []
+
+
+def _fill_quota(guard):
+    """記片名額 (EARLY_DEFER_MAX) 用完：之後標日／韓的片走 ⑧ 名額外留音訊。"""
+    for _ in range(g.EARLY_DEFER_MAX):
+        assert guard.defer(_audio(0), "<|ko|>", "t", {}, early=True)
+
+
+def _dek(guard, o):
+    return guard.keep_dropped_extra({"audio": _audio(1), "lang": "<|ja|>", "text": "モズバリオ.", "sv_out": o, "t": 0.0})
+
+
+def test_jako_evicts_newest_gap_before_any_dek():
+    """0092 規格 (Mac 抽查 H2)：名額裡 ⑮ 片和 ⑬ 片都有時，⑧ 的日／韓片先擠「最新一片 ⑬ 片」，⑮ 片不動。
+    交錯放 d0、n0、d1、n1 (OVERFLOW_MAX 4 滿) → 擠 n1；先擠 ⑮ 的寫法會擠 d1。"""
+    assert g.OVERFLOW_MAX == 4
+    guard = g.ForeignLangGuard(clock=lambda: 0.0)
+    d0, n0, d1, n1 = {}, {}, {}, {}
+    assert _dek(guard, d0)
+    assert guard.keep_overflow(_audio(2), "<|nospeech|>", ".", n0)
+    assert _dek(guard, d1)
+    assert guard.keep_overflow(_audio(3), "<|nospeech|>", ".", n1)
+    _fill_quota(guard)
+    ko = {}
+    assert guard.keep_overflow(_audio(4), "<|ko|>", "디아시파.", ko)
+    assert n1["overflow_kept"] is False and n0["overflow_kept"] is True
+    assert d0["overflow_kept"] is True and d1["overflow_kept"] is True and ko["overflow_kept"] is True
+    outs = [it["sv_out"] for it in guard.take_overflow()]
+    assert [id(o) for o in outs] == [id(d0), id(n0), id(d1), id(ko)]
+
+
+def test_jako_evicts_newest_dek_when_no_gap():
+    """0092 規格 (Mac 抽查 H1)：名額全是 ⑮ 片 (d0～d3) 時，⑧ 的日／韓片擠「最新一片 ⑮ 片」d3；擠最舊的寫法會擠 d0。"""
+    assert g.OVERFLOW_MAX == 4
+    guard = g.ForeignLangGuard(clock=lambda: 0.0)
+    ds = [{} for _ in range(4)]
+    assert all(_dek(guard, o) for o in ds)
+    _fill_quota(guard)
+    ja = {}
+    assert guard.keep_overflow(_audio(5), "<|ja|>", "モバリ。テ", ja)
+    assert ds[3]["overflow_kept"] is False
+    assert all(o["overflow_kept"] is True for o in ds[:3]) and ja["overflow_kept"] is True
+    outs = [it["sv_out"] for it in guard.take_overflow()]
+    assert [id(o) for o in outs] == [id(ds[0]), id(ds[1]), id(ds[2]), id(ja)]
