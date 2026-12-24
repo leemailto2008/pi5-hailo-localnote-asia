@@ -30,7 +30,8 @@ def test_foreign_number_words():
 
 def test_year_ignored_and_unsupported_lang():
     assert mna.missing_numbers("- 2026 年計畫", "今年的計畫", "zh")[1] == []
-    assert mna.missing_numbers("- 5 Punkte", "fünf Punkte", "de") is None
+    assert mna.missing_numbers("- 5 punten", "vijf punten", "nl") is None
+    assert mna.missing_numbers("- 5 Punkte", "fünf Punkte", "de")[1] == []      # 12-24 起有德文數字統一
 
 
 def test_generated_header_numbers_ignored():
@@ -87,10 +88,10 @@ def test_audit_and_language_from_fixture(tmp_path):
 
 
 def test_unsupported_language_filename_skipped(tmp_path):
-    """e2e_vi.json／e2e_de.json：檔名寫明是沒有數字統一的語系，不照中文算 (12-20 .228 越南文「1.000」被列成多編)；
+    """e2e_vi.json／e2e_nl.json：檔名寫明是沒有數字統一的語系，不照中文算 (12-20 .228 越南文「1.000」被列成多編)；
     e2e_mix9.json 這類不是語系碼的照舊當中文。"""
     _wj(tmp_path / "foreign" / "vi" / "e2e_vi.json", {"summary": "- Ngân sách 1.000 triệu", "transcript": "ngân sách một nghìn triệu"})
-    _wj(tmp_path / "foreign" / "de" / "e2e_de.json", {"summary": "- 1000 Euro", "transcript": "tausend Euro"})
+    _wj(tmp_path / "foreign" / "nl" / "e2e_nl.json", {"summary": "- 1000 euro", "transcript": "duizend euro"})
     _wj(tmp_path / "acoustic" / "e2e_mix9.json", {"summary": "- 預算 500萬", "transcript": "預算兩百萬"})
     res = mna.audit([str(tmp_path)])
     assert res["skipped_reasons"].get("no_num_norm_lang") == 2

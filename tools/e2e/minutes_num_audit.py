@@ -36,7 +36,7 @@ import punct_audit  # noqa: E402
 import scoring  # noqa: E402
 
 NUM = re.compile(r"(?<![\d.])\d+(?:\.\d+)?(?![\d.])")
-NORM_LANGS = ("ja", "ko", "yue", "en", "fr", "es", "ms", "ar")
+NORM_LANGS = ("ja", "ko", "yue", "en", "fr", "es", "ms", "ar", "pt", "it", "de")      # 12-24 加葡、義、德文
 # 範圍符號 –—~〜～ 也切 (12-20：英文紀要「250–300M」原本黏成 250300M＝250300000000，.228 法文 7 場這樣列出)
 _SPLIT = re.compile(r"[，。、,\s/:：；;!?！？()（）\-–—~〜～]+")
 # 紀要 markdown 第一行是程式產生的標題 (meeting_minutes 組的「# 會議紀要 · 12-07 08:40 · 629 秒」)：日期、時間、秒數不是紀要內容，比對前拿掉
@@ -82,6 +82,9 @@ _MONTHS = {
            "novembre", "décembre|decembre"],
     "ms": ["januari", "februari", "mac", "april", "mei", "jun", "julai", "ogos", "september", "oktober", "november",
            "disember"],
+    "pt": ["janeiro", "fevereiro", "março|marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"],
+    "it": ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"],
+    "de": ["januar|jänner", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"],
 }
 _MONTH_RE = {lg: [re.compile(r"(?<![^\W\d_])(?:" + alts + r")(?![^\W\d_])", re.I) for alts in names]
              for lg, names in _MONTHS.items()}
@@ -90,13 +93,14 @@ _MONTH_RE = {lg: [re.compile(r"(?<![^\W\d_])(?:" + alts + r")(?![^\W\d_])", re.I
 # 月份名稱也是一般字的 (12-21 Mac P228 低3)：阿拉伯文 مارس (動詞「練習」)、馬來文 Jun (人名)／Mac (MAC 位址)／Mei、法文 Mars (火星)／mai、
 # 西文 mayo (美乃滋)。這些要前後緊接數字 (「15 مارس」「15 Mac」「3 de mayo」，阿拉伯文序數先經 lang_num_norm 變數字)，
 # 或前面是月份用語 (「en mars」「bulan Mac」「en mayo」「في مارس」，會議常這樣講) 才算月份；其他月份名稱照舊整字就算。
-_AMBIGUOUS_MONTHS = {"ar": {3}, "ms": {3, 5, 6}, "fr": {3, 5}, "es": {5}}
+_AMBIGUOUS_MONTHS = {"ar": {3}, "ms": {3, 5, 6}, "fr": {3, 5}, "es": {5}, "pt": {3}}      # 葡 marco (里程碑)：ASR 漏寫 ç 才會是三月
 _NUM_NEAR = r"\d+\s*(?:de\s+|من\s+)?"
 _MONTH_CTX = {
     "ar": r"(?:شهر|في)\s+",
     "es": r"(?<![^\W\d_])(?:en|de|mes\s+de|mediados\s+de|finales\s+de|principios\s+de)\s+",
     "fr": r"(?:(?<![^\W\d_])(?:en|début|fin|courant|depuis|mois\s+de)\s+|(?<![^\W\d_])mi-)",
     "ms": r"(?<![^\W\d_])(?:bulan|awal|akhir|pertengahan)\s+",
+    "pt": r"(?<![^\W\d_])(?:em|de|mês\s+de|meados\s+de|início\s+de|fim\s+de)\s+",
 }
 
 

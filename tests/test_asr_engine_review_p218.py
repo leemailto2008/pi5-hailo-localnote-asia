@@ -23,7 +23,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
-LANGS = ("auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "ms", "ar")   # 重點十二／asr_language 檔頭列的選項 (獨立寫)
+LANGS = ("auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "pt", "it", "de", "ms", "ar")   # 重點十二／asr_language 檔頭列的選項 (獨立寫)
 PREFS = ("whisper", "sensevoice", "qwen06", "qwen17")
 SRC = {"null": "ln_null_sink.monitor",
        "file": "file:/nonexistent-p218/x.wav",
@@ -34,16 +34,16 @@ MODEL = {"M": "Whisper-Medium.hef", "S": "Whisper-Small.hef"}
 
 # ---- 文件寫的 (CLAUDE.md 重點十一總表，逐格抄；auto 跟 zh) ----
 DOC_ROWS = (
-    "| 數位／檔案直送 | 粵 韓 西 馬來 阿拉伯 | 中 (zh／auto) 日 法 | 英 |",
-    "| USB | 中 (zh／auto) 英 西 | 粵 日 韓 法 馬來 阿拉伯 | — |",
-    "| 藍牙 | 中 (zh／auto) 粵 日 韓 阿拉伯 | — | 英 法 西 馬來 |",
+    "| 數位／檔案直送 | 粵 韓 西 馬來 阿拉伯 | 中 (zh／auto) 日 法 葡 義 德 | 英 |",
+    "| USB | 中 (zh／auto) 英 西 | 粵 日 韓 法 馬來 阿拉伯 葡 義 德 | — |",
+    "| 藍牙 | 中 (zh／auto) 粵 日 韓 阿拉伯 | — | 英 法 西 馬來 葡 義 德 |",
 )
 DOC_TABLE = {   # 收音 → 欄位 → 語系
-    "digital": {"3-7": {"yue", "ko", "es", "ms", "ar"}, "split": {"zh", "auto", "ja", "fr"}, "nosplit": {"en"}},
-    "usb": {"3-7": {"zh", "auto", "en", "es"}, "split": {"yue", "ja", "ko", "fr", "ms", "ar"}, "nosplit": set()},
-    "bt": {"3-7": {"zh", "auto", "yue", "ja", "ko", "ar"}, "split": set(), "nosplit": {"en", "fr", "es", "ms"}},
+    "digital": {"3-7": {"yue", "ko", "es", "ms", "ar"}, "split": {"zh", "auto", "ja", "fr", "pt", "it", "de"}, "nosplit": {"en"}},
+    "usb": {"3-7": {"zh", "auto", "en", "es"}, "split": {"yue", "ja", "ko", "fr", "ms", "ar", "pt", "it", "de"}, "nosplit": set()},
+    "bt": {"3-7": {"zh", "auto", "yue", "ja", "ko", "ar"}, "split": set(), "nosplit": {"en", "fr", "es", "ms", "pt", "it", "de"}},
 }
-SV_LANGS_DOC = {"auto", "zh", "yue", "en", "ja", "ko"}   # 重點十二：SenseVoice 不支援 fr／es／ms／ar (提案分支：法西阿依語系預設改 Qwen0.6B、ms 改 Whisper)
+SV_LANGS_DOC = {"auto", "zh", "yue", "en", "ja", "ko"}   # 重點十二：SenseVoice 不支援 fr／es／pt／it／de／ms／ar (依語系預設：法西阿改 Qwen0.6B；葡義德、ms 改 Whisper)
 
 
 def doc_column(kind, lang):
@@ -164,7 +164,7 @@ def test_doc_rows_still_in_claude_md():
     missing = [r for r in DOC_ROWS if r not in text]
     assert not missing, missing
     assert "SenseVoice、Qwen3-ASR 即時稿一律 4–9.5 s" in text
-    assert "SenseVoice＋ms" in text   # 依語系預設 (提案分支)：法西阿改 Qwen0.6B，只剩馬來是「不支援改 Whisper」(P222 B-2)
+    assert "SenseVoice＋ms／pt／it／de" in text   # 依語系預設 (提案分支)：法西阿改 Qwen0.6B，馬來、葡義德是「不支援改 Whisper」(P222 B-2)
 
 
 def test_doc_table_covers_every_language_once():
@@ -290,7 +290,7 @@ LANG_BAD = {   # id → (內容, 是否二進位)；現行全部回 auto
     "missing": None, "empty": ("", False), "garbage": ("{not json", False), "list": ('["zh"]', False),
     "str": ('"zh"', False), "null": ("null", False), "nokey": ("{}", False), "val_null": ('{"language": null}', False),
     "val_list": ('{"language": ["zh"]}', False), "upper": ('{"language": "ZH"}', False), "space": ('{"language": " zh"}', False),
-    "region": ('{"language": "zh-TW"}', False), "unknown": ('{"language": "de"}', False),
+    "region": ('{"language": "zh-TW"}', False), "unknown": ('{"language": "nl"}', False),
     "bom": (b'\xef\xbb\xbf{"language": "ja"}', True), "latin1": (b'{"language": "\xe9"}', True),
 }
 
@@ -336,7 +336,7 @@ def test_engine_config_valid_roundtrip(mods, monkeypatch, pref):
 def test_save_rejects_out_of_choice_values(mods, monkeypatch, tmp_path):
     monkeypatch.setattr(mods.al, "ASR_LANG_PATH", str(tmp_path / "a" / "asr_language.json"))
     monkeypatch.setattr(mods.vp, "LIVE_ASR_PATH", str(tmp_path / "b" / "live_asr.json"))
-    for bad in ("ZH", "zh-TW", "", "de"):
+    for bad in ("ZH", "zh-TW", "", "nl"):
         with pytest.raises(ValueError):
             mods.al.save_asr_language(bad)
     for bad in ("Whisper", "qwen", "off", ""):

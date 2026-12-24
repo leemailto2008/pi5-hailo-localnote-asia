@@ -335,7 +335,7 @@ def test_refine_language_preference_and_follow(tmp_path, monkeypatch):
     # 這一場實際用的語系
     assert rt.refine_language("es", "follow") == "es" and rt.refine_language("auto", "zh") == "zh"
     assert rt.refine_language("en", "bogus") == "en" and rt.refine_language("zh", "auto") == "auto"
-    assert set(rt.REFINE_LANG_CHOICES) == {"follow", "auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "ms", "ar"}
+    assert set(rt.REFINE_LANG_CHOICES) == {"follow", "auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "pt", "it", "de", "ms", "ar"}
 
 
 def test_refine_launch_passes_language_to_child_and_api_accepts_either_field():

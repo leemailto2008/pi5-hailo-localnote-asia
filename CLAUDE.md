@@ -116,7 +116,23 @@
     錄音中補換只換外語模式成立前遺忘窗 (300 s) 內的段落 (6779272，Mac P223 #4；原本連 30 分鐘前的單片誤判也換)；錄完的補換照原規則。
     外層 finally 只收這場自己的 guard (`job_guard`)；收尾 hold(None) 和下一場開錄預載 hold(600) 用 `_GUARD_HOLD_LOCK`＋序號排隊 (P223 #1 #2)。
     開頭 DEFER_MAX 片標 <|ja|>／<|ko|> 的也先記下來、之後一起補比對 (12-21，8ddcef1，`EARLY_DEFER_LANGS`／`wants_early_defer`)：法／西文第一片 SenseVoice 常標韓／日寫亂碼 (「본, 그 소라 해.」)，原本沒比對過、外語會議成立後換不掉；.228 檔案直送 SV＋auto fr_short cer_num 8.86→3.34%、es_short 9.31→4.77%、開頭亂碼 0，ja／ko／en 逐字稿和改前一字不差 (日韓會議記下來的片不會叫 Whisper)。
-    已知沒修 (12-21)：①SenseVoice 輸出被當底噪略過 (不進 live_segments) 的片，比對／補比對拿到 Whisper 文字也沒有段落可換 → 掉一句 (藍牙西文、馬來文各一次；.228 全部已存切片：SV 判底噪又有 Whisper 比對的 42 片，判外語的 37 片都是真句子、沒有片尾幻覺，掉了 25 片) → 提案 proposal/sv-noise-gap-insert (066f437，錄完是外語會議時照位置插回，`insert_foreign_gaps`；.228 檔案直送 7 語言逐字稿不變、藍牙馬來文第 1 片插回「…Topik pertama ialah latihan.」)，還沒合併；②只記開頭 2 片，藍牙馬來文前 6 片都標 ko 時第 3～6 片亂碼留著 → 提案分支 proposal/sv-early-defer-more-v2 (v3b 8e48cc0；最多 6 片，多記的片要觸發片判外語＋前面補比對的片已有 2 片判外語才補，其他情形 Whisper 次數＝8ddcef1；Mac P228／P230／P231 三輪審過；.228 檔案直送馬來文 13.52→5.76%、藍牙馬來文韓文亂碼 0)，還沒合併。
+    已知沒修 (12-21)：①SenseVoice 輸出被當底噪略過 (不進 live_segments) 的片，比對／補比對拿到 Whisper 文字也沒有段落可換 → 掉一句 (藍牙西文、馬來文各一次；.228 全部已存切片：SV 判底噪又有 Whisper 比對的 42 片，判外語的 37 片都是真句子、沒有片尾幻覺，掉了 25 片) → 提案 proposal/sv-noise-gap-insert (066f437，錄完是外語會議時照位置插回，`insert_foreign_gaps`；.228 檔案直送 7 語言逐字稿不變、藍牙馬來文第 1 片插回「…Topik pertama ialah latihan.」)，還沒合併；②只記開頭 2 片，藍牙馬來文前 6 片都標 ko 時第 3～6 片亂碼留著 → 提案分支 proposal/sv-early-defer-more-v2 (v3b 8e48cc0；最多 6 片，多記的片要觸發片判外語＋前面補比對的片已有 2 片判外語才補，其他情形 Whisper 次數＝8ddcef1；Mac P228／P230／P231 三輪審過；.228 檔案直送馬來文 13.52→5.76%、藍牙馬來文韓文亂碼 0)，還沒合併。12-21 晚兩個提案合成一條 `proposal/sv-foreign-start` (e928328，產品程式＝21702a9：加記片鎖＋Mac P232 插回前看前後段、插回搬到 save_live_asr 之前；Mac 5 輪審完；.228 v35 全套與 7 語言檔案直送驗過、藍牙馬來文成對 3 輪 cer_num 平均 17.15→9.76%)，等 Andrew 決定 (`.cc_scratch/verify/sv_foreign_start_decision.md`)。開頭標日／韓的片超過記片上限 6 (底噪片也佔名額) 時第 7 片起照舊留亂碼 → 疊在上面的提案 ⑧ `proposal/sv-foreign-overflow` (2c2327b：名額外的片只留音訊、錄完是外語會議才補比對；.228 v37 藍牙馬來文韓文亂碼 0／0／0；Mac P236／P237 審過；`.cc_scratch/verify/sv_foreign_overflow_note.md`)。外語會議裡 SenseVoice 標日／韓寫亂碼、Whisper 只寫不到 3 個拉丁詞的片 (判看不出來) 照留亂碼 → 再疊提案 ⑨ `proposal/sv-foreign-shortlatin` (353d8f0：只換字不投票、SenseVoice 原文 ≤3 字 (底噪長度) 不換；Mac P238 審過；實錄頻率低；`.cc_scratch/verify/sv_foreign_shortlatin_note.md`)。整疊 ⑦＋⑧＋⑨ .228 v42 藍牙 4 語言對現行 wer_num 馬來 −13.1、法 −4.0、西 −3.1、阿 −1.5 點。
+    **語系自動 (產品預設) 的中文會議紀要慢 2.5 倍** (12-23 v43：SV＋auto 225 s vs SV＋zh 89 s；輪流模式開錄就卸 LLM 讓 Whisper 比對外語，錄音中不能預先整理、錄完重載 4B)
+    → 提案 ⑩ `proposal/svauto-lazy-npu` (c8b6aff)：第一次真的要比對外語才停預先整理、卸 LLM、等卸完再載 Whisper；底噪 (≤3 字) 只記下不觸發，但用掉最後一個 DEFER_MAX 名額照樣觸發 (Mac P241／P242 零提前量)。
+    中文 10 分紀要 225→76 s、外語逐字稿一字不差；`PI5_LANG_GUARD_LAZY_NPU=0` 回到現行。疊在 ⑦⑧⑨ 上的試併分支 `trial/stack-7-8-9-10` (6a6fd7b＋Mac 測試 924e9dc)；
+    Mac P239～P244 審過 (P244 建議採用，P243 待)；給 Andrew 的組合決定稿 `.cc_scratch/verify/decision_combo_1223.md` (⑦⑧⑨⑩⑪＋①②③)。
+    數位直送 (PipeWire) 的中文會議 SenseVoice 常把幾片國語標 <|yue|> (檔案直送 0 片)，⑩ 會為它卸 LLM (.228 v55 紀要 234 s)
+    → 再疊提案 ⑪ `proposal/svauto-zh-yue-skip` (e1618d7＋Mac 測試 0b364f7)：前 5 片 ≥4 片 zh、文字國語樣 (沒拉丁／假名／諺文／粵語字) 的 yue 片不比對，連續上限 3、最近 8 片最多跳 3；
+    v55 紀要 76 s、7 語言逐字稿一字不差；Mac P245～P247 審過 (P247 建議採用)；`PI5_LANG_GUARD_ZH_YUE_SKIP=0` 關。**測 ⑪ 要用數位直送** (scipy 重取樣做的檔案直送測資不重現)。
+    USB 實際收音 (GS3 喇叭→USB 麥克風) 30 分也常有 1～2 片 (v58 3 場都有，⑪ 全擋、紀要 58～81 s；沒有 ⑪ 那場卸 LLM 327.7 s)。
+    **整包 (⑦⑧⑨⑩⑪＋①②b③) 試併分支 `trial/all-1223`** (頭 ac13af4，本機)：Mac P248～P250 整合複審建議整包採用；期間修了詞彙寫回「臺」跨詞誤換 (`transcript_polish._TAI_WORDS`／`_TAI_RIGHT_WORDS` 查表，查表法的限制在決定稿) 與 ⑩ 帶進來的閒置保溫競爭 (保溫被錄音打斷不退避 600 s；.228 v62b 同一撞法 修正前 225.4 s → 修正後 73.5 s)。
+    給 Mac 的補丁 EXPECTED_TREE 一律在線性 patch 鏈上算＋附四個子樹 hash；解測試檔衝突用 `git merge-file` 三方合併。
+    12-24 第一次藍牙實錄 (v63／v64，GS3→耳麥 SV＋auto)：中文 10 分紀要整包 75.6 s vs 現行 228.5 s；外語 2 場平均 wer_num 比現行馬來 −18.4、法 −4.5、西 −0.5、阿 −2.2 點。
+    疊在整包上的兩個候選 (本機、沒合併，說好整包後才接；落地步驟 `.cc_scratch/verify/to_andrew_all1223_landing.md`)：
+    保溫空窗 `proposal/alt-warm-abort-on-all1223` (8f92657：閒置保溫送出前開錄就不送，`prewarm_hailo(should_abort=)`；Mac P251＋0081 抽查收齊)；
+    ⑫ `proposal/sv-nospeech-garble` (74f487b：SenseVoice 標 <|nospeech|> 卻寫 ≥4 字假名／諺文的片當 ja／ko 先記下／留音訊，`PI5_SV_NOSPEECH_AS_JAKO`；
+    v64 藍牙西文那片蓋掉一整句，.228 187 份切片只有 1 片)。
+    Mac 審過的靜態測試會斷言 voice_pipeline 的呼叫寫法與 sv_lang_guard 的行號 (P242／P245～P248)：改這兩個檔先跑它們，新函式放檔尾。
     開頭記下的日／韓片補比對判支援時不投票、不留 Whisper 文字 (aeba900，Mac P228 低1)：原本日／韓文會議的支援票稀釋後面一段外語，高精度稿一片都不換。
   - **即時稿 SenseVoice／Qwen3-ASR 某片失敗時不退到 CPU (12-15，`voice_pipeline._live_npu_fallback`)**：原本那片走 `speech_to_text`，NPU 不能用就退到 CPU faster-whisper small；
     輪流模式下即時稿是 SenseVoice／Qwen3-ASR 時 LLM 整場占著 NPU，一定退到 CPU (.229 12-14 阿拉伯文藍牙 30 分 qwen06 有 8 片，同事回報「有 whisper-small、語系混英文」)。
@@ -207,9 +223,10 @@
   Whisper-Medium 即時切片總表 (12-14 由程式印出；細節與依據見下面各條、tests/test_slicing_matrix_p143.py)：
   | 收音 | 3–7 s | 4–9.5 s＋引擎超過 7 s 切兩半 | 4–9.5 s 不切 |
   |---|---|---|---|
-  | 數位／檔案直送 | 粵 韓 西 馬來 阿拉伯 | 中 (zh／auto) 日 法 | 英 |
-  | USB | 中 (zh／auto) 英 西 | 粵 日 韓 法 馬來 阿拉伯 | — |
-  | 藍牙 | 中 (zh／auto) 粵 日 韓 阿拉伯 | — | 英 法 西 馬來 |
+  | 數位／檔案直送 | 粵 韓 西 馬來 阿拉伯 | 中 (zh／auto) 日 法 葡 義 德 | 英 |
+  | USB | 中 (zh／auto) 英 西 | 粵 日 韓 法 馬來 阿拉伯 葡 義 德 | — |
+  | 藍牙 | 中 (zh／auto) 粵 日 韓 阿拉伯 | — | 英 法 西 馬來 葡 義 德 |
+  葡、義、德文 (12-24 加的語系) 還沒量過切法，用預設 (＝沒量過的外語)。
   SenseVoice、Qwen3-ASR 即時稿一律 4–9.5 s (12-13 量過 3–7 s，各語言都有變差的份)。
   - 數位／USB：即時切片 4–9.5 s，引擎超過 7 s 切兩半 (40%–60% 找能量最低)；14 s 以上 `split_pieces` 切成每段 7 s 以內。
     例外 (12-11)：USB＋中文、西文、英文 (12-13) 3–7 s (`LIVE_CHUNK_LANGS_USB`)；數位／檔案直送＋韓、西、粵 (12-12)、馬來、阿拉伯 (12-13) 3–7 s (`LIVE_CHUNK_LANGS_DIGITAL`)。
@@ -300,7 +317,7 @@
 ### ⚠️ [重點十二] 語音辨識四種引擎可選＋Qwen3-ASR 在 CPU (2026-12-07，細節與數字見 `tools/qwen_asr/README.md`)
 - **Andrew 12-07 決定（取代 11-30「中粵日韓固定 SenseVoice、其他外語固定 Whisper」）：** 即時稿、高精度稿各自可選
   `whisper`（Hailo Whisper-Medium，NPU）／`sensevoice`／`qwen06`／`qwen17`（Qwen3-ASR-0.6B／1.7B，CPU），語系不綁定引擎。
-  唯一的例外是引擎不支援的語系（SenseVoice＋ms）改用 Whisper；**選 SenseVoice（預設）時依語系預設改用量出來較好的引擎**（`asr_language.SV_LANG_ENGINE`：韓法西阿 → Qwen3-ASR-0.6B，依據 `.cc_scratch/verify/engine_default_proposal.md` 三種收音矩陣；這台沒裝 Qwen 退 Whisper）。規則在 `asr_language.live_engine_for`、
+  唯一的例外是引擎不支援的語系（SenseVoice＋ms／pt／it／de）改用 Whisper；**選 SenseVoice（預設）時依語系預設改用量出來較好的引擎**（`asr_language.SV_LANG_ENGINE`：韓法西阿 → Qwen3-ASR-0.6B，依據 `.cc_scratch/verify/engine_default_proposal.md` 三種收音矩陣；這台沒裝 Qwen 退 Whisper）。規則在 `asr_language.live_engine_for`、
   `refine_transcript.resolve_refine_engine`；設定 `/api/config/live_asr`、`/api/config/refine_asr`。**測試腳本要同時設引擎和語系。**
 - **語系 × 即時稿引擎矩陣 (12-17，d46b51f，檔案直送、語系固定、每格 1 場、測資 2–4 分)**：CER (中日韓粵 cer_num(lang))／WER (其他 wer_num)，SenseVoice／Qwen0.6B／Qwen1.7B／Whisper-Medium：
   中 3min 1.62／1.29／1.13／3.39、英 en_short 0.37／0／0／0.37、日 2.62／4.77／1.23／7.23、韓 5.07／3.15／0.87／2.45、粵 yue_short 8.77／7.24／4.39／12.28、yue_talk 6.03／7.18／4.31／32.47 (Whisper 用 zh 解寫成國語書面字)、

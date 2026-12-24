@@ -24,6 +24,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from llm_backend import LLMError, aiter_chat_stream
 from num_words import es_num_norm, fr_num_norm, ja_num_norm, ko_num_norm, ms_num_norm
+from num_words_eu import de_num_norm, it_num_norm, pt_num_norm
 
 logger = logging.getLogger(__name__)
 
@@ -1431,7 +1432,7 @@ def postfix(src: str, translation: Optional[str], target: str) -> Optional[str]:
 
 # ---------------------------------------------------------------- P156：外語原文翻中文的數字保護
 # 原本外語原文 (_judgeable_source False) 只比「原文的阿拉伯數字」：數字寫成字 (trente-deux、treinta y dos、三十二人、삼십이) 讀不到、
-# 譯錯也放過；多編的數字不查。現在原文判得出是法／西／馬來／日／韓文、而且翻成中文時：
+# 譯錯也放過；多編的數字不查。現在原文判得出是法／西／馬來／日／韓文 (12-24 加葡／義／德文)、而且翻成中文時：
 #   - 原文先用 num_words 的正規化把數字詞換成阿拉伯數字 (和評分同一份程式；required=True：冠詞 un／una／satu、序數詞、neuf 不換)；
 #   - 法、西文的小數逗號 (3,5 %) 讀成 3.5；韓文 만／천／억、日文 1億2千万 整串換算；韓文「3월」當月份 (同「3月」)；
 #   - 譯文另外用整串讀法 (「1億2千萬」＝120000000、「350萬」) 比；
@@ -1441,18 +1442,30 @@ _HANGUL_RE = re.compile(r"[가-힯]")
 _LANG_HINT_WORDS = {
     "fr": frozenset("le les des du et est une pour dans avec sur au aux pas qui ce sont nous vous avons avez il ils elle elles "
                     "on ont été cette ces mais donc beaucoup très aussi".split()),
-    "es": frozenset("el los las del que y por para con una lo su al es hay son está están tenemos hemos muy pero este esta "
+    "es": frozenset("el los las del que y o por para con una lo su al es hay son está están tenemos hemos muy pero este esta "
                     "estos estas también muchas muchos".split()),
     "ms": frozenset("yang dan di ini itu dengan untuk tidak ada kami kita akan dari ke juga pada dalam sudah telah boleh perlu "
                     "orang saya anda mereka adalah".split()),
+    # 12-24 葡、義、德文：原本被判成法／西／馬來文，葡文的「dos」(＝的) 被當成西文的 2，譯文沒有 2 就保留原文 (.229 回報 20261220_110047)
+    # 和法／西／馬來文共用、而且那邊也列了的詞 (para、que、o、le、es、des) 兩邊都列：不影響誰多，平手照舊判法／西／馬來文。
+    # 那邊沒列的共用詞 (no、la、un、non、ma) 不列：法、西文句子會多算葡、義文的分。
+    "pt": frozenset("o os as do da dos das em na nas um uma não é são está estão mais mas também com para que por pelo pela ao aos isso isto este esta "
+                    "esse essa foi foram seu sua nosso nossa temos vamos tem têm pode muito muita nós você vocês eu ele ela até já ainda então "
+                    "tudo hoje agora depois quando bom boa bem obrigado obrigada".split()),
+    "it": frozenset("il lo le gli i o di della dei delle degli che con una è sono uno per ho abbiamo hanno anche questo questa questi queste nel nella alla "
+                    "come più molto ci dal dalla sul sulla ed io noi entro oggi bene quindi dopo ogni tutti tutto quando perché così essere stato "
+                    "stata loro".split()),
+    "de": frozenset("der die das des es und ist ein eine einen nicht wir ich sie mit für auf von zu den dem im auch wird werden haben hat sind aber "
+                    "oder bis noch wie nach bei aus dass sich am zum zur".split()),
 }
-_LANG_HINT_CHARS = {"fr": set("èêëàâçùûôîïœ"), "es": set("ñáíóúü¿¡")}
-_FOREIGN_NORM = {"fr": fr_num_norm, "es": es_num_norm, "ms": ms_num_norm, "ja": ja_num_norm, "ko": ko_num_norm}
+_LANG_HINT_CHARS = {"fr": set("èêëàâçùûôîïœ"), "es": set("ñáíóúü¿¡"), "pt": set("ãõáíóúâêôç"), "it": set("ìòèàù"), "de": set("äöüß")}
+_FOREIGN_NORM = {"fr": fr_num_norm, "es": es_num_norm, "ms": ms_num_norm, "ja": ja_num_norm, "ko": ko_num_norm,
+                 "pt": pt_num_norm, "it": it_num_norm, "de": de_num_norm}
 _DEC_COMMA_RE = re.compile(r"(?<![\d.,])(\d+),(\d{1,2})(?![\d,.])")
 
 
 def foreign_source_lang(src: str) -> Optional[str]:
-    """原文是哪一種外語 (P156 的數字保護用)：ja (假名)、ko (諺文)、fr／es／ms (拉丁字母：各語言的功能詞、附加符號字母、數字詞
+    """原文是哪一種外語 (P156 的數字保護用)：ja (假名)、ko (諺文)、fr／es／pt／it／de／ms (拉丁字母：各語言的功能詞、附加符號字母、數字詞
     誰多就是誰，一樣多就判不出)。英文、中文 (_judgeable_source True)、其他文字、判不出的回 None。"""
     if not src or _judgeable_source(src):
         return None
@@ -1471,6 +1484,8 @@ def foreign_source_lang(src: str) -> Optional[str]:
     score["ms"] += sum(w in _MS_NUM_HINTS for w in words)
     best = max(score.values())
     winners = [lang for lang, v in score.items() if v == best]
+    old = [lang for lang in winners if lang in ("fr", "es", "ms")]     # 和葡／義／德文平手：照加這三種之前的判斷
+    winners = old or winners
     return winners[0] if best > 0 and len(winners) == 1 else None
 
 
@@ -1488,7 +1503,7 @@ def _foreign_check(src: str, target: str, required: bool = True) -> Optional[str
     if lang is None:
         return None
     t = _FOREIGN_NORM[lang](src, required=required)
-    return _DEC_COMMA_RE.sub(r"\1.\2", t) if lang in ("fr", "es") else t
+    return _DEC_COMMA_RE.sub(r"\1.\2", t) if lang in ("fr", "es", "pt", "it", "de") else t
 
 
 def check_source(src: str, target: str) -> str:

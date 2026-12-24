@@ -356,7 +356,7 @@ def test_split_off_returns_whole(ss):
 
 @CFG
 @given(st.sampled_from(["", "whisper-medium.hef", "Whisper-Medium-v3.hef", "whisper_small.hef", "base", "MEDIUM", "tiny"]),
-       st.sampled_from([None, "auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "ms", "ar"]))
+       st.sampled_from([None, "auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "pt", "it", "de", "ms", "ar"]))
 def test_whisper_split_sec_only_depends_on_model(model, lang):
     want = 7.0 if "medium" in model.lower() else 0.0
     assert eg.whisper_split_sec(model, lang) == want
