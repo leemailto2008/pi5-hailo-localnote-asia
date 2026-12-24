@@ -1591,7 +1591,7 @@ async def set_live_asr_config(req: LiveAsrRequest, request: Request) -> Dict[str
 class RefineAsrRequest(BaseModel):
     engine: Optional[str] = Field(None, description="高精度逐字稿的辨識引擎：sensevoice (預設)／qwen06／qwen17 (Qwen3-ASR，CPU)／whisper (Hailo Whisper 即時稿文字)；"
                                                     "off＝關閉高精度逐字稿 (只用即時逐字稿：不分說話人、不自動修同音字)")
-    language: Optional[str] = Field(None, description="高精度逐字稿的語系：follow (預設，照這場錄音時的語音語系)／auto／zh／yue／en／ja／ko／fr／es／ms／ar")
+    language: Optional[str] = Field(None, description="高精度逐字稿的語系：follow (預設，照這場錄音時的語音語系)／auto／zh／yue／en／ja／ko／fr／es／pt／it／de／ms／ar")
 
 
 @app.get("/api/config/refine_asr", tags=["Demo UI"])
@@ -1781,7 +1781,7 @@ async def get_feedback_zip(report_id: str) -> FileResponse:
 
 
 class AsrLanguageRequest(BaseModel):
-    language: str = Field(..., description="auto／zh／yue／en／ja／ko／fr／es／ms／ar；12-07 起不綁定引擎 (SenseVoice 不支援 fr／es／ms／ar，選了會改用 Whisper)")
+    language: str = Field(..., description="auto／zh／yue／en／ja／ko／fr／es／pt／it／de／ms／ar；12-07 起不綁定引擎 (SenseVoice 不支援 fr／es／pt／it／de／ms／ar，選了會改用 Whisper)")
 
 
 def _asr_language_config() -> Dict[str, Any]:
