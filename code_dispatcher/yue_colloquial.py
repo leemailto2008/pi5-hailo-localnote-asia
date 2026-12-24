@@ -152,7 +152,7 @@ def fix_for_language(text: str, language: str, sv_lang: str = "") -> str:
     ms 把印尼文拼法改回馬來西亞拼法 (ms_spelling，12-14)；ja (auto 時看得出是日文的段) 拿掉字之間的空白 (ja_text，12-14)；
     ko (auto 時有諺文的段) 標點後面補空白 (ko_text，12-14)；
     zh／auto (不是日韓文的段) 修「待辦事項市／X方面，決議試／，負責人事許經理」的「是」(zh_text，12-20)；
-    其他語系原樣回傳。"""
+    de／auto 把拆開寫的複合數字接回去 (de_text，12-24)；其他語系原樣回傳。"""
     if language == "ms":
         from ms_spelling import ms_spelling_fix
         return ms_spelling_fix(text)
@@ -165,6 +165,9 @@ def fix_for_language(text: str, language: str, sv_lang: str = "") -> str:
     if text and language in ("zh", "", "auto"):
         from zh_text import zh_marker_shi    # 中文：「待辦事項市／決議試／負責人事許經理」的「是」(zh_text，12-20)
         text = zh_marker_shi(text)
+    if text and language in ("de", "", "auto") and " und " in text:
+        from de_text import de_join_numbers  # 德文：「2 und 20 Personen」→「22 Personen」(de_text，12-24)
+        text = de_join_numbers(text)
     if not text or ("系" not in text and "反" not in text):
         return text
     return yue_colloquial_fix(text) if yue_reason(text, language, sv_lang) else text

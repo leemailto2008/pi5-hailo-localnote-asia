@@ -2232,6 +2232,9 @@ class MeetingJobManager:
             elif asr_lang in ("zh", "auto", ""):
                 # 中文「待辦事項市／X方面，決議試」的「是」(zh_text，12-20)；即時切片已經換過 (重做結果不變)，這裡補母帶保底那條 (Mac P224 低5)
                 transcript = zh_marker_shi(transcript)
+            elif asr_lang == "de":
+                # 德文：拆開寫的複合數字接回去 (de_text，12-24)；即時切片已經換過，這裡補母帶保底那條
+                transcript = yue_colloquial_fix_for_language(transcript, asr_lang)
             elif asr_lang in ("ja", "ko"):
                 # 日文去字間空白、韓文標點後補空白 (ja_text／ko_text，12-14)；即時切片已經換過 (重做結果不變)，這裡補母帶保底那條
                 transcript = yue_colloquial_fix_for_language(transcript, asr_lang)
