@@ -593,7 +593,9 @@ def test_p5_lock_body_calls_static():
                      "drop_extra_early": ["_is_extra", "len"], "take_pending": [],
                      # 12-24 ⑬ (Mac P254 低1，候選 D)：名額滿時日／韓片擠掉最新一片 ⑬ 片 (enumerate／it.get／pop 都不會再拿鎖)
                      "keep_overflow": ["enumerate", "it.get", "len", "self._memory.clock", "self._overflow.append", "self._overflow.pop",
-                                       "self.foreign_mode"], "take_overflow": []}
+                                       "self.foreign_mode"], "take_overflow": [],
+                     # 12-24 候選 ⑮：⑦ 不補的多記片只留音訊 (item.get 是 dict 讀值，都不會再拿鎖)
+                     "keep_dropped_extra": ["enumerate", "it.get", "item.get", "len", "self._overflow.append", "self._overflow.pop"]}
     eng = (T.ROOT / "hailo_whisper" / "engine.py").read_text(encoding="utf-8")
     lm = eng[eng.index("class LanguageMemory"):eng.index("def seen(")]
     assert "Lock(" not in lm and "_lock" not in lm and "_pending" not in lm

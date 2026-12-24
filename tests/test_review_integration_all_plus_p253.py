@@ -493,8 +493,9 @@ def test_s3_worst_sequence_leaves_extra_garble(m, monkeypatch, F, L):
     kinds = ["nsn", "nsn"] + [f"h_{L}_{F}"] * 4 + [f"t_{F}"] * 3 + ["zh"]
     on, calls_on, _ = _run_jako(m, monkeypatch, kinds, True)
     off, calls_off, _ = _run_jako(m, monkeypatch, kinds, False)
-    assert (on, off) == (6, 2)          # 2 段底噪兩邊都留；⑫ 開著多留 4 段亂碼
-    assert sorted(calls_on) == [0, 1, 6, 7, 8, 9]
+    # 12-24 候選 ⑮：多記的 4 片不補時改成只留音訊、錄完是外語會議才補比對 → ⑫ 開著也換掉 (原本 (6, 2)、calls_on [0, 1, 6, 7, 8, 9])
+    assert (on, off) == (2, 2)          # 2 段底噪兩邊都留
+    assert sorted(calls_on) == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     assert sorted(calls_off) == [2, 3, 4, 5, 6, 7, 8, 9]
 
 
@@ -504,7 +505,7 @@ def test_s3_one_noise_seat_already_blocks_extras(m, monkeypatch):
     kinds = ["nsn"] + ["h_ko_ms"] * 5 + ["t_ms"] * 3
     on, _, _ = _run_jako(m, monkeypatch, kinds, True)
     off, _, _ = _run_jako(m, monkeypatch, kinds, False)
-    assert (on, off) == (5, 1)
+    assert (on, off) == (1, 1)          # 12-24 候選 ⑮：不補的多記片錄完補 (原本 (5, 1))
 
 
 def test_s3_q9_stack_noise_hallucination_and_extras(m, monkeypatch):
@@ -516,9 +517,10 @@ def test_s3_q9_stack_noise_hallucination_and_extras(m, monkeypatch):
     kinds = ["nsn", "nsn_ty"] + ["q9_ja", "h_ja_es", "q9_ja", "h_ja_es"] + ["t_es"] * 3 + ["g_es_yg", "t_es"]
     on, _, segs_on = _run_jako(m, monkeypatch, kinds, True)
     off, _, segs_off = _run_jako(m, monkeypatch, kinds, False)
-    assert (on, off) == (5, 4)
+    # 12-24 候選 ⑮：不補的多記片錄完補 (⑨ 那片換成「Merci beaucoup.」) → 亂碼 (5, 4) 變 (1, 2)；「Thank you.」照舊是 ⑫ 才換進去的
+    assert (on, off) == (1, 2)
     assert segs_on[1] == "Thank you." and "Thank you." not in segs_off
-    assert segs_off[2] == "Merci beaucoup." and "Merci beaucoup." not in segs_on
+    assert segs_off[2] == "Merci beaucoup." and "Merci beaucoup." in segs_on
 
 
 def test_s3_nospeech_noise_short_hallucination_replaced(m, monkeypatch):
@@ -558,21 +560,30 @@ def _rand_foreign(rng, p_noise):
 def test_s3_random_worse_only_when_noise_takes_a_seat(m, monkeypatch):
     """隨機外語會議 (SEED_W、N_W 場、開頭每片 25% 是 nospeech 假名底噪)：⑫ 開著比關掉多留亂碼的場次，
     一定是前 DEFER_MAX 個記下的片裡有 ⑫ 換標記的底噪片 (只有這條路會讓多記的片不補)。"""
-    rng = random.Random(SEED_W)
-    worse = better = 0
-    for _ in range(N_W):
-        kinds = _rand_foreign(rng, 0.25)
-        on, _, _ = _run_jako(m, monkeypatch, kinds, True)
-        off, _, _ = _run_jako(m, monkeypatch, kinds, False)
-        if on > off:
-            worse += 1
-            g = m.g
-            deferred = [k for k in kinds if R.X.get(k, T.KINDS.get(k, ("",)))[0] in ("<|ja|>", "<|ko|>", NS)
-                        and g.guard_lang(R.X.get(k, T.KINDS.get(k))[0], R.X.get(k, T.KINDS.get(k))[1]) in g.EARLY_DEFER_LANGS]
-            assert any(k in ("nsn", "nsn_ty") for k in deferred[:g.DEFER_MAX]), kinds
-        elif on < off:
-            better += 1
-    assert worse > 0 and better > 0
+    # 12-24 候選 ⑮：上面的性質是「多記片不補」那條路造成的，在 ⑮ 關 (DROPPED_EXTRA_KEEP=False＝e53b33e) 時照驗；
+    # ⑮ 開時不補的多記片錄完會補，⑫ 開關的差別改由名額 (OVERFLOW_MAX) 交互決定 → 只斷言變差的場次不比 ⑮ 關多。
+    counts = {}
+    for keep in (False, True):
+        rng = random.Random(SEED_W)
+        worse = better = 0
+        with monkeypatch.context() as mk:
+            mk.setattr(m.g, "DROPPED_EXTRA_KEEP", keep)
+            for _ in range(N_W):
+                kinds = _rand_foreign(rng, 0.25)
+                on, _, _ = _run_jako(m, mk, kinds, True)
+                off, _, _ = _run_jako(m, mk, kinds, False)
+                if on > off:
+                    worse += 1
+                    if not keep:
+                        g = m.g
+                        deferred = [k for k in kinds if R.X.get(k, T.KINDS.get(k, ("",)))[0] in ("<|ja|>", "<|ko|>", NS)
+                                    and g.guard_lang(R.X.get(k, T.KINDS.get(k))[0], R.X.get(k, T.KINDS.get(k))[1]) in g.EARLY_DEFER_LANGS]
+                        assert any(k in ("nsn", "nsn_ty") for k in deferred[:g.DEFER_MAX]), kinds
+                elif on < off:
+                    better += 1
+        counts[keep] = (worse, better)
+    assert counts[False][0] > 0 and counts[False][1] > 0
+    assert counts[True][0] <= counts[False][0]
 
 
 # =====================================================================================================================

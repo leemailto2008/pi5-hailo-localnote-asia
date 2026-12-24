@@ -234,9 +234,10 @@ def test_worst_case_noise_garble_takes_early_slots(m, monkeypatch, kinds):
     on, off = _run(m, monkeypatch, seq, on=True), _run(m, monkeypatch, seq, on=False)
     head = [2, 3, 4, 5]
     assert all(i in off.fakes.whisper_calls for i in head)
-    assert not any(i in on.fakes.whisper_calls for i in head)
-    assert sum(R.MS_W in s for s in off.segs) > sum(R.MS_W in s for s in on.segs)
-    assert sum(Q_KO in s for s in on.segs) == 4 and sum(Q_KO in s for s in off.segs) == 0
+    # 12-24 候選 ⑮：不補的多記片只留音訊、錄完是外語會議才補比對 → 開關開也換成馬來文 (原本開著的這 4 片不叫 Whisper、亂碼留著)
+    assert all(i in on.fakes.whisper_calls for i in head)
+    assert sum(R.MS_W in s for s in off.segs) == sum(R.MS_W in s for s in on.segs)
+    assert sum(Q_KO in s for s in on.segs) == 0 and sum(Q_KO in s for s in off.segs) == 0
 
 
 Q_KO = R.Q.KO_MS_JUNK

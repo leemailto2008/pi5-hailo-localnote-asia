@@ -885,6 +885,9 @@ def _backfill_deferred_probes(lang_guard: Any, now: Optional[float] = None) -> i
     items = (take(now) if now is not None else take()) if take is not None else []
     for item in items:
         if _is_extra(item) and not (allowed is not None and allowed()):
+            keep_extra = getattr(lang_guard, "keep_dropped_extra", None)   # 候選 ⑮：不補的多記片只留音訊，錄完是外語會議才補
+            if keep_extra is not None:
+                keep_extra(item)
             continue
         probe = whisper_probe_npu(item["audio"])
         if probe is None:

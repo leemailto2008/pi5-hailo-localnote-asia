@@ -345,6 +345,7 @@ class ForeignLangGuard:
             return 0
         with self._pending_lock:
             keep = [it for it in self._pending if not _is_extra(it)]
+            dropped = [it for it in self._pending if _is_extra(it)]
             n = len(self._pending) - len(keep)
             self._pending = keep
         return n
@@ -414,6 +415,33 @@ class ForeignLangGuard:
         with self._pending_lock:
             out, self._overflow = self._overflow, []
         return out
+
+    def keep_dropped_extra(self, item: Dict[str, Any]) -> bool:
+        """候選 ⑮ (12-24)：⑦ v3b 觸發片判外語、但前面補比對判外語不到 EXTRA_BACKFILL_MIN_FOREIGN 片 (extra_backfill_allowed 不成立)
+        而不補的多記日／韓片，不直接丟，改只留音訊 (和 ⑧ 名額外同一個 _overflow)，
+        錄完是外語會議、EARLY_DEFER_TTL 內成立過才補比對 (voice_pipeline.backfill_overflow)。日／韓文會議錄完不叫 Whisper。
+        v70：開頭噪音片 Whisper 回空字串、不算外語票，被推後的第 2 句那片 (ja「モズバリオ.」) 被丟掉，亂碼留在逐字稿。
+        OVERFLOW_MAX 滿時和 ⑧ 的日／韓片一樣擠掉最新一片 ⑬ 片 (P254 候選 D)；錄音尾端 (tail_only) 不留。
+        觸發片不是判外語 (drop_extra_early，多半是日／韓文會議) 丟的片不接：接了要改的審查測試多 27 條 (時效門檻、只留音訊的片)，v70 也用不到。"""
+        if not ENABLED or not DROPPED_EXTRA_KEEP or not isinstance(item, dict):
+            return False
+        old = None
+        with self._pending_lock:
+            if self.tail_only:
+                return False
+            if len(self._overflow) >= OVERFLOW_MAX:
+                gaps = [i for i, it in enumerate(self._overflow) if it.get("gap")]
+                if not gaps:
+                    return False
+                old = self._overflow.pop(gaps[-1])
+            self._overflow.append({"audio": item.get("audio"), "lang": item.get("lang", ""), "text": item.get("text", ""),
+                                   "sv_out": item.get("sv_out"), "t": item.get("t"), "gap": False})
+        if old is not None and old.get("sv_out") is not None:
+            old["sv_out"]["overflow_kept"] = False   # 被擠掉的 ⑬ 片錄完不補 (鎖外改)
+        out = item.get("sv_out")
+        if out is not None:
+            out["overflow_kept"] = True
+        return True
 
     def decide(self, sv_lang: str, sv_text: str, whisper_text: str, at: Optional[float] = None) -> Optional[str]:
         """記下這片的判斷；回傳 "whisper"（改用 Whisper 的文字）或 None（照用 SenseVoice）。
@@ -591,3 +619,10 @@ def nospeech_gap_keep(sv_lang: str, sv_text: str) -> bool:
     """標 <|nospeech|>、去掉標點後不到 SHORT_LATIN_MIN_SV_CHARS 字 (底噪長度，SenseVoice 不出字的那種片) → True。"""
     return (NOSPEECH_GAP_KEEP and sv_lang == "<|nospeech|>"
             and len(re.sub(r"[\W_]+", "", sv_text or "")) < SHORT_LATIN_MIN_SV_CHARS)
+
+# 12-24 候選 ⑮ (proposal/sv-dropped-extra-keep)：⑦ v3b 觸發片判外語、但 extra_backfill_allowed 不成立而不補的多記日／韓片
+# 改成只留音訊 (ForeignLangGuard.keep_dropped_extra，和 ⑧ 共用 OVERFLOW_MAX／EARLY_DEFER_TTL)，錄完是外語會議才補比對。
+# .228 v70：開頭插 6 s 噪音 (真 Whisper 回空字串、不算外語票) 時，被推後的第 2 句那片 (ja「モズバリオ.」) 被丟掉、亂碼留著。
+# 隨機外語會議 360 場 (Mac P253 的產生器)：變差 0、變好 92，錄完每場平均多叫 Whisper 0.6 次 (最多 4)；修掉 P252 提醒 ②／P253 提醒 ③ 的最壞序列。
+# 日／韓文會議錄完不是外語會議 → 不叫 Whisper。PI5_SV_DROPPED_EXTRA_KEEP=0／false／off／no 關。
+DROPPED_EXTRA_KEEP = os.environ.get("PI5_SV_DROPPED_EXTRA_KEEP", "1").strip().lower() not in ("0", "false", "off", "no")

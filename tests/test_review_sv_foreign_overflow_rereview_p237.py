@@ -644,7 +644,8 @@ def test_p3_live_backfill_probe_oserror_skips_only_that_item(m, monkeypatch, lan
     assert run.errs == [] and run.guard._pending == []
     fail = _run2(m, monkeypatch, kinds, fakes=_Lat(kinds, boom={0: RuntimeError("NPU busy")}), live_catch=True)
     # 第 1 片沒有 Whisper 文字；補比對的片只有 1 片判外語，多記的第 3～6 片照 ⑦ 不補 (和 RuntimeError 一樣)
-    assert _junk_idx(run) == _junk_idx(fail) == [0, 2, 3, 4, 5]
+    # 12-24 候選 ⑮：不補的多記片改成只留音訊、錄完是外語會議才補 → 只剩第 1 片 (原本 [0, 2, 3, 4, 5])
+    assert _junk_idx(run) == _junk_idx(fail) == [0]
 
 
 def test_p3_exception_handlers_static():
