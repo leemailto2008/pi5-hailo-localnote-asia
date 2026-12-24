@@ -160,7 +160,7 @@ def test_doc_rows_still_in_claude_md():
     missing = [r for r in DOC_ROWS if r not in text]
     assert not missing, missing
     assert "SenseVoice、Qwen3-ASR 即時稿一律 4–9.5 s" in text
-    assert "SenseVoice＋fr／es／ms／ar" in text
+    assert "SenseVoice＋fr／es／pt／it／de／ms／ar" in text
 
 
 def test_doc_table_covers_every_language_once():
