@@ -2,10 +2,10 @@
 """
 asr_language.py — 語音語系設定（2026-11-20 使用者要求可選）。
 
-選項：auto (自動偵測)、zh、yue、en、ja、ko、fr、es、ms、ar。網頁選、存在 DATA_DIR/asr_language.json，下一場錄音生效。
+選項：auto (自動偵測)、zh、yue、en、ja、ko、fr、es、pt、it、de、ms、ar (12-24 Andrew：新增義大利文、德文，葡萄牙文同批；阿拉伯文排最後)。網頁選、存在 DATA_DIR/asr_language.json，下一場錄音生效。
 即時稿引擎 (2026-12-07 Andrew：四種引擎都可選，語系不再綁定引擎；取代 11-30 的 locked_engine 規則)：
   - 引擎：whisper (Hailo Whisper，NPU)、sensevoice (SenseVoiceSmall，CPU)、qwen06／qwen17 (Qwen3-ASR-0.6B／1.7B，CPU，見 qwen_worker)。
-  - 每個語系都照網頁選的引擎；唯一的例外是引擎不支援那個語系 (SenseVoiceSmall 只認得中／英／粵／日／韓，選 fr／es／ms／ar 會出亂碼)
+  - 每個語系都照網頁選的引擎；唯一的例外是引擎不支援那個語系 (SenseVoiceSmall 只認得中／英／粵／日／韓，選其他語系會出亂碼)
     → 那一場改用 Hailo Whisper (engine_supports／live_engine_for)，網頁會標出來。
   - Hailo Whisper 或 Qwen3-ASR 即時稿＋SenseVoice 高精度稿＋SenseVoice 不支援的語系：高精度稿整份用即時稿的文字
     (.live_whisper.json 的片；refine_transcript.apply_whisper_live，force=True)，分說話人照舊。(12-10 P145 文件 #4：Qwen 也走這條)
@@ -24,12 +24,13 @@ from config import DATA_DIR
 
 logger = logging.getLogger(__name__)
 
-ASR_LANG_CHOICES = ("auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "ms", "ar")
+ASR_LANG_CHOICES = ("auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "pt", "it", "de", "ms", "ar")
 ASR_LANG_DEFAULT = "auto"
 SV_SUPPORTED = frozenset({"auto", "zh", "yue", "en", "ja", "ko"})     # SenseVoiceSmall 可固定的語言
 ENGINE_FALLBACK = "whisper"                                         # 選的引擎不支援這個語系時改用它 (Hailo Whisper 各語系都能解)
 ASR_LANG_PATH = os.path.join(DATA_DIR, "asr_language.json")
 LABELS = {"auto": "自動偵測", "zh": "中文 (zh)", "yue": "粵語 (yue)", "en": "英文 (en)", "ja": "日文 (ja)", "ko": "韓文 (ko)", "fr": "法文 (fr)", "es": "西班牙文 (es)",
+          "pt": "葡萄牙文 (pt)", "it": "義大利文 (it)", "de": "德文 (de)",
           "ms": "馬來文 (ms)", "ar": "阿拉伯文 (ar)"}   # 網頁顯示：名稱後加語言代碼 (11-20 使用者)
 
 

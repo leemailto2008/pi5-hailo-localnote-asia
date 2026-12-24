@@ -48,7 +48,7 @@ SLICE_TIMEOUT_BASE_S = 60.0
 SLICE_TIMEOUT_PER_AUDIO_S = 6.0
 # 語音語系 (asr_language) → qwen_asr --list-languages 的名稱；auto＝不指定 (模型自己判斷)
 LANG_NAMES = {"zh": "Chinese", "yue": "Cantonese", "en": "English", "ja": "Japanese", "ko": "Korean",
-              "fr": "French", "es": "Spanish", "ms": "Malay", "ar": "Arabic"}
+              "fr": "French", "es": "Spanish", "pt": "Portuguese", "it": "Italian", "de": "German", "ms": "Malay", "ar": "Arabic"}
 LIVE_POST_LABEL = "OpenCC s2twp＋台灣用字修正"
 
 

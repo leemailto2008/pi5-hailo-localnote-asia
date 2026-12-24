@@ -23,7 +23,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
-LANGS = ("auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "ms", "ar")   # 重點十二／asr_language 檔頭列的選項 (獨立寫)
+LANGS = ("auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "pt", "it", "de", "ms", "ar")   # 重點十二／asr_language 檔頭列的選項 (獨立寫)
 PREFS = ("whisper", "sensevoice", "qwen06", "qwen17")
 SRC = {"null": "ln_null_sink.monitor",
        "file": "file:/nonexistent-p218/x.wav",

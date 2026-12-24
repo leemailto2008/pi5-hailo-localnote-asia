@@ -473,7 +473,7 @@ window.LN_CLIENT = (function () {
                 <div class="set-group-title">語音辨識</div>
                 <div class="set-row">
                   <label for="asrLangSel">🗣️ 語音語系<small>這場講的語言</small></label>
-                  <select id="asrLangSel" aria-label="語音語系" title="會議講的語言；選定後即時稿、高精度稿、錄音中翻譯都照它，不再自動偵測。每個語系都能選任何引擎（SenseVoice 不支援法、西、馬來、阿拉伯文，選了會改用 Hailo Whisper）；下一場錄音生效">
+                  <select id="asrLangSel" aria-label="語音語系" title="會議講的語言；選定後即時稿、高精度稿、錄音中翻譯都照它，不再自動偵測。每個語系都能選任何引擎（SenseVoice 只支援中、英、粵、日、韓文，選其他語言會改用 Hailo Whisper）；下一場錄音生效">
                   <option value="auto">自動偵測</option>
                   <option value="zh">中文 (zh)</option>
                   <option value="yue">粵語 (yue)</option>
@@ -482,6 +482,9 @@ window.LN_CLIENT = (function () {
                   <option value="ko">韓文 (ko)</option>
                   <option value="fr">法文 (fr)</option>
                   <option value="es">西班牙文 (es)</option>
+                  <option value="pt">葡萄牙文 (pt)</option>
+                  <option value="it">義大利文 (it)</option>
+                  <option value="de">德文 (de)</option>
                   <option value="ms">馬來文 (ms)</option>
                   <option value="ar">阿拉伯文 (ar)</option>
                 </select>
@@ -504,6 +507,9 @@ window.LN_CLIENT = (function () {
                   <option value="ko">韓文 (ko)</option>
                   <option value="fr">法文 (fr)</option>
                   <option value="es">西班牙文 (es)</option>
+                  <option value="pt">葡萄牙文 (pt)</option>
+                  <option value="it">義大利文 (it)</option>
+                  <option value="de">德文 (de)</option>
                   <option value="ms">馬來文 (ms)</option>
                   <option value="ar">阿拉伯文 (ar)</option>
                 </select>

@@ -259,10 +259,10 @@ REFINE_ASR_ENV = "PI5_REFINE_ASR_ENGINE"     # run_in_subprocess 用它把設定
 # 關閉時 main 不自動啟動高精度稿、POST /api/refine 回 409；少掉的是分說話人與會後自動修同音字 (會議詞彙＋MacBERT)。
 REFINE_ASR_OFF = "off"
 # 高精度稿的語系 (12-07 Andrew：即時稿、高精度稿的語系要能分別指定)：follow＝照這場錄音時的語音語系 (預設，原本的行為)；
-# 也可以另外指定 auto／zh／yue／en／ja／ko／fr／es／ms／ar。跟錄音時不同時，即時稿的辨識結果是照錄音時的語系出的，不沿用，從母帶重新辨識
+# 也可以另外指定 auto／zh／yue／en／ja／ko／fr／es／pt／it／de／ms／ar。跟錄音時不同時，即時稿的辨識結果是照錄音時的語系出的，不沿用，從母帶重新辨識
 # (Hailo Whisper 錄完不重跑 → 改用 SenseVoice)。同一個設定檔 refine_asr.json 的 language 欄位。
 REFINE_LANG_FOLLOW = "follow"
-REFINE_LANG_CHOICES = (REFINE_LANG_FOLLOW, "auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "ms", "ar")
+REFINE_LANG_CHOICES = (REFINE_LANG_FOLLOW, "auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "pt", "it", "de", "ms", "ar")
 REFINE_LANG_ENV = "PI5_REFINE_ASR_LANGUAGE"   # 同 REFINE_ASR_ENV：主行程讀好帶進子行程
 ALT_LANG_TAG = "<|alt|>"                      # 不是 SenseVoice 辨識的片 (沒有語言標記)
 ALT_SLICE_SPLIT_S = 12.0                      # 比這長的片先照停頓切開再送 Qwen3-ASR (即時切片最長 9.5 s)
