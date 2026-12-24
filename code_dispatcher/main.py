@@ -1781,7 +1781,7 @@ async def get_feedback_zip(report_id: str) -> FileResponse:
 
 
 class AsrLanguageRequest(BaseModel):
-    language: str = Field(..., description="auto／zh／yue／en／ja／ko／fr／es／pt／it／de／ms／ar；12-07 起不綁定引擎 (SenseVoice 不支援 fr／es／pt／it／de／ms／ar，選了會改用 Whisper)")
+    language: str = Field(..., description="auto／zh／yue／en／ja／ko／fr／es／pt／it／de／ms／ar；12-07 起不綁定引擎 (SenseVoice 不支援 fr／es／pt／it／de／ms／ar，選了會改用 asr_language.SV_LANG_ENGINE 的引擎或 Whisper)")
 
 
 def _asr_language_config() -> Dict[str, Any]:
