@@ -56,8 +56,8 @@ def doc_column(kind, lang):
 def doc_engine(pref, lang, kind, sv_inst, qwen_inst, sv_on_bt):
     """重點十二＋CLAUDE.md 172 行：照選的；SenseVoice 不支援的語系 → Whisper；這台沒裝 → Whisper；
     SenseVoice＋藍牙＋PI5_LIVE_SV_ON_BT=0 → Whisper (Qwen 沒有這個開關，CLAUDE.md 110 行)。
-    依語系預設 (提案分支，重點十二)：選 SenseVoice 時 韓法西阿 → Qwen3-ASR-0.6B，之後照該引擎的規則。"""
-    doc_sv_lang_engine = {"ko": "qwen06", "fr": "qwen06", "es": "qwen06", "ar": "qwen06"}
+    依語系預設 (提案分支，重點十二)：選 SenseVoice 時 韓法西阿葡義德 → Qwen3-ASR-0.6B，之後照該引擎的規則。"""
+    doc_sv_lang_engine = {"ko": "qwen06", "fr": "qwen06", "es": "qwen06", "ar": "qwen06", "pt": "qwen06", "it": "qwen06", "de": "qwen06"}
     if pref == "sensevoice" and lang in doc_sv_lang_engine:
         pref = doc_sv_lang_engine[lang]
     if pref == "sensevoice":

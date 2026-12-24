@@ -396,7 +396,7 @@ _LANG_TABLE = {
     "zh": (True, True), "yue": (True, True), "en": (True, True), "ja": (True, True),   # SenseVoice 固定語系：整場不卸
     "ko": (True, True), "fr": (True, True), "es": (True, True), "ar": (True, True),     # SV_LANG_ENGINE → Qwen3-ASR-0.6B (CPU)
     "ms": (False, False),     # SenseVoice 不支援、表上沒有 → Whisper：不保溫，開錄就卸
-    "pt": (False, False), "it": (False, False), "de": (False, False),     # 12-24 加的語系：同 ms (表上沒有)
+    "pt": (True, True), "it": (True, True), "de": (True, True),     # 12-24 加的語系：也在 SV_LANG_ENGINE
 }
 
 

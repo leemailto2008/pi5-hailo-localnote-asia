@@ -101,7 +101,8 @@ def locked_engine(lang: str) -> Optional[str]:
 # 法西阿 SenseVoice 不支援 (原本退 Whisper)，Qwen3-ASR-0.6B 每種收音都比 Whisper 少錯 (法 −2.8／−9.8／−7.0、阿 −3.1／−11.4／−5.7、西 −0.3～−0.4)。
 # 這台沒裝 Qwen3-ASR 時 voice_pipeline.live_asr_engine 會退回 Whisper (法西阿＝原本的行為；韓文原本是 SenseVoice，沒裝 Qwen 的盒子改 Whisper)。中英日粵馬來照舊。
 # 注意：網頁「SenseVoice」既是預設也是手動選項，分不出來；選 SenseVoice＋韓文一樣會用 Qwen3-ASR-0.6B (網頁提示會寫)。
-SV_LANG_ENGINE = {"ko": "qwen06", "fr": "qwen06", "es": "qwen06", "ar": "qwen06"}
+# 葡義德 (12-24)：SenseVoice 不支援，檔案直送真人朗讀 40 句與會議測資量的 (.cc_scratch/verify/eu_lang_decision.md)。
+SV_LANG_ENGINE = {"ko": "qwen06", "fr": "qwen06", "es": "qwen06", "ar": "qwen06", "pt": "qwen06", "it": "qwen06", "de": "qwen06"}
 
 
 def live_engine_for(engine: str, lang: str) -> str:

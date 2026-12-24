@@ -41,7 +41,8 @@ MODEL = {"M": "Whisper-Medium.hef", "S": "Whisper-Small.hef"}
 BOOLS = (False, True)
 
 # 提案文件 engine_default_proposal.md 的「建議」欄 (選 SenseVoice 時)；auto 不在表上＝照舊 SenseVoice
-PROPOSAL = {"zh": "sensevoice", "en": "sensevoice", "ja": "sensevoice", "yue": "sensevoice",
+PROPOSAL = {"pt": "qwen06", "it": "qwen06", "de": "qwen06",     # 12-24 葡義德
+            "zh": "sensevoice", "en": "sensevoice", "ja": "sensevoice", "yue": "sensevoice",
             "ko": "qwen06", "fr": "qwen06", "es": "qwen06", "ar": "qwen06", "ms": "whisper"}
 
 # CLAUDE.md 重點十一 Whisper-Medium 即時切片總表 (逐格抄；auto 跟 zh)

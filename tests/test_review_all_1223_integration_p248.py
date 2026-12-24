@@ -524,7 +524,7 @@ def test_s4_b1_positive_including_korean(pb, monkeypatch, tmp_path):
 def test_s4_live_config_table_has_korean(pb, monkeypatch):
     main = PB._main(monkeypatch, pb)
     cfg = PB.make_cfg(pb, monkeypatch, main, "sensevoice", True, True, True, True)
-    assert cfg["sv_lang_engine"] == {"ko": "qwen06", "fr": "qwen06", "es": "qwen06", "ar": "qwen06"}
+    assert cfg["sv_lang_engine"] == {"ko": "qwen06", "fr": "qwen06", "es": "qwen06", "ar": "qwen06", "pt": "qwen06", "it": "qwen06", "de": "qwen06"}
 
 
 # =====================================================================================================================
@@ -532,7 +532,7 @@ def test_s4_live_config_table_has_korean(pb, monkeypatch):
 # =====================================================================================================================
 
 def test_s5_only_engine_table_changes_live_engine(m, monkeypatch):
-    """① 和之前 (表清空) 的 live_engine_for 只在「選 SenseVoice × ko／fr／es／ar」不同；其他引擎、其他語系都一樣。"""
+    """① 和之前 (表清空) 的 live_engine_for 只在「選 SenseVoice × ko／fr／es／ar (12-24 起加 pt／it／de)」不同；其他引擎、其他語系都一樣。"""
     al = _al()
     langs = list(al.ASR_LANG_CHOICES)
     new = {(p, lg): al.live_engine_for(p, lg) for p in ("sensevoice", "whisper", "qwen06", "qwen17") for lg in langs}
@@ -540,7 +540,7 @@ def test_s5_only_engine_table_changes_live_engine(m, monkeypatch):
         mp.setattr(al, "SV_LANG_ENGINE", {})
         old = {(p, lg): al.live_engine_for(p, lg) for p in ("sensevoice", "whisper", "qwen06", "qwen17") for lg in langs}
     diff = sorted(k for k in new if new[k] != old[k])
-    assert diff == [("sensevoice", "ar"), ("sensevoice", "es"), ("sensevoice", "fr"), ("sensevoice", "ko")]
+    assert diff == [("sensevoice", lg) for lg in ("ar", "de", "es", "fr", "it", "ko", "pt")]
 
 
 def _kinds_for(rnd):
