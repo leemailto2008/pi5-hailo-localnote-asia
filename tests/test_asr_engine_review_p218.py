@@ -164,7 +164,7 @@ def test_doc_rows_still_in_claude_md():
     missing = [r for r in DOC_ROWS if r not in text]
     assert not missing, missing
     assert "SenseVoice、Qwen3-ASR 即時稿一律 4–9.5 s" in text
-    assert "SenseVoice＋ms／pt／it／de" in text   # 依語系預設 (提案分支)：法西阿改 Qwen0.6B，馬來、葡義德是「不支援改 Whisper」(P222 B-2)
+    assert "SenseVoice＋ms）改用 Whisper" in text   # 依語系預設 (提案分支)：韓法西阿、葡義德改 Qwen0.6B，只剩馬來是「不支援改 Whisper」(P222 B-2)
 
 
 def test_doc_table_covers_every_language_once():
