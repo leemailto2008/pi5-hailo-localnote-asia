@@ -8,7 +8,7 @@ sys.modules.setdefault("config", types.SimpleNamespace(WHISPER_MODEL_SIZE="small
                                                        DEFAULT_TTS_VOICE="zh-TW-HsiaoChenNeural", DATA_DIR="/nonexistent-p145b"))
 import refine_transcript as rt  # noqa: E402
 
-UNSUPPORTED = ("fr", "es", "ms", "ar")
+UNSUPPORTED = ("fr", "es", "ms", "ar", "pt", "it", "de")
 SUPPORTED = ("auto", "zh", "yue", "en", "ja", "ko")
 
 

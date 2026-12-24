@@ -293,7 +293,7 @@ H = {
     "fluent_es": "Vamos a empezar.",
 }
 # 三關 (replace_ok／片尾字樣／insert_foreign_gaps 看前後段) 都擋不住的：≥3 個拉丁詞、不在片尾字樣表裡
-H_PASS = {"tfw_lower", "tyvm", "amara_en", "amara_es", "fluent_es"}
+H_PASS = {"tfw_lower", "tyvm", "amara_en", "fluent_es"}   # amara_es：12-24 起 strip_outro 會拿掉 (_OUTRO_INTL_RE)，不再插回
 CTX = {
     "mid": lambda g: ["h_ko_es", "h_ko_es", g, "t_es", "t_es", "t_es", "t_es"],      # 外語會議開頭兩片亂碼之後
     "pre": lambda g: [g, "h_ko_es", "h_ko_es", "t_es", "t_es", "t_es", "t_es"],      # 開場 (外語還沒開口)
