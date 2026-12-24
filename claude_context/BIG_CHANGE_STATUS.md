@@ -65,6 +65,16 @@
     換上 27a5780 的 CLAUDE.md 後，這兩個檔 195 passed。
   - v67 實機 (部署 27a5780)：檔案直送 SV＋auto 7 語言逐字稿全部＝v60。中文 10 分紀要 74.7 s、cer_num 1.16%，錄音中預先整理 1 段。
   - Windows 全套 (07:45 拿到 L1 鎖)：整合分支 1ad6d11 22296 passed／0 failed、保溫 B 分支 8f92657 22193 passed／0 failed，都沒卡。
+- **Mac P253＋0086 收齊** (07:30～08:0x)：整包採用 (0 中、1 低、7 提醒)。低1 (voice_pipeline 每片先 import guard_lang) 修成 0086＝be871c3，
+  .228 全套 22209 passed／0 failed、突變 3/3；Mac 抽查 0086 可以收 (全套 22125 passed、突變 V1～V3 都殺)。整合分支頭 be871c3。
+- **候選 ⑬ `proposal/sv-nospeech-gap-keep`** (wt_gapkeep，ae8fd79＋ffce52f，疊在 be871c3，沒合併)：修上面的第 2 句。
+  - 外語會議成立前，nospeech＋底噪長度 (去標點 <4 字) 的片交給 ⑧ 的 keep_overflow 只留音訊 (不佔記片名額、不觸發 ⑩ 的 on_first_need)。
+    錄完是外語會議才補比對 (判外語才寫字)，⑦ 照位置插回。非外語會議丟掉、不叫 Whisper。`PI5_SV_NOSPEECH_GAP_KEEP=0` 關。
+  - 頻率 (.228 已存 193 份切片紀錄)：外語會議成立前 3 片 (西 2、阿 1)；成立後 0 片 (35 場 689 片)；非外語會議 7 片 (只留音訊)。
+  - 第一版被 Mac P233 的靜態測試 (鎖內呼叫集合) 抓到 → 純函式搬到 `_pending_lock` 外 (ffce52f)。
+  - 驗證：PC 相關 42 檔 2945 passed、Windows 全套 22364 passed／0 failed；.228 相關 2946 passed、突變 G1～G7 7/7 (對照漏網)。
+  - Mac **P254** (agy，Opus high，期限 11:00；補丁 `mac_patches_0087` 0087＋0088 → b43d01b)。說明 `.cc_scratch/verify/sv_nospeech_gap_keep_note.md`。
+  - 實機 v69 (全套＋檔案直送 7 語言＋藍牙西文 ×2、阿 ×1) 排在 08:28 分階段之後。
 - **落地步驟稿** `.cc_scratch/verify/to_andrew_all1223_landing.md` (只寫沒做)：
   - `--no-ff` 合併、不壓 commit；merge-tree 無衝突 (tree 782564e)。
   - 推之前跑全套＋部署＋實機檢查表；推送照 relay → GitLab → GitHub。
