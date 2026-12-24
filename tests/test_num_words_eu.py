@@ -101,8 +101,9 @@ def test_portuguese_dos_is_not_two():
     ("de", "am 2. September, 6 Prozent, 22 Personen", "am zweiten September sechs Prozent zweiundzwanzig Personen"),
 ])
 def test_wer_ignores_number_style(lang, ref, hyp):
-    assert stage_cer.wer_num(ref, hyp, spaced=True, lang=lang) == 0
     assert scoring.lang_num_norm(lang) is {"pt": eu.pt_num_norm, "it": eu.it_num_norm, "de": eu.de_num_norm}[lang]
+    pytest.importorskip("rapidfuzz")   # stage_cer.wer_num 用；Mac venv 沒裝 (P258 基準)
+    assert stage_cer.wer_num(ref, hyp, spaced=True, lang=lang) == 0
 
 
 @pytest.mark.parametrize("lang", ["pt", "it", "de"])
