@@ -82,6 +82,14 @@
     v70 檔案直送 A／B：v68 es2 母帶 A 8.21% → B 4.40% (⑦ 插回)；插 6 s 白／粉紅噪音的片標 en、真 Whisper 回空字串 (沒有幻覺)，
     但 A、B 都留「モズバリオ.」亂碼——⑦ v3b 的多記片規則 (噪音片不算外語票)，含 ⑦ 的實錄 0 場 → 已知限制。
     **v71 剪檔重現**：v70 es1 從 27.6 s 剪，nospeech「.」變第 2 片 → B 的 journal「錄完補比對記片名額外的 1 片…1 片判外語」→ 插回真句子 (A 掉)。⑬ 路徑實機走通。
+- **候選 ⑮ `proposal/sv-dropped-extra-keep`** (wt_dropkeep，a6d8846，疊在 ⑬ e53b33e，沒合併)：修 v70 找到的 ⑦ v3b 多記片限制 (＝P252 提醒 ②、P253 提醒 ③)。
+  - `_backfill_deferred_probes` 裡 `extra_backfill_allowed` 不成立而跳過的多記日／韓片，交給 `keep_dropped_extra` 只留音訊 (和 ⑧ 共用名額、滿時擠 ⑬ 片)，錄完是外語會議才補比對。
+    `drop_extra_early` 丟的片不接 (第一版兩條都接，審查測試壞 42 條，其中 27 條是時效門檻／只留音訊的斷言)。`PI5_SV_DROPPED_EXTRA_KEEP=0` 關。
+  - 隨機外語會議 360 場 (Mac P253 產生器)：⑮ 開對關變差 0、變好 92，每場平均多叫 Whisper 0.6 次。審查測試改 15 條＋P233 鎖內集合 (都是寫死這條限制的)。
+  - 驗證：PC 相關 44 檔 3077 passed、Windows 全套 22504 passed；.228 相關 3086 passed、突變 7/7、全套 22372 passed；
+    v72 (部署 a6d8846)：v70 插噪音兩場 6.74% → 2.93% (第 2、3 句回來)、檔案直送 7 語言＝v67。
+  - 雙向交叉 (Mac P256 第 1 點)：舊產品＋新測試、新產品＋舊測試都只壞同樣 16 條審查測試，對稱。Mac **P256** (agy，期限 14:30) 審查中。
+  - v72 有 5 場 errors＝「Hailo prewarm failed」：兩場只隔 5 秒的保溫碰撞 (P239 R2／P253 提醒 ①)，和 ⑮ 無關。
 - **落地步驟稿** `.cc_scratch/verify/to_andrew_all1223_landing.md` (只寫沒做)：
   - `--no-ff` 合併、不壓 commit；merge-tree 無衝突 (tree 782564e)。
   - 推之前跑全套＋部署＋實機檢查表；推送照 relay → GitLab → GitHub。
