@@ -967,7 +967,10 @@ _OUTRO_CJK_RE = re.compile(r"ご視聴(?:いただき)?ありがとうござい�
                            r"|시청해\s*주셔서\s*감사합니다[.!]?"
                            r"|구독(?:과|,|!)?\s*좋아요(?:\s*[,!]?\s*알림\s*설정)?(?:는|,|!)?\s*(?:큰\s*힘이\s*됩니다|부탁드립니다|필수)?[.!]?"
                            r"|다음\s*영상에서\s*만나요[.!]?")
-_OUTRO_INTL_RE = re.compile(r"¡\s*(?:gracias por ver(?: el v[ií]deo)?|suscr[ií]bete(?: al canal)?)\s*!|(?:اشتركوا في القناة\s*)+", re.I)
+# 12-24：義大利文會議 (.228 v78 Whisper-Medium) 冒出「Sottotitoli creati dalla comunità Amara.org」(字幕由 Amara.org 社群製作)；同一句在
+# 葡 Legendas…、德 Untertitel der Amara.org-Community、西 Subtítulos…、法 Sous-titres… 都有。要「字幕」一詞＋同一句裡的網址 Amara.org 才拿。
+_OUTRO_INTL_RE = re.compile(r"¡\s*(?:gracias por ver(?: el v[ií]deo)?|suscr[ií]bete(?: al canal)?)\s*!|(?:اشتركوا في القناة\s*)+"
+                            r"|\b(?:sottotitoli|legendas|untertitel|subt[ií]tulos|sous-titres)\b[^.!?\n]{0,45}\bamara ?\. ?org\b(?:[- ]community)?\s*[.,!]?", re.I)
 
 
 def _pause_noise(m: "re.Match") -> str:
