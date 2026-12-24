@@ -187,7 +187,7 @@ def _crowd(L, F, n_noise=1, n_head=10):
 
 
 @pytest.mark.parametrize("L,F", [("ja", "es"), ("ko", "ms"), ("en", "fr")])
-@pytest.mark.xfail(strict=True, reason="P254 低1：⑬ 的噪音片先佔 OVERFLOW_MAX，⑧ 名額外的外語亂碼片留不到，亂碼留在逐字稿 (比 9def7d7 差)")
+# 12-24 PC 0089 修好 (候選 D：名額滿時日／韓片擠掉最新一片 ⑬ 片)，原本的 strict xfail 拿掉：P254 低1：⑬ 的噪音片先佔 OVERFLOW_MAX，⑧ 名額外的外語亂碼片留不到，亂碼留在逐字稿 (比 9def7d7 差)
 def test_s1_low1_noise_gap_does_not_cost_jako_overflow(m, monkeypatch, kx, L, F):
     """開場 1 片 nospeech 噪音 (錄完 Whisper 空字串、插不回)＋開頭 10 片亂碼：9def7d7 名額外第 7～10 片都留、錄完換掉；
     02515f0 噪音片佔掉 1 個名額，第 10 片的亂碼留著。噪音片不該讓結果比 9def7d7 差。"""
@@ -253,7 +253,7 @@ def test_s1_random_sharing_rates(m, monkeypatch, kx):
     assert n_more_real >= 5   # 亂碼變多的場次數 (02515f0 上 60 場有幾場) 寫在報告，不斷言
 
 
-@pytest.mark.xfail(strict=True, reason="P254 低1 (過期的情形)：TTL 已過、錄完不會補的 ⑬ 片錄音中一直佔著 OVERFLOW_MAX，之後的 ⑧ 名額外片一片也留不到")
+# 12-24 PC 0089 修好 (候選 D：名額滿時日／韓片擠掉最新一片 ⑬ 片)，原本的 strict xfail 拿掉：P254 低1 (過期的情形)：TTL 已過、錄完不會補的 ⑬ 片錄音中一直佔著 OVERFLOW_MAX，之後的 ⑧ 名額外片一片也留不到
 def test_s1_low1_expired_gap_still_holds_slot(m, monkeypatch, kx):
     """開場 4 片噪音 (t＝6～24 s)、很久以後 (> 90 s) 才開始的外語會議：02515f0 kept [0, 1, 2, 3] (4 片都過期、錄完不叫 Whisper)，
     名額外的亂碼片 (第 26、27 片) 留不到、亂碼多 2 段；9def7d7 照留、換掉。"""

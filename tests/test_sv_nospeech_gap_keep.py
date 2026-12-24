@@ -179,3 +179,47 @@ def test_gap_kept_too_long_before_foreign_mode_not_backfilled(monkeypatch):
     assert guard.foreign_mode() and len(guard._overflow) == 2
     n_live = len(calls)
     assert vp.backfill_overflow(guard) == 1 and len(calls) == n_live + 1         # 只補 TTL 內那片 (V66_S1 的第 2 片)
+
+
+def _fill_quota(guard):
+    """記片名額 (EARLY_DEFER_MAX) 用完：之後標日／韓的片才會走名額外留音訊 (⑧)。"""
+    for _ in range(g.EARLY_DEFER_MAX):
+        assert guard.defer(AUDIO, "<|ko|>", "t", {}, early=True)
+
+
+def test_jako_evicts_newest_gap_when_full():
+    """Mac P254 低1 (候選 D)：OVERFLOW_MAX 被 ⑬ 片佔滿時，名額外的日／韓片擠掉最新一片 ⑬ 片 (總數不變)，被擠掉的 sv_out 標回 False。"""
+    guard = g.ForeignLangGuard(clock=lambda: 0.0)
+    gap_outs = [{} for _ in range(g.OVERFLOW_MAX)]
+    assert all(guard.keep_overflow(AUDIO, NOSP, ".", o) for o in gap_outs)
+    _fill_quota(guard)
+    ko_out = {}
+    assert guard.keep_overflow(AUDIO, "<|ko|>", "디아시파 영치드아.", ko_out)
+    assert ko_out.get("overflow_kept") is True and gap_outs[-1].get("overflow_kept") is False
+    assert all(o.get("overflow_kept") for o in gap_outs[:-1])
+    items = guard.take_overflow()
+    assert len(items) == g.OVERFLOW_MAX and [it["gap"] for it in items] == [True] * (g.OVERFLOW_MAX - 1) + [False]
+
+
+def test_gap_never_evicts_and_jako_full_of_jako_refused():
+    """⑬ 片不擠別人；名額全是日／韓片時新的日／韓片照舊不留 (＝9def7d7)。"""
+    guard = g.ForeignLangGuard(clock=lambda: 0.0)
+    _fill_quota(guard)
+    assert all(guard.keep_overflow(AUDIO, "<|ja|>", "モバリオ.", {}) for _ in range(g.OVERFLOW_MAX))
+    assert not guard.keep_overflow(AUDIO, NOSP, ".", {})          # ⑬ 片滿了就不留
+    assert not guard.keep_overflow(AUDIO, "<|ko|>", "t", {})      # 沒有 ⑬ 片可擠
+    assert len(guard.take_overflow()) == g.OVERFLOW_MAX
+
+
+def test_evicted_gap_not_backfilled(monkeypatch):
+    """被擠掉的 ⑬ 片錄完不補比對：Whisper 次數＝留下的片數。"""
+    calls = _whisper(monkeypatch, ES_WH)
+    guard = g.ForeignLangGuard(clock=lambda: 0.0)
+    for _ in range(g.OVERFLOW_MAX):
+        guard.keep_overflow(AUDIO, NOSP, ".", {})
+    _fill_quota(guard)
+    for _ in range(2):
+        guard.keep_overflow(AUDIO, "<|ko|>", "디아시파 영치드아.", {})
+    monkeypatch.setattr(guard, "foreign_mode", lambda: True)
+    monkeypatch.setattr(guard, "overflow_in_window", lambda it: True)
+    assert vp.backfill_overflow(guard) == g.OVERFLOW_MAX and len(calls) == g.OVERFLOW_MAX

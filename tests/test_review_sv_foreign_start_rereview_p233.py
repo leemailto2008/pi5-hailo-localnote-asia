@@ -591,7 +591,9 @@ def test_p5_lock_body_calls_static():
     # 12-22 提案 (sv-foreign-overflow)：keep_overflow／take_overflow 也在同一把鎖裡，呼叫的同樣不會再拿鎖
     assert calls == {"defer": ["bool", "self._memory.clock", "self._pending.append", "self.foreign_mode"],
                      "drop_extra_early": ["_is_extra", "len"], "take_pending": [],
-                     "keep_overflow": ["len", "self._memory.clock", "self._overflow.append", "self.foreign_mode"], "take_overflow": []}
+                     # 12-24 ⑬ (Mac P254 低1，候選 D)：名額滿時日／韓片擠掉最新一片 ⑬ 片 (enumerate／it.get／pop 都不會再拿鎖)
+                     "keep_overflow": ["enumerate", "it.get", "len", "self._memory.clock", "self._overflow.append", "self._overflow.pop",
+                                       "self.foreign_mode"], "take_overflow": []}
     eng = (T.ROOT / "hailo_whisper" / "engine.py").read_text(encoding="utf-8")
     lm = eng[eng.index("class LanguageMemory"):eng.index("def seen(")]
     assert "Lock(" not in lm and "_lock" not in lm and "_pending" not in lm

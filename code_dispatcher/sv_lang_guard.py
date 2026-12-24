@@ -380,14 +380,24 @@ class ForeignLangGuard:
     def keep_overflow(self, audio: Any, sv_lang: str, sv_text: str, sv_out: Optional[Dict[str, Any]]) -> bool:
         """這片標日／韓、還不是外語會議、錄音還沒結束、但記片名額 (EARLY_DEFER_MAX) 已滿 → 只留音訊 (最多 OVERFLOW_MAX 片)，回 True。
         候選 ⑬：標 nospeech、只寫底噪長度的片 (nospeech_gap_keep) 不看名額也留 (不佔名額、不觸發 on_first_need)。
+        Mac P254 低1 (候選 D)：⑬ 片名額沒滿就收、通常比 ⑧ 早，開場噪音片會先佔滿 OVERFLOW_MAX，⑧ 名額外的日／韓亂碼片留不到。
+        所以 OVERFLOW_MAX 滿時，日／韓片擠掉最新一片 ⑬ 片 (總數仍 ≤ OVERFLOW_MAX、錄完 Whisper 上限不變)；⑬ 片不擠別人。
         錄音中不叫 Whisper、不投票；錄完 take_overflow 取出，是外語會議才補比對 (voice_pipeline.backfill_overflow)。"""
         gap = nospeech_gap_keep(sv_lang, sv_text)   # 純函式放鎖外 (鎖內呼叫照 Mac P233 靜態測試列的那幾個)
+        old = None
         with self._pending_lock:
             ja_ko_full = sv_lang in EARLY_DEFER_LANGS and self._deferred_total >= EARLY_DEFER_MAX
-            if (not ENABLED or not (ja_ko_full or gap) or self.tail_only or self.foreign_mode()
-                    or len(self._overflow) >= OVERFLOW_MAX):
+            if not ENABLED or not (ja_ko_full or gap) or self.tail_only or self.foreign_mode():
                 return False
-            self._overflow.append({"audio": audio, "lang": sv_lang, "text": sv_text, "sv_out": sv_out, "t": self._memory.clock()})
+            if len(self._overflow) >= OVERFLOW_MAX:
+                gaps = [i for i, it in enumerate(self._overflow) if it.get("gap")]
+                if gap or not gaps:
+                    return False
+                old = self._overflow.pop(gaps[-1])
+            self._overflow.append({"audio": audio, "lang": sv_lang, "text": sv_text, "sv_out": sv_out, "t": self._memory.clock(),
+                                   "gap": gap})
+        if old is not None and old.get("sv_out") is not None:
+            old["sv_out"]["overflow_kept"] = False   # 被擠掉的 ⑬ 片錄完不補；改 sv_out 放鎖外 (P233／P236 靜態測試看鎖內呼叫)
         if sv_out is not None:
             sv_out["overflow_kept"] = True   # meeting_minutes 看到就掛上切片紀錄 (_rec)，錄完補比對時把 Whisper 文字寫回
         return True
@@ -572,7 +582,8 @@ def guard_lang(sv_lang: str, sv_text: str) -> str:
 # (backfill_overflow，判外語才寫 Whisper 文字)，⑦ 的 insert_foreign_gaps 才插得回這片 (原本這種片不比對，沒有 Whisper 文字、插不回)。
 # .228 v66 S1／W2、v68 (現行) 藍牙西文第 2 句「Tenemos varios temas que tratar. El primer tema es la formación」整句掉，就是這種片；
 # 離線把那段送 Whisper 24/24 寫對。.228 已存 193 份切片紀錄：外語會議成立前這種片 3 片 (西 2、阿 1)；非外語會議錄完丟掉、不叫 Whisper。
-# 錄完每片多一次 Whisper (約 3–4 s)，和 ⑧ 共用 OVERFLOW_MAX 上限與 EARLY_DEFER_TTL。PI5_SV_NOSPEECH_GAP_KEEP=0／false／off／no 關。
+# 錄完每片多一次 Whisper (約 3–4 s)，和 ⑧ 共用 OVERFLOW_MAX 上限與 EARLY_DEFER_TTL；名額滿時 ⑧ 的日／韓片擠掉最新一片 ⑬ 片 (Mac P254 低1)。
+# PI5_SV_NOSPEECH_GAP_KEEP=0／false／off／no 關。
 NOSPEECH_GAP_KEEP = os.environ.get("PI5_SV_NOSPEECH_GAP_KEEP", "1").strip().lower() not in ("0", "false", "off", "no")
 
 
