@@ -56,6 +56,9 @@ def test_idempotent():
     ("Gracias. Subtítulos realizados por la comunidad de Amara.org", "Gracias."),
     ("Merci. Sous-titres réalisés para la communauté d'Amara.org", "Merci."),
     ("Legendas pela comunidade Amara.org", ""),
+    ("campione dell'alimentatore entro il 28 febbraio. Sottotitoli e revisione a cura di QTSS, Pensano che il prezzo",
+     "campione dell'alimentatore entro il 28 febbraio. Pensano che il prezzo"),                    # .228 v80 b_it_wh_fix
+    ("Sottotitoli a cura di QTSS", ""),
 ])
 def test_amara_subtitles_removed(raw, want):
     assert strip_outro(raw) == want
@@ -65,6 +68,7 @@ def test_amara_subtitles_removed(raw, want):
 @pytest.mark.parametrize("text", [
     "Dobbiamo aggiungere i sottotitoli al video entro venerdì.", "As legendas do vídeo ficam prontas na quinta-feira.",
     "Die Untertitel für das Video fehlen noch.", "Los subtítulos los hace la comunidad.", "Les sous-titres seront prêts vendredi.",
+    "Sottotitoli e revisione a cura di Marco Rossi, entro venerdì.", "I sottotitoli sono a cura di Maria.",
     "Amara será a responsável pelas vendas.", "I sottotitoli sono pronti. Il sito è amara.org",      # 不在同一句：不拿
 ])
 def test_real_subtitle_talk_kept(text):

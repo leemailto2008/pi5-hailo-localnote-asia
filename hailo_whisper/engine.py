@@ -969,8 +969,10 @@ _OUTRO_CJK_RE = re.compile(r"ご視聴(?:いただき)?ありがとうござい�
                            r"|다음\s*영상에서\s*만나요[.!]?")
 # 12-24：義大利文會議 (.228 v78 Whisper-Medium) 冒出「Sottotitoli creati dalla comunità Amara.org」(字幕由 Amara.org 社群製作)；同一句在
 # 葡 Legendas…、德 Untertitel der Amara.org-Community、西 Subtítulos…、法 Sous-titres… 都有。要「字幕」一詞＋同一句裡的網址 Amara.org 才拿。
+# 同一份義文測資走藍牙 (v80) 另外冒出「Sottotitoli e revisione a cura di QTSS」(字幕與校對：QTSS)：只拿這句固定寫法，「a cura di」接別的名字不動。
 _OUTRO_INTL_RE = re.compile(r"¡\s*(?:gracias por ver(?: el v[ií]deo)?|suscr[ií]bete(?: al canal)?)\s*!|(?:اشتركوا في القناة\s*)+"
-                            r"|\b(?:sottotitoli|legendas|untertitel|subt[ií]tulos|sous-titres)\b[^.!?\n]{0,45}\bamara ?\. ?org\b(?:[- ]community)?\s*[.,!]?", re.I)
+                            r"|\b(?:sottotitoli|legendas|untertitel|subt[ií]tulos|sous-titres)\b[^.!?\n]{0,45}\bamara ?\. ?org\b(?:[- ]community)?\s*[.,!]?"
+                            r"|\bsottotitoli(?: e revisione)? a cura di qtss\b\s*[.,!]?", re.I)
 
 
 def _pause_noise(m: "re.Match") -> str:
