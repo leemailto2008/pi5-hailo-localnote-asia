@@ -722,7 +722,7 @@ window.LN_CLIENT = (function () {
             <div style="display:flex;flex-direction:column;gap:12px;margin-top:10px">
               <div class="row pl-src" id="polishSrcRow">
                 <b>潤稿來源</b>
-                <label id="polishSrcRefineLabel"><input type="radio" name="polishSrc" value="refine" id="polishSrcRefine"> 高精度逐字稿（SenseVoice）</label>
+                <label id="polishSrcRefineLabel"><input type="radio" name="polishSrc" value="refine" id="polishSrcRefine"> 高精度逐字稿</label>
                 <label><input type="radio" name="polishSrc" value="live" id="polishSrcLive" checked> 完整逐字稿（即時 ASR）</label>
               </div>
               <div class="pl-legend" id="polishGlossaryNote" style="display:none">會議詞彙在「錄一段會議」卡片填寫，兩種潤稿都會用到。</div>
@@ -759,7 +759,7 @@ window.LN_CLIENT = (function () {
           </details>
 
           <details id="refineBox" hidden>
-            <summary>高精度逐字稿＋分說話人 (SenseVoice＋CAM++)</summary>
+            <summary>高精度逐字稿＋分說話人</summary>
             <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">
               <div class="row">
                 <button class="btn" id="refineBtn" disabled>重新辨識並分說話人</button>
@@ -2941,7 +2941,7 @@ function clearPolishZone(z) {
 // 潤稿來源：有高精度逐字稿時預設用它（11-11 量測：SenseVoice 稿 CER 比即時稿低 4–8 個百分點，小模型從錯很多的稿猜不回原意）；
 // 使用者自己點過就照他選的。
 let polishSrcTouched = false;
-const POLISH_SRC_LABEL = { refine: '高精度逐字稿（SenseVoice）', live: '完整逐字稿（即時 ASR）' };
+const POLISH_SRC_LABEL = { refine: '高精度逐字稿', live: '完整逐字稿（即時 ASR）' };
 // 卡片 (<details>) 收合時 innerText 會回傳空字串（11-11 Playwright 實測），所以不能用 innerText 判斷「有沒有逐字稿」或取潤稿來源。
 // 改從 DOM 取字：<br> 換回換行、拿掉打字游標，結果和展開時的 innerText 相同。
 function plainText(node) {
@@ -3159,7 +3159,7 @@ let refineBusy = false;
 let refineUnavailable = null;
 // 開頁時已完成的結果：要等逐字稿載入後才顯示，否則下面「沒有逐字稿就清空」會把它清掉（11-11 Playwright 實測開頁看不到結果）。
 let pendingRefine = null;
-const REFINE_PHASE = { load: '解碼錄音', asr: 'SenseVoice 辨識', diarize: '分說話人', fix: '修同音字（會議詞彙＋MacBERT）' };
+const REFINE_PHASE = { load: '解碼錄音', asr: '語音辨識', diarize: '分說話人', fix: '修同音字（會議詞彙＋MacBERT）' };
 function syncRefineBox() {
   const has = !!transcriptPlainText();
   const refineOff = refineAsr === REFINE_OFF;   // 設定把高精度逐字稿關了 (12-08)：不自動做，按鈕也不能按

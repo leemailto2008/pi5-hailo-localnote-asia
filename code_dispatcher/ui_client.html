@@ -474,7 +474,7 @@ details[open] summary::after{content:"收起 ▴"}
           </details>
 
           <details id="refineBox" hidden>
-            <summary>高精度逐字稿＋分說話人 (SenseVoice＋CAM++)</summary>
+            <summary>高精度逐字稿＋分說話人</summary>
             <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">
               <div class="row">
                 <button class="btn" id="refineBtn" disabled>重新辨識並分說話人</button>
@@ -2083,7 +2083,7 @@ if (!MOCK) {
 //    後端是背景工作：POST /api/refine 啟動、GET 查進度；錄音一開始後端就停下 (state=stopped)。
 let refineBusy = false;
 let refineUnavailable = null;
-const REFINE_PHASE = { load: '解碼錄音', asr: 'SenseVoice 辨識', diarize: '分說話人' };
+const REFINE_PHASE = { load: '解碼錄音', asr: '語音辨識', diarize: '分說話人' };
 function syncRefineBox() {
   const has = !!(el.transcript && el.transcript.innerText.trim());
   el.refineBox.hidden = !has;
