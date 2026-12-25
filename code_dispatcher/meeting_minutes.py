@@ -1047,9 +1047,9 @@ def localize_parsed(parsed: Dict[str, Any], lang: str) -> Dict[str, Any]:
 
 # LLM 沒回應時的保底文字 (_generate_summary_llm)：不是這場會議的內容
 FALLBACK_ITEMS = ("會議內容已完整保留於逐字稿", "確認逐字稿細節", "錄音與逐字稿存檔完成")
-_NOT_CONTENT = frozenset(FALLBACK_ITEMS + ("-", "", SECTION_MISSING_NOTE, SECTION_MISSING_NOTE_EN, SECTION_MISSING_NOTE_JA))
-# 還不算內容的行：空行、空的項目符號、「1.」、待辦表的表頭和分隔線 (寫到一半也算；英、日文表頭寫完整才會換成中文)
-_UNWRITTEN_LINE_RE = re.compile(r"\s*(?:(?:[-*•]|\d+[.)、])?[\s*-]*|\|[\s|:-]*|\|\s*(?:事項|Item|項目)\s*(?:\|.*)?)")
+_NOT_CONTENT = frozenset(FALLBACK_ITEMS + (SECTION_MISSING_NOTE, SECTION_MISSING_NOTE_EN, SECTION_MISSING_NOTE_JA))
+# 還不算內容的行：空行、空的項目符號、「1」「1.」、待辦表的表頭和分隔線 (寫到一半也算；英、日文表頭寫完整才會換成中文)
+_UNWRITTEN_LINE_RE = re.compile(r"\s*(?:(?:[-*•]|\d+[.)、]?)?[\s*-]*|\|[\s|:-]*|\|\s*(?:事項|Item|項目)\s*(?:\|.*)?)")
 
 
 def _has_unwritten_section(md: str) -> bool:
@@ -1058,9 +1058,10 @@ def _has_unwritten_section(md: str) -> bool:
 
 
 def written_sections(summary: List[str], todos: List[Dict[str, str]], decisions: List[str]) -> List[str]:
-    """紀要三段裡哪幾段真的有內容：「無」、「未產生」、LLM 沒回應時的保底文字都不算。"""
+    """紀要三段裡哪幾段真的有內容：「無」、「未產生」、LLM 沒回應時的保底文字、沒有字的 (「-」「1」) 都不算。"""
     def real(text: Optional[str]) -> bool:
-        return (text or "").strip() not in _NOT_CONTENT and not _is_placeholder_item(text or "")
+        t = (text or "").strip()
+        return re.search(r"[^\W\d_]", t) is not None and t not in _NOT_CONTENT and not _is_placeholder_item(t)
     parts = (("摘要", summary), ("待辦", [t.get("item", "") for t in todos]), ("決議", decisions))
     return [name for name, items in parts if any(real(x) for x in items)]
 

@@ -735,11 +735,13 @@ ROW = [{"item": "送舊表", "owner": "劉課長", "due": "10/7"}]
     (ROW, ["舊決議"], HALF + "\n## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| | | |\n\n## 決議\n- 通過明年預算", "待辦"),      # 中間那段只有表頭
     (ROW, ["舊決議"], HALF + "\n## 決議\n- 通過明年預算\n\n## 待辦\n| 事項 | 負責人 |", "待辦"),
     (ROW, ["舊決議"], HALF + "\n" + TODO + "## 決議\n1.", "決議"),
+    (ROW, ["舊決議"], HALF + "\n" + TODO + "## 決議\n1", "決議"),
+    (ROW, ["舊決議"], HALF + "\n" + TODO + "## 決議\n1. 通過", ""),
     (ROW, ["舊決議"], HALF + "\n## 待辦\n- 無\n\n## 決議\n- 通過明年預算", ""),
     (ROW, [mm.SECTION_MISSING_NOTE], HALF + "\n" + TODO, ""),                         # 一樣只缺決議：照換
     ([{"item": "無", "owner": "-", "due": "-"}], ["無"], HALF, ""),
     (ROW, ["舊決議"], HALF + "\n" + TODO + "## 決議\n- 無", ""),                      # 沒到上限、模型判斷沒有決議：照換
-], ids=["todo_lost", "decision_lost", "both_lost", "only_heading", "only_dash", "only_todo_heading", "blank_table", "half_header", "only_number", "says_no_todos", "same_gap", "old_had_none", "model_says_none"])
+], ids=["todo_lost", "decision_lost", "both_lost", "only_heading", "only_dash", "only_todo_heading", "blank_table", "half_header", "only_number", "only_digit", "numbered", "says_no_todos", "same_gap", "old_had_none", "model_says_none"])
 def test_replaced_only_when_no_written_section_disappears(job, monkeypatch, old_todos, old_decisions, new, lost):
     monkeypatch.setattr(mm, "aiter_chat_stream", _stream(text=new))
     monkeypatch.setattr(mm, "post_process_minutes", lambda md, _t: md)          # 後處理補內容另外測
@@ -757,11 +759,11 @@ def test_replaced_only_when_no_written_section_disappears(job, monkeypatch, old_
 
 
 @pytest.mark.parametrize("lang", ["zh", "en", "ja"])
-@pytest.mark.parametrize("order", ["todo_first", "decision_first"])
+@pytest.mark.parametrize("order", ["todo_first", "decision_first", "numbered"])
 def test_cut_at_any_character_is_noticed(lang, order):
     """在每一個字截斷：少了一段的都看得出來，三段都有字的不算 (0135 只看最後一行，停在表頭、「1.」會漏；Mac P264f 低7)。"""
-    dec = "## 決議\n- 通過出貨安排\n- 品保部重新分工\n\n"
-    text = mm.localize_minutes("## 摘要\n- 出貨：下週開始安排\n\n" + (TODO + dec if order == "todo_first" else dec + TODO), lang)
+    dec = "## 決議\n- 通過出貨安排\n- 品保部重新分工\n\n" if order != "numbered" else "## 決議\n1. 通過出貨安排\n2. 品保部重新分工\n\n"
+    text = mm.localize_minutes("## 摘要\n- 出貨：下週開始安排\n\n" + (dec + TODO if order == "decision_first" else TODO + dec), lang)
     seen = set()
     for i in range(text.index("\n") + 3, len(text) + 1):
         got = mm.clean_summary_markdown(mm.to_internal_sections(text[:i]))
