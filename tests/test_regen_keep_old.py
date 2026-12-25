@@ -456,6 +456,22 @@ def test_parts_without_key_points_are_compared_with_the_old_minutes(job, monkeyp
         assert job.result.empty_segs == empty and len(job.saved) == 1
 
 
+@pytest.mark.parametrize("first", [_stream(0), _stream(text=HALF)], ids=["no_answer", "cut_at_the_limit"])
+def test_pressing_again_after_a_failure_works(job, monkeypatch, first):
+    """錯誤和沒重點的段數每次都要歸零：不然失敗一次之後，再按永遠失敗 (Mac dr 抽查 P264 的測試缺口)。"""
+    async def go():
+        monkeypatch.setattr(mm, "aiter_chat_stream", first)
+        await job.regenerate()
+        await _wait(job)
+        assert job.status.state == "error" and _old_kept(job)
+        monkeypatch.setattr(mm, "aiter_chat_stream", _stream())
+        job._empty_segs = 5                 # 上一次分段整理留下來的
+        await job.regenerate()
+        await _wait(job)
+        assert job.status.state == "done" and job.result.decisions == ["通過明年預算"] and job.result.empty_segs == 0
+    asyncio.run(go())
+
+
 def test_parts_summarised_while_recording_count_too(job):
     """錄音中預先整理的段沒寫出重點也要記：不然錄完重新整理時，同一段會被當成這次才變差。"""
     talk = "。".join(f"第{i}個議題討論品保部明年預算與出貨安排，劉課長說明進度" for i in range(20)) + "。"
@@ -570,6 +586,34 @@ def test_cancelling_twice_keeps_the_meeting_on_screen(job):
         assert (await job.cancel_current_job(by="甲"))["status"] == "ignored"
         assert (job.status.state, job.status.job) == ("done", "m_1") and _old_kept(job)
     asyncio.run(go())
+
+
+def test_a_slow_cancel_does_not_overwrite_the_next_recording(job, monkeypatch):
+    """取消要等推送送完；等的時候別人的取消先做完、下一場已經開錄：不把那場改成閒置 (Mac P264 低2)。"""
+    import ws_manager
+
+    async def slow(kind, _payload):
+        if kind == "vu":
+            job.status = mm.JobStatus(state="recording", job="m_9", msg="錄音中")
+    monkeypatch.setattr(ws_manager.ws_manager, "broadcast", slow)
+    job.status = mm.JobStatus(state="recording", job="m_8")
+    asyncio.run(job.cancel_current_job(by="甲"))
+    assert (job.status.state, job.status.job, job.status.msg) == ("recording", "m_9", "錄音中")
+
+
+def test_the_old_recording_job_only_looks_at_its_own_flag():
+    """取消後馬上錄下一場：舊工作的進度計時器、例外收尾、預先整理的收拾都不能碰新那場 (Mac P264 低5；
+    行為由 Mac 的 test_review_regen_minutes_p264 驗，這裡只看寫法)。"""
+    src = Path(mm.__file__).read_text(encoding="utf-8")
+    body = src[src.index("    async def _pipeline_worker("):src.index("    async def _old_job_stopped(")]
+    tick = body[body.index("async def _llm_ticker"):body.index("await self._generate_summary_llm(")]
+    assert "while not llm_done_event.is_set() and not job_token.is_set():" in tick
+    assert tick.index("await asyncio.sleep(") < tick.index("if job_token.is_set():") < tick.index("self.status.progress = pct")
+    after = body[body.index("await self._generate_summary_llm("):]
+    assert after.index("if job_token.is_set():") < after.index("post_process_minutes(")
+    tail = after[after.index("except asyncio.CancelledError:"):]
+    assert "self._cancellation_token" not in tail and "if job_token.is_set():" in tail
+    assert tail.index("if self.status.job in (None, job_id):") < tail.index("self._premap_task.cancel()")
 
 
 def test_status_carries_the_version_of_the_minutes(job):
