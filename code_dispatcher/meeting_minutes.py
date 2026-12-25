@@ -1048,8 +1048,13 @@ def localize_parsed(parsed: Dict[str, Any], lang: str) -> Dict[str, Any]:
 # LLM 沒回應時的保底文字 (_generate_summary_llm)：不是這場會議的內容
 FALLBACK_ITEMS = ("會議內容已完整保留於逐字稿", "確認逐字稿細節", "錄音與逐字稿存檔完成")
 _NOT_CONTENT = frozenset(FALLBACK_ITEMS + ("-", "", SECTION_MISSING_NOTE, SECTION_MISSING_NOTE_EN, SECTION_MISSING_NOTE_JA))
-# 模型剛寫完標題 (或一個空的「-」) 就停在最後一行
-_UNWRITTEN_END_RE = re.compile(r"\s*(?:## (?:摘要|待辦|決議)|[-*•]\s*\**)\s*")
+# 還不算內容的行：空行、空的項目符號、「1.」、待辦表的表頭和分隔線 (寫到一半也算；英、日文表頭寫完整才會換成中文)
+_UNWRITTEN_LINE_RE = re.compile(r"\s*(?:(?:[-*•]|\d+[.)、])?[\s*-]*|\|[\s|:-]*|\|\s*(?:事項|Item|項目)\s*(?:\|.*)?)")
+
+
+def _has_unwritten_section(md: str) -> bool:
+    """有一段只有標題 (或表頭)、一條都沒寫。明白寫「無」是模型的判斷，不算。"""
+    return any(all(_UNWRITTEN_LINE_RE.fullmatch(x) for x in part.splitlines()[1:]) for part in re.split(r"^## ", md, flags=re.M)[1:])
 
 
 def written_sections(summary: List[str], todos: List[Dict[str, str]], decisions: List[str]) -> List[str]:
@@ -2260,6 +2265,7 @@ class MeetingJobManager:
                 stt_vad=stt_desc["stt_vad"],
                 stt_post=stt_desc["stt_post"],
             )
+            self._result_metrics = self.status.metrics      # 結果換成這場了，指標也要一起換：整理中取消再重新整理，不能用到更早那場的 (Mac P264f 中2)
 
             # ⚡ [漸進式展示] 聽寫完成立即向前端推播逐字稿與音訊波形，0秒等待！
             try:
@@ -2535,6 +2541,8 @@ class MeetingJobManager:
         job_id = self.result.job or f"m_{int(time.time())}"
         # 錄音、逐字稿的指標留著 (原本整份換新：每個網頁的錄音時間、出稿時間變回「待命」，存檔也跟著不見，Mac P264 提醒2)
         self._regen_metrics = dict(self.status.metrics if self.status.job == job_id else self._result_metrics)
+        if self._regen_metrics.get("llm_status") == "running":      # 上次整理到一半就取消：換回來時不要停在「整理中」
+            del self._regen_metrics["llm_status"]
         self.status = self._result_status("正在重新整理會議紀要...", {      # npu_llm_released：錄音開始時卸過 LLM，不代表現在不在 NPU 上
             k: v for k, v in self._regen_metrics.items() if not k.startswith(("llm_", "summary_", "minutes_", "npu_llm_released"))})
         self.status.state, self.status.phase, self.status.job = "processing", "summarize", job_id
@@ -3107,10 +3115,9 @@ class MeetingJobManager:
             self.status.summary_raw = "".join(accumulated)   # 原文先存一份給 e2e 存檔 (JobStatus.summary_raw)
             full_text = clean_summary_markdown(to_internal_sections("".join(accumulated)))   # 英文標題先換成內部的中文標題
             if full_text:
-                stopped_at = full_text.splitlines()[-1]
+                unwritten = _has_unwritten_section(full_text)    # 只寫了標題的那段下一行會補成「無」，先看
                 full_text = ensure_sections(full_text)   # 被 num_predict 截斷時明確標示缺段，不捏造
-                # 只寫了標題的那段 ensure_sections 會補成「無」，也算沒寫到
-                self._summary_cut = SECTION_MISSING_NOTE in full_text or _UNWRITTEN_END_RE.fullmatch(stopped_at) is not None
+                self._summary_cut = unwritten or SECTION_MISSING_NOTE in full_text
                 full_text = _safe_post(merge_recap_into_minutes, full_text, clean_transcript)   # 補上結尾口頭總結漏掉的待辦與決議 (逐字稿原句)
                 full_text = _safe_post(merge_body_todos, full_text, clean_transcript)   # 正文裡明講的交辦 (請X在…前…) 也補進待辦表
                 full_text = _safe_post(fill_missing_topics, full_text, clean_transcript)   # 摘要漏掉的後段議題用逐字稿原句補一條
