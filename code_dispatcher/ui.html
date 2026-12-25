@@ -1695,9 +1695,24 @@ async function handleStatusUpdate(st) {
     renderStreamingMinutes(st.summary_stream);
   }
 
+  // 重新整理紀要是同一場 (job 不變)：整理中先忘掉「讀過這場」，做完才會重讀，畫面和「複製紀要」才是新的那份 (12-24)
+  if (st.state === 'processing') lastJob = null;
   if ((st.state === 'done' || st.state === 'completed') && st.job && st.job !== lastJob) {
     lastJob = st.job;
     await loadResult();
+  } else if (st.state === 'error' && st.job && st.job !== lastJob) {
+    lastJob = st.job;
+    await restoreMinutes(st.job);
+  }
+}
+
+// 重新整理失敗：盒子上的紀要沒有換，把畫面從寫到一半的換回原本那份 (錄音失敗時盒子上沒有這場的結果，不動畫面)
+async function restoreMinutes(job) {
+  try {
+    const r = await api(API.result);
+    if (r && r.job === job) await loadResult();
+  } catch (e) {
+    console.warn('restore minutes failed', e);
   }
 }
 
@@ -2563,6 +2578,8 @@ el.regenBtn.addEventListener('click', async () => {
     }
   } catch (e) {
     toast('無法重新整理：' + e.message);
+    clearTimeout(pollTimer);
+    poll();   // 沒有開始 (例如 409)：把畫面從「整理中」換回盒子現在的狀態
   }
 });
 
