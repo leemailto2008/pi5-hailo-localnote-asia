@@ -11,7 +11,9 @@ usage (列出音量表，Markdown)：
   audio_level.py /home/pi/ln_e2e/data                 # 資料夾：底下每個 .wav
   audio_level.py a.wav b.wav
 e2e.py、run_suite.py 有 --play-sink 時，開跑前會自動量一次：段 RMS 中位不在 -30～-10 dBFS，
-或最小聲 10% 低於 -38 dBFS，印警告 (stderr)，不擋。
+或最小聲 10% 低於 -32 dBFS，印警告 (stderr)，不擋。
+12-25 門檻 -38 → -32：德文 FLEURS 40 句最小聲 10% 是 -37.7，沒警告就拿去錄藍牙；那場低於 -30 dBFS 的 9 句錯 70.8%、
+正常音量 (> -22) 的 14 句 13.5% (`.cc_scratch/verify/err_by_level.py`)。會議測資 26 份都在 -26.1 以上。
 """
 import argparse
 import math
@@ -21,7 +23,7 @@ import wave
 
 TARGET_DBFS = -20.0
 TOLERANCE_DB = 10.0          # 段 RMS 中位要在 -30～-10 dBFS
-QUIET_P10_DBFS = -38.0       # 最小聲 10% 的段要 ≥ 這個值 (有人特別小聲)
+QUIET_P10_DBFS = -32.0       # 最小聲 10% 的段要 ≥ 這個值 (有人特別小聲)
 FRAME_S = 0.020
 VOICED_DBFS = -50.0          # 框的 RMS 超過這個值算有聲
 PAUSE_FRAMES = 15            # 0.3 秒：停頓這麼久就切段

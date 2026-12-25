@@ -287,7 +287,7 @@
       英文 en_short (12-13 晚補錄；英文現行＝C 不切) A−C WER 5／5 -4.27、CER 5／5 -4.46 (ab_decide 採用)、B−C +1.72 → `LIVE_CHUNK_LANGS_USB` 加 en；USB 實錄 en_short wer_num 0.00%、切片 ≤7 s。藍牙英文不動 (12-03 en_long 不切較好)。
     - 藍牙日／韓／粵的擾動 (pslice1211)：日 5／5 -8.12 (t≈-16)、韓 5／5 -4.59 (t≈-9)、粵 4／4 -1.86 → 都改 3–7 s。
   - **喇叭播的測資音量要統一**：FLEURS 照原音量接時韓文段 RMS 中位 -48 dBFS，藍牙 SenseVoice CER 31.6% (統一音量後 7.68%＝檔案直送)；
-    e2e／run_suite 有 --play-sink 時 `tools/e2e/audio_level.py` 會先量 (段中位 < -30 或最小聲 10% < -38 印警告，P160b)。
+    e2e／run_suite 有 --play-sink 時 `tools/e2e/audio_level.py` 會先量 (段中位 < -30 或最小聲 10% < -32 印警告，P160b；12-25 由 -38 收緊：德文 FLEURS -37.7 沒警告，藍牙錯字集中在小聲那 9 句)。喇叭播 FLEURS 一律用 `*_n20.wav`。
   - **FLEURS 40 句接成的測資有大量相鄰同句，判不了長片 (12-11)**：同一句由不同人連念 2–3 次 (西文 40 句只有 16 句不同、24 處相鄰同句；日 20 句、粵 19 句、韓 28 句不同)。
     片一長，同一片裡出現重複句，模型只寫一次 → 算成漏字 (Qwen3-ASR-0.6B 西文 FLEURS 15–25 s 片 12.63% vs 4–9.5 s 1.71%，少 11 句次；換成不重複句 FLEURS 後 15–25 s 1.53% vs 4–9.5 s 1.72%)。
     比片長、切法時看會議測資 (zh10、en_long、*_short)；FLEURS 只當參考，結論和會議測資不一致時以會議測資為準 (`.cc_scratch/verify/pslice_dup.txt` 算漏掉的是重複句還是單次句)。

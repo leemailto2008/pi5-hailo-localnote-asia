@@ -17,7 +17,7 @@
 | `translate_score.py` | 即時翻譯評分 (P166)：讀 `*.live_tr.json`，分開列 chrF（要 sacrebleu，沒裝跳過）、事實保住率、保留原文比例，另印延遲 p50／p90。參考稿依目標語言選 `meeting_en_short`／`meeting_zh_short`。`translate_score.py <檔或資料夾> --scan` 列出被算成保留原文的段 (編號、長度)。保留原文 v2 (P171，表格最後一欄、`--json` 的 `kept_v2`／`kept_ratio_v2`／`kept_list_v2`)：英文譯文另算夾韓文／假名／阿拉伯文 (other_script) 和夾法／西／馬來文 (residue_latin，功能詞判斷)；`--scan-v2` 只列 v2 新算進去的段，加 `--show-text` 印譯文片段 |
 | `rescore_case.py` | 用已存的 e2e json 比較「分大小寫 (舊)／不分 (新，P167)」的 CER：`rescore_case.py <資料夾>` 印每場新舊 cer、cer_num 和造成差異的字 |
 | `fleurs_fixture.py` | 本機的 FLEURS 句子接成一份測資 (wav＋fixture，P170)：`fleurs_fixture.py <語言目錄> --out <資料夾> --distinct --dbfs -20`。比片長、切法要加 `--distinct` (同一句只取一個人念的) |
-| `audio_level.py` | 測試音檔的音量 (每段 RMS 的中位數和最小聲 10%)：`audio_level.py <資料夾或 wav…>` 印 Markdown 表；`e2e.py`／`run_suite.py` 有 `--play-sink` 時開跑前自動量，中位不在 -30～-10 dBFS 或最小聲 10% < -38 dBFS 印警告、不擋 (P160、P160b) |
+| `audio_level.py` | 測試音檔的音量 (每段 RMS 的中位數和最小聲 10%)：`audio_level.py <資料夾或 wav…>` 印 Markdown 表；`e2e.py`／`run_suite.py` 有 `--play-sink` 時開跑前自動量，中位不在 -30～-10 dBFS 或最小聲 10% < -32 dBFS 印警告、不擋 (P160、P160b) |
 | `yt_bench.py`／`yt_evidence.py` | YouTube 固定測資 (P109，12-04)：`yt_bench.py build` 做參考稿 v1 與可疑段、`score --hyp` 出 v1／v2 的 CER／WER (同 stage_cer 列)；`yt_evidence.py align --hyp whisper_medium=…json --hyp sensevoice=…json` 把 .228 的辨識稿對齊 v1、填可疑段 evidence、出候選決定，**人工逐筆看上下文審核後**才 `yt_evidence.py v2 --decisions 審核過.jsonl --rejected 不收.jsonl`。同家族模型會一起錯 (12-04 法文 Whisper-Medium／Small 都把「le test ADN」寫成 ne)。參考稿是 YouTube 自動字幕時分數含字幕的錯。音檔與文字稿不進 git |
 | `e2e.py` | 單一案例：null sink 注入 (`/dev/shm/ln_force_source`) → `/api/record` → 即時播放 → 評分 + `mon.py` 資源取樣 |
 | `run_suite.py` | 多案例：套 `thresholds.json`，輸出 `suite.json`、`summary.md`、`junit.xml`；任一失敗 exit 1 |

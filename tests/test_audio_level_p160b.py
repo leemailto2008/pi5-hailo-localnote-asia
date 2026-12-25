@@ -75,10 +75,10 @@ def test_minority_of_quiet_segments(tmp_path):
 
 
 # PC 12-11 在 .228 量的真實測資 (段 RMS 中位、最小聲 10%、要不要警告)；這裡照這兩個數造合成音檔
-PC_TABLE = [("fleurs_ko40", -34.5, -46.2, True), ("fleurs_yue40", -31.9, -42.3, True), ("fleurs_fr40", -31.9, -40.9, True),
-            ("ko40n", -21.6, -23.8, False), ("yue40n", -22.1, -29.0, False), ("es40", -24.6, -27.8, False), ("ja40", -22.2, -25.8, False),
+PC_TABLE = [("fleurs_ko40", -34.5, -46.2, True), ("fleurs_yue40", -31.9, -42.3, True), ("fleurs_fr40", -31.9, -40.9, True), ("fleurs_de40", -27.6, -37.7, True),
+            ("ko40n", -21.6, -23.8, False), ("yue40n", -22.1, -29.0, False), ("fleurs_pt40c", -22.8, -30.0, False), ("es40", -24.6, -27.8, False), ("ja40", -22.2, -25.8, False),
             ("meeting_10min", -24.1, -25.9, False), ("ja_short", -18.5, -19.7, False), ("en_long", -22.7, -23.6, False)]
-BOUNDARY = [("median-29.9", -29.9, -29.9, False), ("median-30.1", -30.1, -30.1, True), ("p10-37.9", -25, -37.9, False), ("p10-38.1", -25, -38.1, True),
+BOUNDARY = [("median-29.9", -29.9, -29.9, False), ("median-30.1", -30.1, -30.1, True), ("p10-31.9", -25, -31.9, False), ("p10-32.1", -25, -32.1, True),
             ("median-10.1", -10.1, -12, False), ("median-9.9", -9.9, -12, True)]
 
 
