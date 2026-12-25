@@ -1180,6 +1180,10 @@ def _owner_text(owner: Dict[str, Any]) -> str:
 class MeetingJobManager:
     """Singleton manager controlling the state machine and pipeline execution."""
 
+    _empty_segs: int = 0       # 這次寫紀要時，模型沒寫出重點、改放逐字稿原文的段數 (含錄音中預先整理的)
+    _premap_empty: int = 0     # 其中錄音中預先整理的
+    _cancel_count: int = 0     # 按了幾次取消 (重新整理等舊工作停下時，看有沒有又按)
+
     def __init__(self):
         self.status = JobStatus()
         self.result: Optional[MeetingResult] = None
@@ -1216,8 +1220,7 @@ class MeetingJobManager:
         self._finish_early_event: asyncio.Event = asyncio.Event()
         self._current_ffmpeg_proc = None
         self.bypass_summary: bool = False
-        self._empty_segs: int = 0       # 這次寫紀要時，模型沒寫出重點、改放逐字稿原文的段數 (含錄音中預先整理的)
-        self._premap_empty: int = 0     # 其中錄音中預先整理的
+        self._regen_metrics: Dict[str, Any] = {}      # 重新整理之前的指標：取消、失敗時換回來
         self._summary_error: str = ""   # 這次寫紀要時 LLM 的錯誤 (有內容＝寫出來的是保底文字)；重新整理時不拿它換掉原本的紀要
         self._restore_last_meeting()
 
@@ -1244,6 +1247,7 @@ class MeetingJobManager:
             total=float(r.duration), elapsed=float(r.duration), msg=msg,
             transcript=r.transcript,
             transcript_live=r.transcript_live or None,
+            translation_live=self.status.translation_live if self.status.job == r.job else None,      # 只在狀態裡，重新整理時帶著
             audio_url=f"/audio/{r.job}.ogg" if audio_ok else None,
             metrics=metrics or {},
         )
@@ -1282,9 +1286,8 @@ class MeetingJobManager:
         except Exception as e:  # 掛勾是附加功能 (提早跑高精度逐字稿)，失敗不能讓會議變成 error
             print(f"[MeetingMinutes] on_transcript_ready({job_id}) 失敗: {e}")
 
-    def _save_last_meeting(self) -> None:
-        if self.result:
-            save_last_meeting(self.result.model_dump(), {"msg": self.status.msg, "metrics": self.status.metrics})
+    def _save_last_meeting(self) -> bool:
+        return bool(self.result) and save_last_meeting(self.result.model_dump(), {"msg": self.status.msg, "metrics": self.status.metrics})
 
     def status_payload(self) -> Dict[str, Any]:
         """推給網頁的狀態：JobStatus＋這一場是誰開始的 (owner；沒有記錄時 None)。"""
@@ -1376,7 +1379,7 @@ class MeetingJobManager:
         # 已經取消完、剛好做完時又按一次：那場會議還在，照樣留在 done (Mac P264 低1)
         was_regen = bool(self.result) and (self.job_owner or {}).get("action") == "regenerate" and (
             st0.state == "processing" or (st0.state in ("done", "error") and st0.job == self.result.job))
-        self._cancel_count = getattr(self, "_cancel_count", 0) + 1      # 重新整理還在等舊工作停下時，看這個知道又按了取消
+        self._cancel_count += 1
         if was_regen and st0.state != "processing":
             return {"status": "ignored", "message": "重新整理已經結束"}
         self._cancellation_token.set()
@@ -1432,7 +1435,7 @@ class MeetingJobManager:
         if self.status is not st0:      # 等推送時別人的取消先做完、下一場已經開始：不蓋掉 (Mac P264 低2)
             return {"status": "cancelled", "message": "任務已成功取消並釋放資源"}
         # 5. Reset status to idle；取消的是「重新整理紀要」時，手上那份會議還在，回到 done (網頁照舊顯示原本的紀要)
-        self.status = self._result_status(f"{by or '使用者'} 取消了重新整理，紀要維持原本那份。", dict(self.status.metrics)) if was_regen else JobStatus(
+        self.status = self._result_status(f"{by or '使用者'} 取消了重新整理，紀要維持原本那份。", self._regen_metrics) if was_regen else JobStatus(
             state="idle",
             phase="record",
             progress=0,
@@ -1447,12 +1450,13 @@ class MeetingJobManager:
     def _warm_live_asr(self, label: str, fn: Any, *args: Any) -> None:
         """錄音一開始載入即時稿模型 (SenseVoice 幾秒、Qwen3-ASR-1.7B 約 1 分鐘)。載入期間 metrics["live_asr_loading"]＝引擎名稱，
         網頁顯示「模型載入中」(12-16 Andrew：1.7B 開錄後 63 s 載入＋第一片 45 s，網頁一直空白像壞掉)。warm_up 自己吞掉載入失敗只記 log。"""
-        self.status.metrics["live_asr_loading"] = label
+        st = self.status      # 載入中取消又開下一場：不拿掉新那場的「載入中」(Mac P264 提醒4)
+        st.metrics["live_asr_loading"] = label
         self.notify_status_update()
         try:
             fn(*args)
         finally:
-            self.status.metrics.pop("live_asr_loading", None)
+            st.metrics.pop("live_asr_loading", None)
             self.notify_status_update()
 
     async def finish_recording_early(self, by: Optional[str] = None) -> Dict[str, Any]:
@@ -1916,7 +1920,7 @@ class MeetingJobManager:
                         return
                     text = compact_notes(text or "", max_len=lim["note_len"], source=piece)
                     if not text:   # 沒寫出重點：放逐字稿原文開頭
-                        self._premap_empty = getattr(self, "_premap_empty", 0) + 1
+                        self._premap_empty += 1
                         text = compact_notes("- " + piece[:120], max_lines=1, max_len=60, keep_transcript=True)
                     self._premap_lang = lang_now
                     self._premap_notes.append(text)
@@ -2496,9 +2500,9 @@ class MeetingJobManager:
         if self.result.transcript.strip() in NO_SPEECH_TEXTS:   # 不然按「重新整理」又會讓模型對著空稿編紀要
             raise ValueError("這段錄音沒有辨識到人聲，無法整理紀要。")
 
-        n_cancel = getattr(self, "_cancel_count", 0)
+        n_cancel = self._cancel_count
         stopped = self.status.state in ("recording", "processing") or await self._old_job_stopped()
-        if getattr(self, "_cancel_count", 0) != n_cancel:      # 等舊工作停下時又按了取消：這次就不開始 (Mac P264 低4)
+        if self._cancel_count != n_cancel:      # 等舊工作停下時又按了取消：這次就不開始 (Mac P264 低4)
             raise JobBusyError("等待時已取消，沒有開始重新整理。")
         if self.status.state in ("recording", "processing"):      # 等的時候別人可能先開始了，等完再看一次
             raise JobBusyError(self.busy_detail())
@@ -2507,14 +2511,14 @@ class MeetingJobManager:
         self.job_owner = {**(owner or {"cid": "", "name": "訪客"}), "since": time.time(), "action": "regenerate"}
 
         job_id = self.result.job or f"m_{int(time.time())}"
-        self.status = JobStatus(
-            state="processing",
-            phase="summarize",
-            progress=50,
-            eta=25.0,
-            job=job_id,
-            msg="正在重新整理會議紀要..."
-        )
+        # 錄音、逐字稿的指標留著 (原本整份換新：每個網頁的錄音時間、出稿時間變回「待命」，存檔也跟著不見，Mac P264 提醒2)
+        self._regen_metrics = dict(self.status.metrics) if self.status.job == job_id else {}
+        self.status = self._result_status("正在重新整理會議紀要...", {
+            k: v for k, v in self._regen_metrics.items() if not k.startswith(("llm_", "summary_", "minutes_"))})
+        self.status.state, self.status.phase, self.status.job = "processing", "summarize", job_id
+        self.status.progress, self.status.eta = 50, 25.0
+        self.status.metrics["llm_status"] = "running"
+        t_start = time.time()
         # 取消旗標只有開始錄音時換新：上一次按過取消 (例如取消錄音) 還設著的話，模型寫第一個字就停，寫出空的紀要
         token = self._cancellation_token = asyncio.Event()     # 這次整理只認自己的旗標：下一場開錄會再換新
         self._thread_cancellation_token = threading.Event()    # 兩個一起換 (同 start_record)
@@ -2546,17 +2550,23 @@ class MeetingJobManager:
                 self.result.empty_segs = self._empty_segs
                 self.result.lang = minutes_lang
                 self.result.title = "會議紀要" if minutes_lang == "zh" else "Meeting Minutes"
+                m = self.status.metrics
+                self.result.llm_backend = str(m.get("llm_backend") or self.result.llm_backend)
+                m["llm_status"], m["llm_duration"] = "done", round(time.time() - t_start, 2)
+                m["llm_tps"] = round((m.get("llm_tokens") or 0) / max(0.01, m["llm_duration"]), 2)
 
                 self.status.state = "done"
                 self.status.progress = 100
                 self.status.eta = 0.0
                 self.status.msg = "會議紀要已重新整理完畢。"
-                self._save_last_meeting()
+                if self._save_last_meeting() is False:
+                    self.status.msg += "（存檔失敗：服務重開後會回到原本那份，請先另存）"
             except Exception as e:
                 if token.is_set():
                     return
                 print(f"[MeetingMinutes] 重新整理紀要失敗，維持原本那份: {type(e).__name__}: {e}")
                 self.status.state = "error"
+                self.status.metrics = self._regen_metrics
                 self.status.msg = f"重新整理失敗，紀要維持原本那份：{e}"
             self.notify_status_update()   # 網頁有 WebSocket 時不輪詢：沒通知的話畫面會一直停在「整理中」
 
@@ -2647,7 +2657,7 @@ class MeetingJobManager:
         if premap_reusable(pre, prefix, pre_lang, transcript, lang):
             notes, rest = list(pre), transcript[len(prefix):].strip()
             seed_secs = pre_secs
-            self._empty_segs += getattr(self, "_premap_empty", 0)
+            self._empty_segs += self._premap_empty
             print(f"[MeetingMinutes] 沿用錄音中預先整理的 {len(pre)} 段 ({len(prefix)} 字)，剩 {len(rest)} 字")
         elif pre and pre_lang != lang:
             print(f"[MeetingMinutes] 預先整理用 {pre_lang} 提示詞、逐字稿是 {lang}，不沿用，全部重新整理")

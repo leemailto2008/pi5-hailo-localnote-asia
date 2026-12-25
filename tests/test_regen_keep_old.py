@@ -491,7 +491,7 @@ def test_parts_summarised_while_recording_count_too(job):
     assert job._empty_segs == 1
     src = Path(mm.__file__).read_text(encoding="utf-8")
     pre = src[src.index("錄音中預先整理第 {idx} 段失敗"):src.index("self._premap_notes.append(text)")]
-    assert pre.index("if not text:") < pre.index("self._premap_empty = ") < pre.index("keep_transcript=True")
+    assert pre.index("if not text:") < pre.index("self._premap_empty += 1") < pre.index("keep_transcript=True")
     assert "empty_segs=self._empty_segs," in src       # 第一次整理也存進結果
 
 
@@ -543,7 +543,7 @@ def test_stream_without_the_end_marker_is_an_error(monkeypatch, last_done, want)
         try:
             async for tok, _done, _b in lb.aiter_chat_stream("x"):
                 got.append(tok)
-        except LLMError as e:
+        except lb.LLMError as e:      # 別的測試檔會重新匯入 llm_backend，檔頭那個可能是舊的類別
             return "".join(got), "斷" if "結束記號" in str(e) else str(e)
         return "".join(got), "完成"
     assert asyncio.run(go()) == ("## 摘要\n- 預算", want)
@@ -632,6 +632,91 @@ def test_status_carries_the_version_of_the_minutes(job):
 def test_page_drops_the_translation_of_replaced_minutes():
     body = re.search(r"async function loadResult\(\) \{.*?\n\}", UI, re.S).group(0)
     assert body.index("const before = ") < body.index("result = await api(API.result)") < body.index("before !== result.markdown") < body.index("el.enBox.hidden = true")
+
+
+# ---------- 重新整理時畫面上的其他東西 (Mac P264 提醒 1～4) ----------
+OLD_METRICS = {"record_status": "done", "record_elapsed": 60.0, "stt_status": "done", "stt_engine": "SenseVoice", "llm_status": "done",
+               "llm_duration": 88.0, "llm_backend": "舊模型", "summary_chunks": 5}
+
+
+@pytest.mark.parametrize("end", ["done", "error", "cancel"])
+def test_recording_numbers_stay_on_screen(job, monkeypatch, end):
+    """原本按了重新整理，錄音時間、出稿時間變回「待命」，存檔裡也不見；寫紀要的指標做完換新、沒做成換回來。"""
+    job.status = mm.JobStatus(state="done", job="m_1", metrics=dict(OLD_METRICS), translation_live="Next year's budget")
+    job.result.llm_backend = "舊模型"
+    if end == "error":
+        monkeypatch.setattr(mm, "aiter_chat_stream", _stream(40))
+    kept = []
+    monkeypatch.setattr(job, "_save_last_meeting", lambda: kept.append(dict(job.status.metrics)) or True)
+
+    async def go():
+        await job.regenerate()
+        st = job.status
+        assert (st.state, st.phase, st.job, st.transcript_live) == ("processing", "summarize", "m_1", TALK)
+        assert st.metrics["record_status"] == "done" and st.metrics["llm_status"] == "running" and "summary_chunks" not in st.metrics
+        assert "llm_duration" not in st.metrics
+        await asyncio.sleep(0.02)
+        if end == "cancel":
+            await job.cancel_current_job()
+        await _wait(job)
+    asyncio.run(go())
+    assert job.status.translation_live == "Next year's budget" and job.status.transcript_live == TALK
+    if end == "done":
+        m = kept[0]
+        assert {k: m[k] for k in ("record_status", "record_elapsed", "stt_status", "stt_engine")} == {
+            k: OLD_METRICS[k] for k in ("record_status", "record_elapsed", "stt_status", "stt_engine")}
+        assert m["llm_status"] == "done" and 0 < m["llm_duration"] < 5 and m["llm_tps"] > 0
+        assert m["llm_backend"] == job.result.llm_backend == "假模型"
+    else:
+        assert job.status.metrics == OLD_METRICS and job.result.llm_backend == "舊模型" and not kept
+
+
+def test_numbers_of_another_meeting_are_not_used(job):
+    """上一場錄音失敗、盒子上還是更早那場的紀要：不把失敗那場的指標算到這場。"""
+    job.status = mm.JobStatus(state="error", job="m_9", metrics=dict(OLD_METRICS), translation_live="other")
+
+    async def go():
+        await job.regenerate()
+        assert "record_status" not in job.status.metrics and job.status.translation_live is None
+        await _wait(job)
+    asyncio.run(go())
+    assert job.status.state == "done"
+
+
+def test_failed_save_is_said_on_screen(job, monkeypatch):
+    async def go():
+        await job.regenerate()
+        await _wait(job)
+    asyncio.run(go())
+    assert job.status.msg == "會議紀要已重新整理完畢。"
+    monkeypatch.undo()
+    monkeypatch.setattr(mm, "save_last_meeting", lambda *_a: False)
+    monkeypatch.setattr(mm, "aiter_chat_stream", _stream())
+    monkeypatch.setattr(mm, "apply_meeting_glossary", lambda t: (t, 0))
+
+    async def single(_text):
+        return False, 0
+    job._summary_plan = single
+    del job._save_last_meeting
+    asyncio.run(go())
+    assert job.status.state == "done" and "存檔失敗" in job.status.msg
+
+
+def test_loading_note_of_the_next_recording_stays(job):
+    """模型載入中取消、再錄一場：舊的載入做完，不能把新那場的「載入中」拿掉。"""
+    old = job.status = mm.JobStatus(state="recording", job="m_8")
+
+    def load():
+        job.status = mm.JobStatus(state="recording", job="m_9", metrics={"live_asr_loading": "qwen17"})
+    job._warm_live_asr("qwen17", load)
+    assert job.status.metrics == {"live_asr_loading": "qwen17"} and "live_asr_loading" not in old.metrics
+
+
+def test_refused_press_does_not_say_everything_is_done():
+    body = re.search(r"(?:async function regenerateMinutes\(|el\.regenBtn\.addEventListener\('click', async).*?\n\}", UI, re.S).group(0)
+    assert body.index("const doneBefore = handledDoneJob, hiddenBefore = el.progress.hidden;") < body.index("setState('processing');")
+    fail = body[body.index("} catch (e) {"):]
+    assert fail.index("handledDoneJob = doneBefore;") < fail.index("el.progress.hidden = hiddenBefore;") < fail.index("poll();")
 
 
 def test_page_leaves_processing_and_restores_old_minutes():
