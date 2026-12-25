@@ -409,7 +409,7 @@ def test_minutes_cut_at_the_limit_keep_the_complete_old_ones(job, monkeypatch):
         await job.regenerate()
         await _wait(job)
     asyncio.run(go())
-    assert job.status.state == "error" and "寫到長度上限" in job.status.msg and _old_kept(job)
+    assert job.status.state == "error" and "這次沒寫到決議" in job.status.msg and _old_kept(job)
 
 
 @pytest.mark.parametrize("old", [
@@ -746,7 +746,7 @@ def test_replaced_only_when_no_written_section_disappears(job, monkeypatch, old_
         await _wait(job)
     asyncio.run(go())
     if lost:
-        assert job.status.state == "error" and job.status.msg.endswith(f"沒寫到{lost}")
+        assert job.status.state == "error" and job.status.msg.endswith(f"這次沒寫到{lost}")
         assert job.result.markdown == "# 舊紀要" and job.result.decisions == old_decisions and not job.saved
     else:
         assert job.status.state == "done" and len(job.saved) == 1 and "預算" in job.result.summary[0]

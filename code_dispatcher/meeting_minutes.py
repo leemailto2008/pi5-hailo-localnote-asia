@@ -1197,7 +1197,7 @@ class MeetingJobManager:
 
     _empty_segs: int = 0       # 這次寫紀要時，模型沒寫出重點、改放逐字稿原文的段數 (含錄音中預先整理的)
     _premap_empty: int = 0     # 其中錄音中預先整理的
-    _summary_cut: bool = False     # 這次模型寫到長度上限、有一段沒寫到 (一次寫完的短會議才會)
+    _summary_cut: bool = False     # 這次模型有一段沒寫：寫到長度上限，或只寫了標題就結束 (一次寫完的短會議才會；.228 已存 250 場有 6 場)
     _result_metrics: Dict[str, Any] = {}      # 手上這份結果的指標：後來錄別場又取消，狀態會換掉，重新整理要用這份
     _cancel_count: int = 0     # 按了幾次取消 (重新整理等舊工作停下時，看有沒有又按)
 
@@ -2500,7 +2500,7 @@ class MeetingJobManager:
     def _minutes_gap(self, processed: str) -> str:
         """重新整理出來的 (後處理完) 比手上那份多缺了什麼 (空字串＝沒有)。模型寫到上限、某段沒寫出重點都不會丟例外，直接換掉會少內容；
         手上那份本來就有同樣的缺漏 (閒聊多的會議某段本來就沒重點) 時照換，不然永遠按不成功 (Mac P264 中1)。
-        寫到上限時逐段比：原本有、新的沒有才擋；後處理從逐字稿補回來的算有。沒寫到上限而寫「無」是模型的判斷，照換 (0134 複審 中1、低1)。"""
+        有一段沒寫時逐段比：原本有、新的沒有才擋；後處理從逐字稿補回來的算有。明白寫「無」是模型的判斷，照換 (0134 複審 中1、低1)。"""
         old = self.result
         had = written_sections(old.summary, old.todos, old.decisions)
         if not had:      # 原本沒有紀要、或只有 LLM 沒回應時的保底文字：有總比沒有好 (0134 複審 低2)
@@ -2509,7 +2509,7 @@ class MeetingJobManager:
             now = written_sections(**parse_markdown_minutes(processed))
             lost = [s for s in had if s not in now]
             if lost:
-                return f"模型寫到長度上限，沒寫到{'、'.join(lost)}"
+                return f"這次沒寫到{'、'.join(lost)}"
         if self._empty_segs > old.empty_segs:
             return f"有 {self._empty_segs} 段模型沒有寫出重點"
         return ""
@@ -3109,7 +3109,7 @@ class MeetingJobManager:
             if full_text:
                 stopped_at = full_text.splitlines()[-1]
                 full_text = ensure_sections(full_text)   # 被 num_predict 截斷時明確標示缺段，不捏造
-                # 剛寫完標題就停的那段 ensure_sections 會補成「無」，也算沒寫到
+                # 只寫了標題的那段 ensure_sections 會補成「無」，也算沒寫到
                 self._summary_cut = SECTION_MISSING_NOTE in full_text or _UNWRITTEN_END_RE.fullmatch(stopped_at) is not None
                 full_text = _safe_post(merge_recap_into_minutes, full_text, clean_transcript)   # 補上結尾口頭總結漏掉的待辦與決議 (逐字稿原句)
                 full_text = _safe_post(merge_body_todos, full_text, clean_transcript)   # 正文裡明講的交辦 (請X在…前…) 也補進待辦表
