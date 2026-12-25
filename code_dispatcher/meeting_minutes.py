@@ -699,6 +699,15 @@ async def stream_map_notes_cpu(prompt: str, lang: str = "zh", should_stop: Optio
     return text, backend, False
 
 
+async def stop_and_wait(task: "asyncio.Future[Any]", what: str) -> None:
+    """停掉自己開的背景工作並等它收完。不直接 await 它：外面整個被取消 (按「取消」) 的 CancelledError
+    會和它自己的混在一起被吃掉，錄音那條工作就接著做下去 (12-25)。"""
+    task.cancel()
+    await asyncio.wait({task})
+    if not task.cancelled() and task.exception():
+        print(f"[MeetingMinutes] {what}結束時出錯: {task.exception()}")
+
+
 async def wait_or_stop(task: "asyncio.Future[Any]", timeout: float) -> None:
     """等 task 最多 timeout 秒。外面整個被取消 (按「取消」) 時一起停掉它：asyncio.wait 不會停裡面的工作，
     CPU 上的模型會一直寫到完，撞上下一場錄音 (12-25)。"""
@@ -2020,14 +2029,7 @@ class MeetingJobManager:
             # 7669dd3 原本等它整理完，30 分鐘 e2e 尾端等待從 3 s 變 21 s)。已完成的段落交給長會議整理沿用。
             if self._premap_task:
                 premap_stop.set()
-                if not self._premap_task.done():
-                    self._premap_task.cancel()
-                try:
-                    await self._premap_task
-                except asyncio.CancelledError as _exc:
-                    _log.debug("meeting_minutes.py:1215 略過：%s", _exc)
-                except Exception as e:
-                    print(f"[MeetingMinutes] 錄音中預先整理結束時出錯: {e}")
+                await stop_and_wait(self._premap_task, "錄音中預先整理")
                 self._premap_task = None
             if self._live_tr is not None:
                 self._live_tr.close()   # 不再等新段落；剩下的段落 (含尾端切片) 翻完就結束，不擋紀要
@@ -2410,9 +2412,10 @@ class MeetingJobManager:
             self._meeting_done(job_id)
 
         except asyncio.CancelledError:
-            self.status.state = "idle"
-            self.status.msg = "任務已手動中斷。"
-            self.notify_status_update()
+            if self.status.job == job_id:      # 晚到的取消：畫面上已經是下一場 (或 cancel_current_job 改好的) 就不動
+                self.status.state = "idle"
+                self.status.msg = "任務已手動中斷。"
+                self.notify_status_update()
         except Exception as e:
             if self._cancellation_token.is_set():
                 return

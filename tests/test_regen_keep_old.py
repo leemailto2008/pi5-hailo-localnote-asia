@@ -274,6 +274,59 @@ def test_recording_job_checks_its_own_flag_after_the_minutes():
     assert re.search(r"if job_token\.is_set\(\):\s+return", after)
 
 
+def test_stopping_a_background_task_does_not_swallow_our_own_cancel():
+    """錄音剛結束、正在停預先整理時按取消：原本直接 await 它，取消被吃掉，錄音那條工作接著做。"""
+    async def go():
+        async def premap(log):
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                await asyncio.sleep(0.05)      # 關串流要一點時間
+                log.append("停了")
+                raise
+
+        async def boom():
+            raise RuntimeError("壞了")
+
+        async def pipeline(log):
+            t = asyncio.create_task(premap(log))
+            await asyncio.sleep(0)
+            await mm.stop_and_wait(t, "預先整理")
+            log.append("接著做")
+
+        log = []
+        await pipeline(log)
+        assert log == ["停了", "接著做"]
+        log = []
+        p = asyncio.create_task(pipeline(log))
+        await asyncio.sleep(0.02)
+        p.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await p
+        assert "接著做" not in log
+        t = asyncio.create_task(boom())
+        await asyncio.sleep(0)
+        await mm.stop_and_wait(t, "預先整理")      # 早就停了、出過錯：印出來就好，不擋逐字稿
+    asyncio.run(go())
+    src = Path(mm.__file__).read_text(encoding="utf-8")
+    assert "await self._premap_task\n" not in src and 'await stop_and_wait(self._premap_task, "錄音中預先整理")' in src
+
+
+@pytest.mark.parametrize("now,state", [("m_1", "idle"), ("m_2", "recording")])
+def test_late_cancel_of_a_recording_leaves_the_next_one_alone(job, monkeypatch, now, state):
+    async def go():
+        def cancelled(**_k):
+            raise asyncio.CancelledError
+
+        monkeypatch.setattr(mm, "SttCombo", cancelled)
+        monkeypatch.setattr(mm, "_switch_hailo_phase", lambda _r: None)
+        monkeypatch.setattr(mm, "_schedule_idle_live_swap", lambda: None)
+        job.status = mm.JobStatus(state="recording", job=now, msg="原本的字")
+        await job._pipeline_worker("m_1", 10)
+        assert job.status.state == state and (job.status.msg == "原本的字") == (now == "m_2")
+    asyncio.run(go())
+
+
 def test_new_flag_waits_for_the_old_job(job, monkeypatch):
     """錄音那條工作讀的是當下的旗標：它還沒停下就換新，會以為沒被取消接著做。"""
     async def go():
