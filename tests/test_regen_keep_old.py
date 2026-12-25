@@ -185,6 +185,166 @@ def test_cancel_also_stops_the_cpu_lane(monkeypatch):
     asyncio.run(go())
 
 
+def _swallows_cancel(text, log):
+    """兩路整理、翻譯收掉內層工作時會吃掉 CancelledError：這時舊工作只剩旗標能讓它停。"""
+    async def gen(*_a, **_k):
+        try:
+            await asyncio.sleep(0.3)
+        except asyncio.CancelledError:
+            log.append("吃掉取消")
+            await asyncio.sleep(0.05)
+        if text is None:
+            raise LLMError("NPU 沒回應")
+        return text
+    return gen
+
+
+def test_cancelled_worker_that_swallowed_the_cancel_never_writes(job, monkeypatch):
+    """取消後馬上再按一次重新整理：舊的那份 (或它的空字串) 不能寫進去，也不能把新的那次改成做完。"""
+    async def go():
+        log = []
+        monkeypatch.setattr(job, "_generate_summary_llm", _swallows_cancel(GOOD.replace("兩百萬", "舊工作"), log))
+        await job.regenerate()
+        await asyncio.sleep(0.02)
+        await job.cancel_current_job()
+        monkeypatch.setattr(job, "_generate_summary_llm", _swallows_cancel(GOOD, log))
+        await job.regenerate()
+        assert log == ["吃掉取消"] and _old_kept(job) and job.status.state == "processing"
+        await _wait(job)
+        assert job.status.state == "done" and len(job.saved) == 1
+        assert "兩百萬" in job.result.markdown and "舊工作" not in job.result.markdown
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("text", [GOOD, "", None])
+def test_swallowed_cancel_does_not_write_into_the_next_recording(job, monkeypatch, text):
+    """開始錄音不等舊工作：旗標換新之後，舊的重新整理仍要認得自己被取消。"""
+    async def go():
+        log = []
+        monkeypatch.setattr(job, "_generate_summary_llm", _swallows_cancel(text, log))
+        await job.regenerate()
+        old = job._current_task
+        await asyncio.sleep(0.02)
+        await job.cancel_current_job()
+        job._cancellation_token = asyncio.Event()      # start_record 做的事
+        job.status = mm.JobStatus(state="recording", job="m_2")
+        await asyncio.wait({old}, timeout=2)
+        assert log == ["吃掉取消"] and _old_kept(job) and (job.status.state, job.status.job) == ("recording", "m_2")
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("parts", [False, True])
+def test_llm_loop_keeps_the_flag_it_started_with(job, monkeypatch, parts):
+    """旗標在寫到一半時換新 (下一場開錄)：單次整理和分段整理都要照自己開始時那個旗標停。"""
+    async def go():
+        seen = []
+
+        async def stream(*_a, **_k):
+            for i in range(0, len(GOOD), 5):
+                seen.append(i)
+                if i == 20:
+                    job._cancellation_token.set()
+                    job._cancellation_token = asyncio.Event()
+                await asyncio.sleep(0)
+                yield GOOD[i:i + 5], False, _Backend
+
+        async def notes(*_a, **_k):
+            seen.append(len(seen))
+            if len(seen) == 2:
+                job._cancellation_token.set()
+                job._cancellation_token = asyncio.Event()
+            return "- 預算：明年預算兩百萬元", _Backend
+
+        monkeypatch.setattr(mm, "aiter_chat_stream", stream)
+        monkeypatch.setattr(mm, "stream_map_notes", notes)
+        monkeypatch.setattr(mm, "SUMMARY_DUAL_MAP", False)
+        out = await job._generate_summary_llm(TALK * 12, job_id="m_1", plan=(parts, 60 if parts else 0))
+        assert out == "" and len(seen) == (2 if parts else 5), seen
+    asyncio.run(go())
+
+
+def test_recording_job_checks_its_own_flag_after_the_minutes():
+    """錄音那條工作寫完紀要後看的是這場自己的旗標：取消後馬上錄下一場，旗標已經換新。"""
+    src = (Path(mm.__file__)).read_text(encoding="utf-8")
+    fn = src[src.index("    async def _pipeline_worker("):]
+    head = fn[:fn.index("await ")]
+    assert "job_token = self._cancellation_token" in head
+    i = fn.index("raw_markdown = await self._generate_summary_llm(")
+    after = fn[i:fn.index("self.result = MeetingResult(", i)]
+    assert re.search(r"if job_token\.is_set\(\):\s+return", after)
+
+
+def test_new_flag_waits_for_the_old_job(job, monkeypatch):
+    """錄音那條工作讀的是當下的旗標：它還沒停下就換新，會以為沒被取消接著做。"""
+    async def go():
+        seen = []
+
+        async def old_pipeline():
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                await asyncio.sleep(0.05)
+                seen.append(job._cancellation_token.is_set())
+
+        job._current_task = asyncio.create_task(old_pipeline())
+        await asyncio.sleep(0)
+        await job.cancel_current_job()
+        await asyncio.gather(job.regenerate(), return_exceptions=True)
+        assert seen == [True] and job.status.state == "processing"
+        await _wait(job)
+        assert job.status.state == "done"
+    asyncio.run(go())
+
+
+def test_old_job_that_never_stops_is_409(job, monkeypatch):
+    async def go():
+        async def stuck():
+            for _ in range(200):
+                try:
+                    await asyncio.sleep(0.01)
+                except asyncio.CancelledError:
+                    pass
+
+        monkeypatch.setattr(mm, "REGEN_WAIT_OLD_S", 0.05)
+        job._current_task = asyncio.create_task(stuck())
+        await asyncio.sleep(0)
+        await job.cancel_current_job()
+        before, flag = job.status, job._cancellation_token
+        with pytest.raises(mm.JobBusyError, match="還在停止"):
+            await job.regenerate()
+        assert job.status is before and job._cancellation_token is flag and _old_kept(job)
+    asyncio.run(go())
+
+
+def test_two_presses_while_waiting_start_only_one(job):
+    async def go():
+        job._current_task = asyncio.create_task(asyncio.sleep(0.05))
+        res = await asyncio.gather(job.regenerate(), job.regenerate(), return_exceptions=True)
+        assert [type(r) for r in res].count(mm.JobBusyError) == 1 and res.count("m_1") == 1
+        await _wait(job)
+        assert len(job.saved) == 1
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("regen_after", [False, True])
+def test_region_transcription_works_after_a_cancel(job, monkeypatch, tmp_path, regen_after):
+    """取消後 _thread_cancellation_token 原本一直設著到下一場錄音：局部轉錄一律回「未檢測到清晰人聲」。"""
+    ogg = tmp_path / "m_1.ogg"
+    ogg.write_bytes(b"x")
+    monkeypatch.setattr(mm, "AUDIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(mm, "speech_to_text", lambda _f, cancel, _a, _b: None if cancel.is_set() else "這段有人講話")
+
+    async def go():
+        await job.cancel_current_job()
+        if regen_after:
+            await job.regenerate()
+            assert not job._thread_cancellation_token.is_set()
+            await _wait(job)
+        res = await job.transcribe_region(None, 0.0, 2.0)
+        assert res["transcript"] == "這段有人講話"
+    asyncio.run(go())
+
+
 def test_page_leaves_processing_and_restores_old_minutes():
     body = re.search(r"async function handleStatusUpdate\(st\) \{.*?\n\}", UI, re.S).group(0)
     assert body.index("if (st.state === 'processing') lastJob = null;") < body.index("st.job !== lastJob")

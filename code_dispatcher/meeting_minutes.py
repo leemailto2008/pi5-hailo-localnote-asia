@@ -1150,6 +1150,9 @@ def parse_markdown_minutes(raw_text: str) -> Dict[str, Any]:
     }
 
 
+REGEN_WAIT_OLD_S = 5.0      # 按「重新整理」時，等剛取消的工作停下最多幾秒；還沒停就回 409
+
+
 class JobBusyError(ValueError):
     """盒子正在錄音或整理，不能再開一個工作 (API 回 409)。"""
 
@@ -1493,6 +1496,7 @@ class MeetingJobManager:
     async def _pipeline_worker(self, job_id: str, duration_sec: int, bypass_summary: bool = False):
         """Sequential pipeline: Record (CPU exclusive) -> Transcribe (Whisper 4t) -> Summarize (Ollama)."""
         raw_ogg = os.path.join(AUDIO_CACHE_DIR, f"{job_id}.ogg")
+        job_token = self._cancellation_token      # 這場的旗標 (start_record 剛換新)；下一場開錄會再換
         start_dt = datetime.now()
         job_guard = None   # 這場自己的外語比對 guard (外層 finally 只收這個，P223 #1)
 
@@ -2370,7 +2374,7 @@ class MeetingJobManager:
             self.status.metrics["llm_tps"] = round(_tok / llm_dur, 2) if llm_dur and _tok else 0.0
             self.status.metrics["total_latency"] = max(0.0, total_lat)
 
-            if self._cancellation_token.is_set():
+            if job_token.is_set():
                 return
 
             parsed = localize_parsed(parse_markdown_minutes(raw_markdown), minutes_lang)
@@ -2435,6 +2439,15 @@ class MeetingJobManager:
                     seq = _GUARD_HOLD_SEQ[0]
                     threading.Thread(target=_reset_lang_guard_hold, args=(self, seq), daemon=True, name="stt-hold-reset").start()
 
+    async def _old_job_stopped(self) -> bool:
+        """剛按過取消時，舊工作可能還在收尾 (狀態已經改回閒置)：等它真的停下，最多 REGEN_WAIT_OLD_S 秒。
+        錄音那條工作讀的是當下的 _cancellation_token，還沒停就換新的話，它會以為沒被取消接著做。"""
+        old = self._current_task
+        if old is None or old.done():
+            return True
+        await asyncio.wait({old}, timeout=REGEN_WAIT_OLD_S)
+        return old.done()
+
     async def regenerate(self, owner: Optional[Dict[str, Any]] = None) -> str:
         """Regenerate meeting summary from existing transcript without recording again.
         寫好新的才換掉原本的紀要；取消、LLM 沒回應時原本那份不動 (12-25)。"""
@@ -2443,8 +2456,11 @@ class MeetingJobManager:
         if self.result.transcript.strip() in NO_SPEECH_TEXTS:   # 不然按「重新整理」又會讓模型對著空稿編紀要
             raise ValueError("這段錄音沒有辨識到人聲，無法整理紀要。")
 
-        if self.status.state in ("recording", "processing"):
+        stopped = self.status.state in ("recording", "processing") or await self._old_job_stopped()
+        if self.status.state in ("recording", "processing"):      # 等的時候別人可能先開始了，等完再看一次
             raise JobBusyError(self.busy_detail())
+        if not stopped:
+            raise JobBusyError("上一個工作還在停止，請過幾秒再按一次。")
         self.job_owner = {**(owner or {"cid": "", "name": "訪客"}), "since": time.time(), "action": "regenerate"}
 
         job_id = self.result.job or f"m_{int(time.time())}"
@@ -2457,7 +2473,8 @@ class MeetingJobManager:
             msg="正在重新整理會議紀要..."
         )
         # 取消旗標只有開始錄音時換新：上一次按過取消 (例如取消錄音) 還設著的話，模型寫第一個字就停，寫出空的紀要
-        self._cancellation_token = asyncio.Event()
+        token = self._cancellation_token = asyncio.Event()     # 這次整理只認自己的旗標：下一場開錄會再換新
+        self._thread_cancellation_token = threading.Event()    # 兩個一起換 (同 start_record)
         self.notify_status_update()
 
         async def _regen_worker():
@@ -2469,6 +2486,8 @@ class MeetingJobManager:
                 raw_markdown = post_process_minutes(raw_markdown, transcript)
                 minutes_lang = minutes_language(transcript)
                 raw_markdown = await self._translate_foreign_minutes_lines(raw_markdown, minutes_lang)
+                if token.is_set():      # 收內層工作時可能吃掉了取消、走到這裡：不寫進去，狀態 cancel_current_job 已經改好了
+                    return
                 self.status.summary_stream = localize_minutes(raw_markdown, minutes_lang)
                 parsed = localize_parsed(parse_markdown_minutes(raw_markdown), minutes_lang)
 
@@ -2489,6 +2508,8 @@ class MeetingJobManager:
                 self.status.msg = "會議紀要已重新整理完畢。"
                 self._save_last_meeting()
             except Exception as e:
+                if token.is_set():
+                    return
                 print(f"[MeetingMinutes] 重新整理紀要失敗，維持原本那份: {type(e).__name__}: {e}")
                 self.status.state = "error"
                 self.status.msg = f"重新整理失敗，紀要維持原本那份：{e}"
@@ -2567,6 +2588,7 @@ class MeetingJobManager:
     async def _hierarchical_summary_body(self, transcript: str, job_id: Optional[str], chunk_chars: Optional[int] = None) -> str:
         from ws_manager import ws_manager
 
+        token = self._cancellation_token      # 開始時的旗標：下一場開錄會換新的，被取消的這次要照樣認得
         t_map = time.time()
         self._summary_est_extra = 0.0
         notes: List[str] = []
@@ -2654,7 +2676,7 @@ class MeetingJobManager:
         self._map_tail_eta = tail_eta
 
         def cancelled() -> bool:
-            return bool(self._cancellation_token and self._cancellation_token.is_set())
+            return bool(token and token.is_set())
 
         def hailo_extra(secs: float, shared: bool = True) -> None:
             """Hailo 那一路多花 secs 秒 (逐段重寫、CPU 交回的段) 加到網頁剩餘時間；CPU 那一路還在做、也還有段可拿時兩路分攤。"""
@@ -2921,6 +2943,7 @@ class MeetingJobManager:
         """Call Ollama LLM to synthesize meeting minutes with real-time SSE token streaming.
         plan＝_summary_plan() 的結果 (呼叫端已算過就傳進來，進度條預估與這裡用同一個決定)。"""
         self._summary_error = ""
+        cancel_flag = self._cancellation_token      # 同 _hierarchical_summary_body
         clean_transcript = transcript.strip()
         lang = minutes_language(clean_transcript)
         lim = LANG_LIMITS[lang]
@@ -2955,7 +2978,7 @@ class MeetingJobManager:
                                                       hailo_retries=2, cpu_first=attempt > 0)) as stream:
                   async for token, _done, backend in stream:
                       used_backend_label = backend.label
-                      if self._cancellation_token and self._cancellation_token.is_set():
+                      if cancel_flag and cancel_flag.is_set():
                           print("[MeetingMinutes] LLM generation aborted by cancellation token.")
                           return ""
                       if token:
@@ -3166,6 +3189,8 @@ class MeetingJobManager:
         if not target_ogg or not os.path.exists(target_ogg):
             raise ValueError("找不到可供剪輯轉錄的音訊母帶，請先進行錄音。")
 
+        if self._thread_cancellation_token.is_set():      # 之前取消過：沒換新的話會直接回「未檢測到清晰人聲」
+            self._thread_cancellation_token = threading.Event()
         print(f"[MeetingMinutes] Transcribing audio region {start_sec:.2f}s - {end_sec:.2f}s from {target_ogg}")
         transcript = await asyncio.to_thread(
             speech_to_text,
