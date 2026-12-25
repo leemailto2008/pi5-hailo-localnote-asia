@@ -156,6 +156,35 @@ def test_long_meeting_with_a_failed_part_keeps_old_minutes(job, monkeypatch, bad
     assert _old_kept(job) is (expect == "error")
 
 
+def test_cancel_also_stops_the_cpu_lane(monkeypatch):
+    """CPU 那一路用 asyncio.wait 等裡面的串流：外面被取消時串流也要關，不然 CPU 會一直寫，撞上下一場錄音。"""
+    n, closed = [], []
+
+    async def endless(*_a, **_k):
+        try:
+            while True:
+                await asyncio.sleep(0.005)
+                n.append(1)
+                yield "字", False, _Backend
+        finally:
+            closed.append(1)
+
+    monkeypatch.setattr(mm, "aiter_chat_stream", endless)
+    monkeypatch.setattr(mm, "map_notes_complete", lambda *_a, **_k: False)
+
+    async def go():
+        t = asyncio.create_task(mm.stream_map_notes_cpu("p", lang="zh", should_stop=lambda: False))
+        await asyncio.sleep(0.1)
+        t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await t
+        await asyncio.sleep(0.05)
+        seen = len(n)
+        await asyncio.sleep(0.1)
+        assert seen and len(n) == seen and closed
+    asyncio.run(go())
+
+
 def test_page_leaves_processing_and_restores_old_minutes():
     body = re.search(r"async function handleStatusUpdate\(st\) \{.*?\n\}", UI, re.S).group(0)
     assert body.index("if (st.state === 'processing') lastJob = null;") < body.index("st.job !== lastJob")

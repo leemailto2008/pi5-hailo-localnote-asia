@@ -687,7 +687,7 @@ async def stream_map_notes_cpu(prompt: str, lang: str = "zh", should_stop: Optio
 
     task = asyncio.ensure_future(consume())
     while not task.done():
-        await asyncio.wait({task}, timeout=DUAL_MAP_POLL_S)
+        await wait_or_stop(task, DUAL_MAP_POLL_S)
         if not task.done() and should_stop is not None and should_stop():
             task.cancel()
             try:
@@ -697,6 +697,16 @@ async def stream_map_notes_cpu(prompt: str, lang: str = "zh", should_stop: Optio
             return "", None, True
     text, backend = task.result()
     return text, backend, False
+
+
+async def wait_or_stop(task: "asyncio.Future[Any]", timeout: float) -> None:
+    """等 task 最多 timeout 秒。外面整個被取消 (按「取消」) 時一起停掉它：asyncio.wait 不會停裡面的工作，
+    CPU 上的模型會一直寫到完，撞上下一場錄音 (12-25)。"""
+    try:
+        await asyncio.wait({task}, timeout=timeout)
+    except asyncio.CancelledError:
+        task.cancel()
+        raise
 
 
 def post_process_minutes(raw_markdown: str, transcript: str) -> str:
@@ -2717,7 +2727,7 @@ class MeetingJobManager:
                                                           keep_alive=plan[slot], lang=lang, source=chunks[slot - base],
                                                           on_retry=lambda t0=t_req: hailo_extra(time.time() - t0)))
             while not task.done():
-                await asyncio.wait({task}, timeout=DUAL_MAP_POLL_S)
+                await wait_or_stop(task, DUAL_MAP_POLL_S)
                 if not task.done() and (slot in finished or cancelled()):
                     task.cancel()
                     try:
