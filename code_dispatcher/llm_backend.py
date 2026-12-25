@@ -103,6 +103,9 @@ _hailo_last_activity = 0.0
 _hailo_activity_lock = threading.Lock()
 
 
+_CONNECTION_LOST = (httpx.NetworkError, httpx.ProtocolError, requests.exceptions.ConnectionError, requests.exceptions.ChunkedEncodingError)
+
+
 class _hailo_activity:
     """Hailo 請求計數＋每次 LLM 呼叫耗時 (Task 28：記到 request_metrics.stages，/api/metrics 的 stages 看 P50／P95)。"""
 
@@ -125,7 +128,9 @@ class _hailo_activity:
         if self.active:
             with _hailo_activity_lock:
                 _hailo_inflight -= 1
-                _hailo_last_activity = time.monotonic()
+                # 連不上、連線中途斷掉：hailo-ollama 多半重開了，模型不在 NPU 上，不能當成剛用過 (0134 複審 低3)
+                dropped = bool(exc and exc[0] is not None and issubclass(exc[0], _CONNECTION_LOST))
+                _hailo_last_activity = 0.0 if dropped else time.monotonic()
         if self.backend_name:
             # 呼叫端提早關串流 (GeneratorExit) 或取消 (CancelledError：錄音中預先整理遇到 should_stop) 不算失敗
             # (11-24 .228 回歸：48 次裡 1 次「失敗」其實是預先整理被取消)
@@ -575,8 +580,8 @@ async def aiter_chat_stream(
                             yield tok, done, backend
                             if done:
                                 return
-                # 正常寫完、寫到 num_predict 上限最後都有 done (.228 hailo-ollama 12-25 實測)：沒有就是服務中途關掉連線，不當成寫完 (Mac P264 中1)
-                raise LLMError("串流沒有結束記號就斷了")
+                        # 正常寫完、寫到 num_predict 上限最後都有 done (.228 hailo-ollama 12-25 實測)：沒有就是服務中途關掉連線，不當成寫完 (Mac P264 中1)
+                        raise httpx.RemoteProtocolError("串流沒有結束記號就斷了")
             except (httpx.HTTPError, ValueError, LLMError) as e:
                 last_err = e
                 if emitted:

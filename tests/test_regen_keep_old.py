@@ -413,12 +413,12 @@ def test_minutes_cut_at_the_limit_keep_the_complete_old_ones(job, monkeypatch):
 
 
 @pytest.mark.parametrize("old", [
-    {"summary": ["舊摘要"], "markdown": "## 摘要\n- 舊摘要\n\n## 決議\n- " + mm.SECTION_MISSING_NOTE},
-    {"summary": ["old"], "markdown": "## Summary\n- old\n\n## Decisions\n- " + mm.SECTION_MISSING_NOTE_EN},
-    {"summary": [], "markdown": ""}], ids=["old_also_cut", "old_english_also_cut", "no_old_minutes"])
+    {"summary": ["舊摘要"], "decisions": [mm.SECTION_MISSING_NOTE]},
+    {"summary": ["old"], "decisions": [mm.SECTION_MISSING_NOTE_EN]},
+    {"summary": [], "decisions": []}], ids=["old_also_cut", "old_english_also_cut", "no_old_minutes"])
 def test_minutes_cut_at_the_limit_are_used_when_the_old_ones_are_no_better(job, monkeypatch, old):
     monkeypatch.setattr(mm, "aiter_chat_stream", _stream(text=HALF))
-    job.result.summary, job.result.markdown = old["summary"], old["markdown"]
+    job.result.summary, job.result.decisions = old["summary"], old["decisions"]
 
     async def go():
         await job.regenerate()
@@ -443,6 +443,7 @@ def test_parts_without_key_points_are_compared_with_the_old_minutes(job, monkeyp
     monkeypatch.setattr(mm, "_dual_map_available", lambda: False)
     monkeypatch.setattr(job, "_summary_plan", long_plan)
     job.result.empty_segs = old_empty
+    job._summary_cut = True      # 上一場短會議寫到上限留下來的：長會議不看這個，沒歸零會把沒有決議的當成缺一段
     job.result.transcript = "。".join(f"第{i}個議題討論品保部明年預算與出貨安排，劉課長說明進度" for i in range(40)) + "。"
 
     async def go():
@@ -714,9 +715,143 @@ def test_loading_note_of_the_next_recording_stays(job):
 
 def test_refused_press_does_not_say_everything_is_done():
     body = re.search(r"(?:async function regenerateMinutes\(|el\.regenBtn\.addEventListener\('click', async).*?\n\}", UI, re.S).group(0)
-    assert body.index("const doneBefore = handledDoneJob, hiddenBefore = el.progress.hidden;") < body.index("setState('processing');")
+    assert body.index("const doneBefore = handledDoneJob;") < body.index("setState('processing');")
     fail = body[body.index("} catch (e) {"):]
-    assert fail.index("handledDoneJob = doneBefore;") < fail.index("el.progress.hidden = hiddenBefore;") < fail.index("poll();")
+    assert fail.index("handledDoneJob = doneBefore;") < fail.index("el.progress.hidden = true;") < fail.index("poll();")
+
+
+# ---------- 換不換逐段比 (Mac 複審 0134 中1、低1、低2) ----------
+TODO = "## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| 送預算表 | 劉課長 | 10/7 |\n\n"
+ROW = [{"item": "送舊表", "owner": "劉課長", "due": "10/7"}]
+
+
+@pytest.mark.parametrize("old_todos,old_decisions,new,lost", [
+    (ROW, [mm.SECTION_MISSING_NOTE], HALF, "待辦"),                                  # 原本只缺決議，新的連待辦也沒了
+    ([], ["舊決議"], HALF, "決議"),
+    (ROW, ["舊決議"], HALF, "待辦、決議"),
+    (ROW, ["舊決議"], HALF + "\n" + TODO + "## 決議", "決議"),                        # 剛寫完標題就到上限，會被補成「無」
+    (ROW, ["舊決議"], HALF + "\n" + TODO + "## 決議\n-", "決議"),
+    (ROW, ["None"], HALF + "\n## 待辦", "待辦"),
+    (ROW, [mm.SECTION_MISSING_NOTE], HALF + "\n" + TODO, ""),                         # 一樣只缺決議：照換
+    ([{"item": "無", "owner": "-", "due": "-"}], ["無"], HALF, ""),
+    (ROW, ["舊決議"], HALF + "\n" + TODO + "## 決議\n- 無", ""),                      # 沒到上限、模型判斷沒有決議：照換
+], ids=["todo_lost", "decision_lost", "both_lost", "only_heading", "only_dash", "only_todo_heading", "same_gap", "old_had_none", "model_says_none"])
+def test_replaced_only_when_no_written_section_disappears(job, monkeypatch, old_todos, old_decisions, new, lost):
+    monkeypatch.setattr(mm, "aiter_chat_stream", _stream(text=new))
+    monkeypatch.setattr(mm, "post_process_minutes", lambda md, _t: md)          # 後處理補內容另外測
+    job.result.todos, job.result.decisions = old_todos, old_decisions
+
+    async def go():
+        await job.regenerate()
+        await _wait(job)
+    asyncio.run(go())
+    if lost:
+        assert job.status.state == "error" and job.status.msg.endswith(f"沒寫到{lost}")
+        assert job.result.markdown == "# 舊紀要" and job.result.decisions == old_decisions and not job.saved
+    else:
+        assert job.status.state == "done" and len(job.saved) == 1 and "預算" in job.result.summary[0]
+
+
+def test_a_section_filled_in_from_the_transcript_counts(job, monkeypatch):
+    """模型沒寫到決議，後處理從逐字稿補得回來：不算缺 (原本先看缺不缺才後處理，擋掉)。"""
+    talk = TALK + "最後決議事項，預算方面決議是通過明年預算兩百萬元。"
+    job.result.transcript = talk
+    monkeypatch.setattr(mm, "aiter_chat_stream", _stream(text=HALF + "\n" + TODO))
+    assert mm.SECTION_MISSING_NOTE not in mm.post_process_minutes(mm.ensure_sections(HALF + "\n" + TODO), talk)
+
+    async def go():
+        await job.regenerate()
+        await _wait(job)
+    asyncio.run(go())
+    assert job.status.state == "done" and any("預算" in d for d in job.result.decisions)
+
+
+@pytest.mark.parametrize("cut", [False, True])
+def test_fallback_text_is_not_minutes(job, monkeypatch, cut):
+    """第一次整理時 LLM 沒回應，手上是保底文字：重新整理寫出來的就算缺一段、有段沒重點也比它好。"""
+    monkeypatch.setattr(mm, "aiter_chat_stream", _stream(0))
+    fallback = asyncio.run(job._generate_summary_llm(TALK))
+    p = mm.parse_markdown_minutes(fallback)
+    assert len(p["summary"]) == len(p["todos"]) == len(p["decisions"]) == 1 and mm.written_sections(**p) == []
+    job.result.summary, job.result.todos, job.result.decisions = p["summary"], p["todos"], p["decisions"]
+    assert mm.written_sections(**mm.localize_parsed(p, "en")) == []
+    monkeypatch.setattr(mm, "aiter_chat_stream", _stream(text=HALF if cut else GOOD))
+    write = job._generate_summary_llm
+
+    async def with_empty(*a, **k):
+        text = await write(*a, **k)
+        job._empty_segs = 1
+        return text
+    monkeypatch.setattr(job, "_generate_summary_llm", with_empty)
+
+    async def go():
+        await job.regenerate()
+        await _wait(job)
+    asyncio.run(go())
+    assert job.status.state == "done" and "預算" in job.result.summary[0]
+
+
+# ---------- 複審 0134 低3～6 ----------
+def test_a_dropped_connection_does_not_count_as_just_used(monkeypatch):
+    """hailo-ollama 中途關掉連線 (多半重開了)：記成失敗，也不能當成 LLM 剛用過、還在 NPU 上。"""
+    import httpx
+    import requests
+    import llm_backend as lb
+    seen = []
+    monkeypatch.setattr(lb.request_metrics.stages, "record", lambda _k, _n, code, _ms: seen.append(code))
+    monkeypatch.setattr(lb, "_hailo_inflight", 0)
+    monkeypatch.setattr(lb, "_hailo_last_activity", 0.0)
+
+    def use(err=None):
+        try:
+            with lb._hailo_activity(True, "hailo"):
+                if err is not None:
+                    raise err
+        except type(err) if err is not None else ():
+            pass
+        return lb.hailo_idle_seconds()
+    assert use() is not None and seen == [200]
+    for err in (httpx.RemoteProtocolError("x"), httpx.ConnectError("x"), httpx.ReadError("x"), requests.exceptions.ConnectionError("x")):
+        assert use() is not None and use(err) is None and seen[-2:] == [200, 500]
+    for err in (httpx.ReadTimeout("x"), ValueError("x")):      # 太慢、回應看不懂：模型還在
+        assert use() is not None and use(err) is not None
+    src = Path(lb.__file__).read_text(encoding="utf-8")
+    body = src[src.index("async def aiter_chat_stream("):]
+    line = next(x for x in body.splitlines() if "串流沒有結束記號就斷了" in x)
+    loop = next(x for x in body.splitlines() if "async for line in resp.aiter_lines():" in x)
+    assert line.index("raise") == loop.index("async for")      # 在連線裡面丟，才會記成失敗
+
+
+def test_numbers_come_back_after_another_recording_was_cancelled(job, monkeypatch):
+    """錄了別場又取消：狀態是閒置，手上還是原本那場。重新整理要用那場存下來的指標，不是空的。"""
+    monkeypatch.undo()
+    monkeypatch.setattr(mm, "save_last_meeting", lambda *_a: True)
+    job.__dict__.pop("_save_last_meeting", None)
+    job.status = mm.JobStatus(state="done", job="m_1", metrics={**OLD_METRICS, "npu_llm_released": True})
+    assert job._save_last_meeting() is True
+    job.status = mm.JobStatus(state="idle", metrics={"record_status": "cancelled"})
+    monkeypatch.setattr(mm, "apply_meeting_glossary", lambda t: (t, 0))
+    monkeypatch.setattr(mm, "aiter_chat_stream", _stream())
+
+    async def single(_text):
+        return False, 0
+    job._summary_plan = single
+
+    async def go():
+        await job.regenerate()
+        m = job.status.metrics
+        assert m["record_status"] == "done" and m["stt_engine"] == "SenseVoice" and "summary_chunks" not in m
+        assert "npu_llm_released" not in m       # 錄音開始時卸過，不代表現在不在：不寫「先載入，約 1 分鐘」
+        await _wait(job)
+    asyncio.run(go())
+    assert job.status.state == "done" and job.status.metrics["record_elapsed"] == 60.0
+
+
+def test_numbers_are_loaded_with_the_last_meeting(monkeypatch):
+    saved = {"result": mm.MeetingResult(job="m_1", started_at="2026-12-25T10:00:00", transcript=TALK).model_dump(), "status": {"metrics": dict(OLD_METRICS)}}
+    monkeypatch.setattr(mm, "load_last_meeting", lambda: saved)
+    m = mm.MeetingJobManager()
+    assert m._result_metrics == m.status.metrics == OLD_METRICS and mm.MeetingJobManager._result_metrics == {}
 
 
 def test_page_leaves_processing_and_restores_old_minutes():

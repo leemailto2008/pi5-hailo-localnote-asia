@@ -2569,7 +2569,7 @@ el.recBtn.addEventListener('click', async () => {
 });
 
 el.regenBtn.addEventListener('click', async () => {
-  const doneBefore = handledDoneJob, hiddenBefore = el.progress.hidden;
+  const doneBefore = handledDoneJob;
   try {
     setState('processing');
     renderProgress({ state: 'processing', phase: 'summarize', progress: 5, eta: 5 });
@@ -2582,7 +2582,7 @@ el.regenBtn.addEventListener('click', async () => {
   } catch (e) {
     toast('無法重新整理：' + e.message);
     handledDoneJob = doneBefore;            // 沒有開始：不要跳「任務全數完成」(Mac P264 提醒1)
-    el.progress.hidden = hiddenBefore;
+    el.progress.hidden = true;              // 要不要再顯示由下面 poll 到的狀態決定 (做完 10 秒內再按，原本停在「AI 正提煉」)
     clearTimeout(pollTimer);
     poll();   // 沒有開始 (例如 409)：把畫面從「整理中」換回盒子現在的狀態
   }

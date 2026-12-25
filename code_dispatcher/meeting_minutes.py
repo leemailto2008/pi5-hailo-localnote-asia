@@ -76,7 +76,7 @@ from yue_colloquial import yue_colloquial_fix
 from yue_colloquial import fix_for_language as yue_colloquial_fix_for_language
 from ms_spelling import ms_spelling_fix
 from zh_text import zh_marker_shi
-from summary_utils import (SECTION_MISSING_NOTE, SECTION_MISSING_NOTE_EN, SECTION_MISSING_NOTE_JA, assemble_long_minutes, clean_summary_markdown, compact_notes, ensure_sections, fill_decisions_from_transcript,
+from summary_utils import (SECTION_MISSING_NOTE, SECTION_MISSING_NOTE_EN, SECTION_MISSING_NOTE_JA, _is_placeholder_item, assemble_long_minutes, clean_summary_markdown, compact_notes, ensure_sections, fill_decisions_from_transcript,
                            cut_glued_topic_numbers, detect_language, drop_listed_todos_from_summary, drop_meeting_meta_bullets, drop_placeholder_items, drop_recap_echo_bullets,
                            drop_duplicate_bullets, split_glued_bullets, tidy_todo_topic_items, drop_todo_item_redundancy, fix_decision_shi,
                            drop_unspoken_dates, drop_unspoken_years, expand_en_month_abbr, fill_missing_topics, fix_summary_weekdays,
@@ -1045,6 +1045,21 @@ def localize_parsed(parsed: Dict[str, Any], lang: str) -> Dict[str, Any]:
     return parsed
 
 
+# LLM 沒回應時的保底文字 (_generate_summary_llm)：不是這場會議的內容
+FALLBACK_ITEMS = ("會議內容已完整保留於逐字稿", "確認逐字稿細節", "錄音與逐字稿存檔完成")
+_NOT_CONTENT = frozenset(FALLBACK_ITEMS + ("-", "", SECTION_MISSING_NOTE, SECTION_MISSING_NOTE_EN, SECTION_MISSING_NOTE_JA))
+# 模型剛寫完標題 (或一個空的「-」) 就停在最後一行
+_UNWRITTEN_END_RE = re.compile(r"\s*(?:## (?:摘要|待辦|決議)|[-*•]\s*\**)\s*")
+
+
+def written_sections(summary: List[str], todos: List[Dict[str, str]], decisions: List[str]) -> List[str]:
+    """紀要三段裡哪幾段真的有內容：「無」、「未產生」、LLM 沒回應時的保底文字都不算。"""
+    def real(text: Optional[str]) -> bool:
+        return (text or "").strip() not in _NOT_CONTENT and not _is_placeholder_item(text or "")
+    parts = (("摘要", summary), ("待辦", [t.get("item", "") for t in todos]), ("決議", decisions))
+    return [name for name, items in parts if any(real(x) for x in items)]
+
+
 LIVE_TR_TAIL_MAX_S = 180   # 下一場開始時，上一場剩下的段落最多再翻這麼久
 
 
@@ -1182,6 +1197,8 @@ class MeetingJobManager:
 
     _empty_segs: int = 0       # 這次寫紀要時，模型沒寫出重點、改放逐字稿原文的段數 (含錄音中預先整理的)
     _premap_empty: int = 0     # 其中錄音中預先整理的
+    _summary_cut: bool = False     # 這次模型寫到長度上限、有一段沒寫到 (一次寫完的短會議才會)
+    _result_metrics: Dict[str, Any] = {}      # 手上這份結果的指標：後來錄別場又取消，狀態會換掉，重新整理要用這份
     _cancel_count: int = 0     # 按了幾次取消 (重新整理等舊工作停下時，看有沒有又按)
 
     def __init__(self):
@@ -1234,8 +1251,8 @@ class MeetingJobManager:
         except ValueError as e:          # pydantic ValidationError 是 ValueError 的子類別
             print(f"[MeetingMinutes] 最後一場會議內容不符目前格式，略過: {e}")
             return
-        self.status = self._result_status(f"已載入服務重啟前的最後一場會議（{payload.get('saved_at', '')} 保存）。",
-                                          (payload.get("status") or {}).get("metrics") or {})
+        self._result_metrics = (payload.get("status") or {}).get("metrics") or {}
+        self.status = self._result_status(f"已載入服務重啟前的最後一場會議（{payload.get('saved_at', '')} 保存）。", self._result_metrics)
         print(f"[MeetingMinutes] 已載入最後一場會議 {self.result.job}（音檔{'在' if self.status.audio_url else '已不在'} RAM 快取）")
 
     def _result_status(self, msg: str, metrics: Optional[Dict[str, Any]] = None) -> JobStatus:
@@ -1287,6 +1304,7 @@ class MeetingJobManager:
             print(f"[MeetingMinutes] on_transcript_ready({job_id}) 失敗: {e}")
 
     def _save_last_meeting(self) -> bool:
+        self._result_metrics = self.status.metrics
         return bool(self.result) and save_last_meeting(self.result.model_dump(), {"msg": self.status.msg, "metrics": self.status.metrics})
 
     def status_payload(self) -> Dict[str, Any]:
@@ -2479,15 +2497,19 @@ class MeetingJobManager:
         await asyncio.wait({old}, timeout=REGEN_WAIT_OLD_S)
         return old.done()
 
-    def _minutes_gap(self, raw_markdown: str) -> str:
-        """重新整理出來的比手上那份多缺了什麼 (空字串＝沒有)。模型寫到上限、某段沒寫出重點都不會丟例外，直接換掉會少內容；
-        手上那份本來就有同樣的缺漏 (閒聊多的會議某段本來就沒重點) 時照換，不然永遠按不成功 (Mac P264 中1)。"""
+    def _minutes_gap(self, processed: str) -> str:
+        """重新整理出來的 (後處理完) 比手上那份多缺了什麼 (空字串＝沒有)。模型寫到上限、某段沒寫出重點都不會丟例外，直接換掉會少內容；
+        手上那份本來就有同樣的缺漏 (閒聊多的會議某段本來就沒重點) 時照換，不然永遠按不成功 (Mac P264 中1)。
+        寫到上限時逐段比：原本有、新的沒有才擋；後處理從逐字稿補回來的算有。沒寫到上限而寫「無」是模型的判斷，照換 (0134 複審 中1、低1)。"""
         old = self.result
-        if not old.summary:      # 原本就沒有紀要：有總比沒有好
+        had = written_sections(old.summary, old.todos, old.decisions)
+        if not had:      # 原本沒有紀要、或只有 LLM 沒回應時的保底文字：有總比沒有好 (0134 複審 低2)
             return ""
-        if SECTION_MISSING_NOTE in raw_markdown and not any(
-                n in old.markdown for n in (SECTION_MISSING_NOTE, SECTION_MISSING_NOTE_EN, SECTION_MISSING_NOTE_JA)):
-            return "模型寫到長度上限，缺待辦或決議"
+        if self._summary_cut:
+            now = written_sections(**parse_markdown_minutes(processed))
+            lost = [s for s in had if s not in now]
+            if lost:
+                return f"模型寫到長度上限，沒寫到{'、'.join(lost)}"
         if self._empty_segs > old.empty_segs:
             return f"有 {self._empty_segs} 段模型沒有寫出重點"
         return ""
@@ -2512,9 +2534,9 @@ class MeetingJobManager:
 
         job_id = self.result.job or f"m_{int(time.time())}"
         # 錄音、逐字稿的指標留著 (原本整份換新：每個網頁的錄音時間、出稿時間變回「待命」，存檔也跟著不見，Mac P264 提醒2)
-        self._regen_metrics = dict(self.status.metrics) if self.status.job == job_id else {}
-        self.status = self._result_status("正在重新整理會議紀要...", {
-            k: v for k, v in self._regen_metrics.items() if not k.startswith(("llm_", "summary_", "minutes_"))})
+        self._regen_metrics = dict(self.status.metrics if self.status.job == job_id else self._result_metrics)
+        self.status = self._result_status("正在重新整理會議紀要...", {      # npu_llm_released：錄音開始時卸過 LLM，不代表現在不在 NPU 上
+            k: v for k, v in self._regen_metrics.items() if not k.startswith(("llm_", "summary_", "minutes_", "npu_llm_released"))})
         self.status.state, self.status.phase, self.status.job = "processing", "summarize", job_id
         self.status.progress, self.status.eta = 50, 25.0
         self.status.metrics["llm_status"] = "running"
@@ -2528,10 +2550,12 @@ class MeetingJobManager:
             try:
                 transcript, _ = await asyncio.to_thread(apply_meeting_glossary, self.result.transcript)   # 會後才填／改的詞彙，重新整理時也用上
                 raw_markdown = await self._generate_summary_llm(transcript, job_id=job_id)
-                problem = self._summary_error or self._minutes_gap(raw_markdown)
+                if self._summary_error:
+                    raise RuntimeError(self._summary_error)
+                raw_markdown = post_process_minutes(raw_markdown, transcript)
+                problem = self._minutes_gap(raw_markdown)
                 if problem:
                     raise RuntimeError(problem)
-                raw_markdown = post_process_minutes(raw_markdown, transcript)
                 minutes_lang = minutes_language(transcript)
                 raw_markdown = await self._translate_foreign_minutes_lines(raw_markdown, minutes_lang)
                 if token.is_set():      # 收內層工作時可能吃掉了取消、走到這裡：不寫進去，狀態 cancel_current_job 已經改好了
@@ -2999,7 +3023,7 @@ class MeetingJobManager:
                                     plan: Optional[Tuple[bool, int]] = None) -> str:
         """Call Ollama LLM to synthesize meeting minutes with real-time SSE token streaming.
         plan＝_summary_plan() 的結果 (呼叫端已算過就傳進來，進度條預估與這裡用同一個決定)。"""
-        self._summary_error, self._empty_segs = "", 0
+        self._summary_error, self._empty_segs, self._summary_cut = "", 0, False
         cancel_flag = self._cancellation_token      # 同 _hierarchical_summary_body
         clean_transcript = transcript.strip()
         lang = minutes_language(clean_transcript)
@@ -3083,7 +3107,10 @@ class MeetingJobManager:
             self.status.summary_raw = "".join(accumulated)   # 原文先存一份給 e2e 存檔 (JobStatus.summary_raw)
             full_text = clean_summary_markdown(to_internal_sections("".join(accumulated)))   # 英文標題先換成內部的中文標題
             if full_text:
+                stopped_at = full_text.splitlines()[-1]
                 full_text = ensure_sections(full_text)   # 被 num_predict 截斷時明確標示缺段，不捏造
+                # 剛寫完標題就停的那段 ensure_sections 會補成「無」，也算沒寫到
+                self._summary_cut = SECTION_MISSING_NOTE in full_text or _UNWRITTEN_END_RE.fullmatch(stopped_at) is not None
                 full_text = _safe_post(merge_recap_into_minutes, full_text, clean_transcript)   # 補上結尾口頭總結漏掉的待辦與決議 (逐字稿原句)
                 full_text = _safe_post(merge_body_todos, full_text, clean_transcript)   # 正文裡明講的交辦 (請X在…前…) 也補進待辦表
                 full_text = _safe_post(fill_missing_topics, full_text, clean_transcript)   # 摘要漏掉的後段議題用逐字稿原句補一條
@@ -3107,7 +3134,8 @@ class MeetingJobManager:
         if accumulated:
             return merge_recap_into_minutes(ensure_sections(clean_summary_markdown(to_internal_sections("".join(accumulated)))),
                                             clean_transcript)
-        return "## 摘要\n- 會議內容已完整保留於逐字稿\n\n## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| 確認逐字稿細節 | 全體 | 待定 |\n\n## 決議\n- 錄音與逐字稿存檔完成"
+        return (f"## 摘要\n- {FALLBACK_ITEMS[0]}\n\n## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| {FALLBACK_ITEMS[1]} | 全體 | 待定 |\n\n"
+                f"## 決議\n- {FALLBACK_ITEMS[2]}")
 
     def _start_live_translate(self, job_id: Optional[str], npu_busy: Callable[[], bool] = lambda: False,
                               npu_shared: Callable[[], bool] = lambda: False,
