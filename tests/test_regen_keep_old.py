@@ -398,6 +398,198 @@ def test_region_transcription_works_after_a_cancel(job, monkeypatch, tmp_path, r
     asyncio.run(go())
 
 
+# ---------- 沒寫完也不丟例外的幾種情形 (Mac P264 中1) ----------
+HALF = "## 摘要\n- 預算：明年兩百萬元\n"       # 寫到上限：待辦、決議沒寫出來
+
+
+def test_minutes_cut_at_the_limit_keep_the_complete_old_ones(job, monkeypatch):
+    monkeypatch.setattr(mm, "aiter_chat_stream", _stream(text=HALF))
+
+    async def go():
+        await job.regenerate()
+        await _wait(job)
+    asyncio.run(go())
+    assert job.status.state == "error" and "寫到長度上限" in job.status.msg and _old_kept(job)
+
+
+@pytest.mark.parametrize("old", [
+    {"summary": ["舊摘要"], "markdown": "## 摘要\n- 舊摘要\n\n## 決議\n- " + mm.SECTION_MISSING_NOTE},
+    {"summary": ["old"], "markdown": "## Summary\n- old\n\n## Decisions\n- " + mm.SECTION_MISSING_NOTE_EN},
+    {"summary": [], "markdown": ""}], ids=["old_also_cut", "old_english_also_cut", "no_old_minutes"])
+def test_minutes_cut_at_the_limit_are_used_when_the_old_ones_are_no_better(job, monkeypatch, old):
+    monkeypatch.setattr(mm, "aiter_chat_stream", _stream(text=HALF))
+    job.result.summary, job.result.markdown = old["summary"], old["markdown"]
+
+    async def go():
+        await job.regenerate()
+        await _wait(job)
+    asyncio.run(go())
+    assert job.status.state == "done" and len(job.saved) == 1 and "預算" in job.result.summary[0]
+
+
+@pytest.mark.parametrize("old_empty,empty,expect", [(0, 0, "done"), (0, 1, "error"), (1, 1, "done"), (1, 2, "error"), (2, 1, "done")])
+def test_parts_without_key_points_are_compared_with_the_old_minutes(job, monkeypatch, old_empty, empty, expect):
+    """某段模型沒寫出重點 (沒有例外)：比原本多才擋；閒聊多的會議原本就有這種段，照樣能重新整理。"""
+    n = []
+
+    async def notes(_prompt, **_k):
+        n.append(1)
+        return ("" if len(n) <= empty else "- 預算：明年兩百萬元，劉課長 10/7 前送預算表"), _Backend
+
+    async def long_plan(_text):
+        return True, 300
+
+    monkeypatch.setattr(mm, "stream_map_notes", notes)
+    monkeypatch.setattr(mm, "_dual_map_available", lambda: False)
+    monkeypatch.setattr(job, "_summary_plan", long_plan)
+    job.result.empty_segs = old_empty
+    job.result.transcript = "。".join(f"第{i}個議題討論品保部明年預算與出貨安排，劉課長說明進度" for i in range(40)) + "。"
+
+    async def go():
+        await job.regenerate()
+        await _wait(job, 20.0)
+    asyncio.run(go())
+    assert len(n) >= 3 and job.status.state == expect
+    if expect == "error":
+        assert f"有 {empty} 段模型沒有寫出重點" in job.status.msg and _old_kept(job) and job.result.empty_segs == old_empty
+    else:
+        assert job.result.empty_segs == empty and len(job.saved) == 1
+
+
+def test_parts_summarised_while_recording_count_too(job):
+    """錄音中預先整理的段沒寫出重點也要記：不然錄完重新整理時，同一段會被當成這次才變差。"""
+    talk = "。".join(f"第{i}個議題討論品保部明年預算與出貨安排，劉課長說明進度" for i in range(20)) + "。"
+    prefix = talk[:300]
+    job._premap_notes, job._premap_prefix, job._premap_lang, job._premap_empty = ["- 第0個議題討論品保部"], prefix, "zh", 1
+    assert mm.premap_reusable(job._premap_notes, prefix, "zh", talk, "zh")
+
+    async def notes(_prompt, **_k):
+        return "- 預算：明年兩百萬元，劉課長 10/7 前送預算表", _Backend
+
+    async def go():
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(mm, "stream_map_notes", notes)
+            mp.setattr(mm, "_dual_map_available", lambda: False)
+            await job._generate_summary_llm(talk, job_id="m_2", plan=(True, 300))
+    asyncio.run(go())
+    assert job._empty_segs == 1
+    src = Path(mm.__file__).read_text(encoding="utf-8")
+    pre = src[src.index("錄音中預先整理第 {idx} 段失敗"):src.index("self._premap_notes.append(text)")]
+    assert pre.index("if not text:") < pre.index("self._premap_empty = ") < pre.index("keep_transcript=True")
+    assert "empty_segs=self._empty_segs," in src       # 第一次整理也存進結果
+
+
+class _Lines:
+    """假的 hailo-ollama 串流：照給的行送，送完就斷。"""
+    status_code = 200
+
+    def __init__(self, lines):
+        self.lines = lines
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_a):
+        return False
+
+    async def aiter_lines(self):
+        for x in self.lines:
+            yield x
+
+
+@pytest.mark.parametrize("last_done,want", [(True, "完成"), (False, "斷")])
+def test_stream_without_the_end_marker_is_an_error(monkeypatch, last_done, want):
+    import json
+
+    import llm_backend as lb
+    lines = [json.dumps({"message": {"content": t}, "done": False}) for t in ("## 摘要", "\n- 預算")]
+    if last_done:       # 寫到 num_predict 上限也有 done (.228 實測 done_reason=length)
+        lines.append(json.dumps({"message": {"content": ""}, "done": True, "done_reason": "length"}))
+
+    class Client:
+        def __init__(self, **_k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return False
+
+        def stream(self, *_a, **_k):
+            return _Lines(lines)
+
+    monkeypatch.setattr(lb.httpx, "AsyncClient", Client)
+    monkeypatch.setattr(lb, "backends_in_order", lambda: [lb.CPU_BACKEND])
+
+    async def go():
+        got = []
+        try:
+            async for tok, _done, _b in lb.aiter_chat_stream("x"):
+                got.append(tok)
+        except LLMError as e:
+            return "".join(got), "斷" if "結束記號" in str(e) else str(e)
+        return "".join(got), "完成"
+    assert asyncio.run(go()) == ("## 摘要\n- 預算", want)
+
+
+# ---------- 取消的時機 (Mac P264 低) ----------
+def test_cancel_while_waiting_for_the_old_job_stops_the_new_regenerate(job, monkeypatch):
+    """重新整理 → 取消 (狀態已是 done、舊工作還在收尾) → 再按重新整理 → 等的時候又按取消：這次就不開始。"""
+    async def go():
+        async def slow_stop():
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                await asyncio.sleep(0.15)
+
+        job.job_owner = {"action": "regenerate", "name": "甲"}
+        job.status = mm.JobStatus(state="processing", job="m_1")
+        job._current_task = asyncio.create_task(slow_stop())
+        await asyncio.sleep(0)
+        await job.cancel_current_job()
+        assert job.status.state == "done"
+        again = asyncio.create_task(job.regenerate())
+        await asyncio.sleep(0.03)
+        await job.cancel_current_job()
+        with pytest.raises(mm.JobBusyError, match="已取消"):
+            await again
+        await asyncio.sleep(0.05)
+        assert job.status.state == "done" and _old_kept(job)
+        await job.regenerate()                # 之後再按就正常
+        await _wait(job)
+        assert job.status.state == "done" and len(job.saved) == 1
+    asyncio.run(go())
+
+
+def test_cancelling_twice_keeps_the_meeting_on_screen(job):
+    async def go():
+        await job.regenerate()
+        await asyncio.sleep(0.02)
+        await job.cancel_current_job(by="乙")
+        assert (await job.cancel_current_job(by="甲"))["status"] == "ignored"
+        assert (job.status.state, job.status.job) == ("done", "m_1") and _old_kept(job)
+    asyncio.run(go())
+
+
+def test_status_carries_the_version_of_the_minutes(job):
+    """沒看到「整理中」的網頁 (手機休眠) 靠 result_rev 知道紀要換了。"""
+    before = job.status_payload()["result_rev"]
+    assert before == job.status_payload()["result_rev"] != 0
+    job.result.markdown = "# 新紀要"
+    assert job.status_payload()["result_rev"] != before
+    job.result = None
+    assert job.status_payload()["result_rev"] == 0
+    body = re.search(r"async function handleStatusUpdate\(st\) \{.*?\n\}", UI, re.S).group(0)
+    assert body.index("const seenRev = ") < body.index("lastStatus = st;") < body.index("if (st.result_rev !== seenRev) lastJob = null;") \
+        < body.index("st.job !== lastJob")
+
+
+def test_page_drops_the_translation_of_replaced_minutes():
+    body = re.search(r"async function loadResult\(\) \{.*?\n\}", UI, re.S).group(0)
+    assert body.index("const before = ") < body.index("result = await api(API.result)") < body.index("before !== result.markdown") < body.index("el.enBox.hidden = true")
+
+
 def test_page_leaves_processing_and_restores_old_minutes():
     body = re.search(r"async function handleStatusUpdate\(st\) \{.*?\n\}", UI, re.S).group(0)
     assert body.index("if (st.state === 'processing') lastJob = null;") < body.index("st.job !== lastJob")

@@ -575,7 +575,8 @@ async def aiter_chat_stream(
                             yield tok, done, backend
                             if done:
                                 return
-                return
+                # 正常寫完、寫到 num_predict 上限最後都有 done (.228 hailo-ollama 12-25 實測)：沒有就是服務中途關掉連線，不當成寫完 (Mac P264 中1)
+                raise LLMError("串流沒有結束記號就斷了")
             except (httpx.HTTPError, ValueError, LLMError) as e:
                 last_err = e
                 if emitted:

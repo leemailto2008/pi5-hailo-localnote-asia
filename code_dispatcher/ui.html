@@ -1657,6 +1657,7 @@ function renderProgress(st) {
 
 async function handleStatusUpdate(st) {
   if (!st) return;
+  const seenRev = lastStatus ? lastStatus.result_rev : undefined;
   lastStatus = st;
   if (st.state === 'recording' && st.job) {
     // 別人開始了新的一場：清掉畫面上的上一場 (跟自己按開始一樣，照「新錄音清空舊內容」開關)；自己開始的在按鈕那裡已經清過
@@ -1697,6 +1698,7 @@ async function handleStatusUpdate(st) {
 
   // 重新整理紀要是同一場 (job 不變)：整理中先忘掉「讀過這場」，做完才會重讀，畫面和「複製紀要」才是新的那份 (12-24)
   if (st.state === 'processing') lastJob = null;
+  if (st.result_rev !== seenRev) lastJob = null;   // 整理時沒連線的網頁 (手機休眠) 沒看過 processing：盒子上那份換了也要重讀 (Mac P264 中2)
   if ((st.state === 'done' || st.state === 'completed') && st.job && st.job !== lastJob) {
     lastJob = st.job;
     await loadResult();
@@ -2586,8 +2588,14 @@ el.regenBtn.addEventListener('click', async () => {
 /* ---------- 紀要 ---------- */
 async function loadResult() {
   try {
+    const before = result && result.markdown;
     result = await api(API.result);
     renderMinutes(result);
+    if (before && before !== result.markdown) {   // 紀要換了：舊紀要的翻譯收起來 (Mac P264 低3)
+      el.enBox.hidden = true;
+      delete el.enBox.dataset.ready;
+      el.enBox.textContent = '—';
+    }
     el.copyBtn.disabled = !result.markdown;
     el.regenBtn.disabled = false; el.toEnBtn.disabled = false; el.toZhBtn.disabled = false;
     loadAudioWaveform(result?.job);
