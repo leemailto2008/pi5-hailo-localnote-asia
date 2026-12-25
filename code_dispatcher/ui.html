@@ -728,7 +728,7 @@ window.LN_CLIENT = (function () {
             <div style="display:flex;flex-direction:column;gap:12px;margin-top:10px">
               <div class="row pl-src" id="polishSrcRow">
                 <b>潤稿來源</b>
-                <label id="polishSrcRefineLabel"><input type="radio" name="polishSrc" value="refine" id="polishSrcRefine"> 高精度逐字稿（SenseVoice）</label>
+                <label id="polishSrcRefineLabel"><input type="radio" name="polishSrc" value="refine" id="polishSrcRefine"> 高精度逐字稿</label>
                 <label><input type="radio" name="polishSrc" value="live" id="polishSrcLive" checked> 完整逐字稿（即時 ASR）</label>
               </div>
               <div class="pl-legend" id="polishGlossaryNote" style="display:none">會議詞彙在「錄一段會議」卡片填寫，兩種潤稿都會用到。</div>
@@ -765,7 +765,7 @@ window.LN_CLIENT = (function () {
           </details>
 
           <details id="refineBox" hidden>
-            <summary>高精度逐字稿＋分說話人 (SenseVoice＋CAM++)</summary>
+            <summary>高精度逐字稿＋分說話人</summary>
             <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">
               <div class="row">
                 <button class="btn" id="refineBtn" disabled>重新辨識並分說話人</button>
@@ -1663,6 +1663,7 @@ function renderProgress(st) {
 
 async function handleStatusUpdate(st) {
   if (!st) return;
+  const seenRev = lastStatus ? lastStatus.result_rev : undefined;
   lastStatus = st;
   if (st.state === 'recording' && st.job) {
     // 別人開始了新的一場：清掉畫面上的上一場 (跟自己按開始一樣，照「新錄音清空舊內容」開關)；自己開始的在按鈕那裡已經清過
@@ -1701,9 +1702,25 @@ async function handleStatusUpdate(st) {
     renderStreamingMinutes(st.summary_stream);
   }
 
+  // 重新整理紀要是同一場 (job 不變)：整理中先忘掉「讀過這場」，做完才會重讀，畫面和「複製紀要」才是新的那份 (12-24)
+  if (st.state === 'processing') lastJob = null;
+  if (st.result_rev !== seenRev) lastJob = null;   // 整理時沒連線的網頁 (手機休眠) 沒看過 processing：盒子上那份換了也要重讀 (Mac P264 中2)
   if ((st.state === 'done' || st.state === 'completed') && st.job && st.job !== lastJob) {
     lastJob = st.job;
     await loadResult();
+  } else if (st.state === 'error' && st.job && st.job !== lastJob) {
+    lastJob = st.job;
+    await restoreMinutes(st.job);
+  }
+}
+
+// 重新整理失敗：盒子上的紀要沒有換，把畫面從寫到一半的換回原本那份 (錄音失敗時盒子上沒有這場的結果，不動畫面)
+async function restoreMinutes(job) {
+  try {
+    const r = await api(API.result);
+    if (r && r.job === job) await loadResult();
+  } catch (e) {
+    console.warn('restore minutes failed', e);
   }
 }
 
@@ -2563,6 +2580,7 @@ el.recBtn.addEventListener('click', async () => {
 });
 
 el.regenBtn.addEventListener('click', async () => {
+  const doneBefore = handledDoneJob;
   try {
     setState('processing');
     renderProgress({ state: 'processing', phase: 'summarize', progress: 5, eta: 5 });
@@ -2574,14 +2592,24 @@ el.regenBtn.addEventListener('click', async () => {
     }
   } catch (e) {
     toast('無法重新整理：' + e.message);
+    handledDoneJob = doneBefore;            // 沒有開始：不要跳「任務全數完成」(Mac P264 提醒1)
+    el.progress.hidden = true;              // 要不要再顯示由下面 poll 到的狀態決定 (做完 10 秒內再按，原本停在「AI 正提煉」)
+    clearTimeout(pollTimer);
+    poll();   // 沒有開始 (例如 409)：把畫面從「整理中」換回盒子現在的狀態
   }
 });
 
 /* ---------- 紀要 ---------- */
 async function loadResult() {
   try {
+    const before = result && result.markdown;
     result = await api(API.result);
     renderMinutes(result);
+    if (before && before !== result.markdown) {   // 紀要換了：舊紀要的翻譯收起來 (Mac P264 低3)
+      el.enBox.hidden = true;
+      delete el.enBox.dataset.ready;
+      el.enBox.textContent = '—';
+    }
     el.copyBtn.disabled = !result.markdown;
     el.regenBtn.disabled = false; el.toEnBtn.disabled = false; el.toZhBtn.disabled = false;
     loadAudioWaveform(result?.job);
@@ -2952,7 +2980,7 @@ function clearPolishZone(z) {
 // 潤稿來源：有高精度逐字稿時預設用它（11-11 量測：SenseVoice 稿 CER 比即時稿低 4–8 個百分點，小模型從錯很多的稿猜不回原意）；
 // 使用者自己點過就照他選的。
 let polishSrcTouched = false;
-const POLISH_SRC_LABEL = { refine: '高精度逐字稿（SenseVoice）', live: '完整逐字稿（即時 ASR）' };
+const POLISH_SRC_LABEL = { refine: '高精度逐字稿', live: '完整逐字稿（即時 ASR）' };
 // 卡片 (<details>) 收合時 innerText 會回傳空字串（11-11 Playwright 實測），所以不能用 innerText 判斷「有沒有逐字稿」或取潤稿來源。
 // 改從 DOM 取字：<br> 換回換行、拿掉打字游標，結果和展開時的 innerText 相同。
 function plainText(node) {
@@ -3170,7 +3198,7 @@ let refineBusy = false;
 let refineUnavailable = null;
 // 開頁時已完成的結果：要等逐字稿載入後才顯示，否則下面「沒有逐字稿就清空」會把它清掉（11-11 Playwright 實測開頁看不到結果）。
 let pendingRefine = null;
-const REFINE_PHASE = { load: '解碼錄音', asr: 'SenseVoice 辨識', diarize: '分說話人', fix: '修同音字（會議詞彙＋MacBERT）' };
+const REFINE_PHASE = { load: '解碼錄音', asr: '語音辨識', diarize: '分說話人', fix: '修同音字（會議詞彙＋MacBERT）' };
 function syncRefineBox() {
   const has = !!transcriptPlainText();
   const refineOff = refineAsr === REFINE_OFF;   // 設定把高精度逐字稿關了 (12-08)：不自動做，按鈕也不能按

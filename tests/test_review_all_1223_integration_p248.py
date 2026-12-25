@@ -416,11 +416,12 @@ def test_s3_restore_leaves_foreign_inserts(F):
 
 def test_s3_restore_order_after_post_process():
     """紀要：post_process_minutes → restore_tai → 外語條目翻英文 → localize (meeting_minutes 兩處)；潤稿：每段修正後寫回。"""
-    for anchor in ("raw_markdown = post_process_minutes(raw_markdown, transcript)\n",
-                   "raw_markdown = post_process_minutes(await self._generate_summary_llm(transcript, job_id=job_id), transcript)\n"):
-        i = MM_SRC.index(anchor) + len(anchor)
-        nxt = MM_SRC[i:i + 200].lstrip()
-        assert nxt.startswith("raw_markdown = restore_glossary_tai(raw_markdown)"), nxt[:80]
+    # 12-25：重新整理也分成「產生 → 看有沒有失敗 → 後處理」，和錄完整理同一行寫法 (兩處都要緊接著寫回)
+    anchor = "raw_markdown = post_process_minutes(raw_markdown, transcript)\n"
+    parts = MM_SRC.split(anchor)
+    assert len(parts) == 3
+    for nxt in parts[1:]:
+        assert nxt.lstrip().startswith("raw_markdown = restore_glossary_tai(raw_markdown)"), nxt[:120]
     tp_src = (T.CD / "transcript_polish.py").read_text(encoding="utf-8")
     assert "new_chunk = restore_glossary_tai(new_chunk, terms)" in tp_src
 

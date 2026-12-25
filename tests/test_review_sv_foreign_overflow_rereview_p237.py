@@ -686,13 +686,22 @@ def _assigns(fn_name, attr):
 
 def test_p4_token_set_and_reset_static():
     """_cancellation_token：__init__ 和 start_record 換新的 asyncio.Event；只有 cancel_current_job 會 set (同一步也 cancel 整個
-    pipeline task)；沒有 clear。start_record 在 create_task(_pipeline_worker) 之前換 → 下一場開錄一定是新的、沒 set 的。"""
+    pipeline task)；沒有 clear。start_record 在 create_task(_pipeline_worker) 之前換 → 下一場開錄一定是新的、沒 set 的。
+    12-25：regenerate 也換 (取消過一次之後，旗標一直設著，重新整理寫第一個字就停)。補比對讀的是當下的旗標，所以
+    一定先等舊工作停下 (_old_job_stopped)、停不下來就不開始，才換；兩個旗標一起換，等完到換好之間沒有別的 await。"""
     rows = _assigns(None, "_cancellation_token")
     assert sorted((f, v) for f, _, v in rows) == [("__init__", "asyncio.Event()"), ("cancel_current_job", "set"),
-                                                  ("start_record", "asyncio.Event()")]
+                                                  ("regenerate", "asyncio.Event()"), ("start_record", "asyncio.Event()")]
+    assert sorted((f, v) for f, _, v in _assigns(None, "_thread_cancellation_token")) == [
+        ("__init__", "threading.Event()"), ("cancel_current_job", "set"), ("regenerate", "threading.Event()"),
+        ("start_record", "threading.Event()"), ("transcribe_region", "threading.Event()")]
     src = T.MM_SRC
     sr = src[src.index("    async def start_record("):src.index("    async def _pipeline_worker(")]
     assert sr.index("self._cancellation_token = asyncio.Event()") < sr.index("asyncio.create_task(self._pipeline_worker(")
+    rg = src[src.index("    async def regenerate("):src.index("        async def _regen_worker():")]
+    i_wait, i_stop, i_new = (rg.index(x) for x in ("await self._old_job_stopped()", "if not stopped:", "self._cancellation_token = asyncio.Event()"))
+    assert i_wait < i_stop < i_new < rg.index("self._thread_cancellation_token = threading.Event()")
+    assert "await " not in rg[i_wait + 6:]
     cc = src[src.index("    async def cancel_current_job("):src.index("    def _warm_live_asr(")]
     assert cc.index("self._cancellation_token.set()") < cc.index("self._current_task.cancel()")
     assert "await " not in cc[cc.index("self._cancellation_token.set()"):cc.index("self._current_task.cancel()")]
