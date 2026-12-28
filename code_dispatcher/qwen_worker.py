@@ -48,7 +48,7 @@ SLICE_TIMEOUT_BASE_S = 60.0
 SLICE_TIMEOUT_PER_AUDIO_S = 6.0
 # 語音語系 (asr_language) → qwen_asr --list-languages 的名稱；auto＝不指定 (模型自己判斷)
 LANG_NAMES = {"zh": "Chinese", "yue": "Cantonese", "en": "English", "ja": "Japanese", "ko": "Korean",
-              "fr": "French", "es": "Spanish", "ms": "Malay", "ar": "Arabic"}
+              "fr": "French", "es": "Spanish", "pt": "Portuguese", "it": "Italian", "de": "German", "ms": "Malay", "ar": "Arabic"}
 LIVE_POST_LABEL = "OpenCC s2twp＋台灣用字修正"
 
 
@@ -294,7 +294,7 @@ class QwenWorker:
                 _log(f"[QwenWorker] warm up failed: {e}")
 
     def transcribe(self, audio: Any, engine: str, language: str = "auto") -> Dict[str, Any]:
-        """audio：16 kHz 單聲道 (float32 −1～1 或 int16)；language：語音語系 (auto／zh／yue／en／ja／ko／fr／es／ms／ar)。
+        """audio：16 kHz 單聲道 (float32 −1～1 或 int16)；language：語音語系 (auto／zh／yue／en／ja／ko／fr／es／pt／it／de／ms／ar)。
         回傳 {"text" (已轉台灣繁體), "raw_text" (模型原始輸出), "inference_time_ms", "engine", "lang_sent" (實際送的語言名稱，空＝自動)}；
         失敗 raise RuntimeError。指定語言而 VAD 找不到語音的片改用自動偵測送 (見檔頭)。"""
         pcm = to_pcm16(audio)

@@ -4,6 +4,11 @@ from summary_utils import (SECTION_MISSING_NOTE, assemble_long_minutes, clean_su
                            extract_todos, keep_alive_plan, split_transcript, split_with_recap, summary_limits)
 
 
+# 台灣用字修正 (含「臺→台」) 只在有 OpenCC 時套用 (to_taiwan_traditional 沒有 OpenCC 就回原文)：PC／Mac 沒裝 → 期望照原文「臺」
+import importlib.util as _ilu
+TAI = "台" if _ilu.find_spec("opencc") is not None else "臺"
+
+
 def test_removes_duplicate_rows_and_caps_bullets():
     md = ("## 摘要\n- a\n- b\n\n## 待辦\n| 事項 | 負責人 | 時間 |\n|---|---|---|\n| x | y | z |\n| x | y | z |\n\n"
           "## 決議\n- d1\n- d2\n- d1\n- d3\n- d4\n- d5")
@@ -212,7 +217,7 @@ def test_summary_table_becomes_bullets_and_empty_rows_are_dropped():
     assert "| | |" not in md and "| 送預算表 | 劉課長 | 10月7日 |" in md and "|---|---|---|" in md
     rows = "".join(f"| {i}. 議題{i} | {i}0臺 | 3.28L | - | - |\n" for i in range(1, 8))
     md7 = clean_summary_markdown("## 摘要\n| 議題 | 關鍵數字 | 日期 | 金額 | 人名 |\n|---|---|---|---|---|\n" + rows)
-    assert md7.count("\n- ") == 7 and "- 議題7：70臺，3.28L" in md7      # 表格轉條列不受 5 點限制、不去「3.28」的小數點
+    assert md7.count("\n- ") == 7 and "- 議題7：70" + TAI + "，3.28L" in md7      # 表格轉條列不受 5 點限制、不去「3.28」的小數點
     dec = clean_summary_markdown("## 摘要\n- 甲\n\n## 決議\n|---|---|---|\n| 產線加開一站檢查 | - | - |\n| 11月28日前完成報到 | - | - |\n\n- 無")
     assert dec.endswith("## 決議\n- 產線加開一站檢查\n- 11月28日前完成報到")                 # 決議段的表格也改條列，多餘的「- 無」拿掉
     dup = clean_summary_markdown("## 摘要\n| 議題 | 數字 |\n|---|---|\n| 產線加開檢查 | - |\n| 產線加開檢查 | 無 |\n| 品質 | 18件 |")
@@ -514,7 +519,7 @@ def test_long_minutes_never_repeat_a_decision_in_the_summary():
     md = assemble_long_minutes(chunks, max_summary=5, tail_lines=2)
     lines = [l for l in md.splitlines() if l.startswith("- ")]
     assert len(lines) == len(set(lines))                     # e2e 的 duplicate_lines = 0
-    assert md.count("決議先簽60臺試單") == 1 and "- 預算：明年預算200萬元" in md     # 總結與前段的同一條決議只留一條
+    assert md.count("決議先簽60" + TAI + "試單") == 1 and "- 預算：明年預算200萬元" in md     # 總結與前段的同一條決議只留一條
     only = assemble_long_minutes(["- 決議：維持原價"])             # 全部都是決議時，摘要仍保留
     assert only.split("## 待辦")[0].count("維持原價") == 1
 
@@ -880,7 +885,7 @@ def test_clean_summary_drops_prompt_label_echo():
     out = clean_summary_markdown(md)
     assert "- 供應商星光材料電源晶片交期延至10月10日\n" in out
     assert "- 新版ERP系統正式切換定於2月3日，負責人：李協理\n" in out
-    assert "- 訂單先簽60臺試單，王經理\n" in out      # 是「姓＋職稱」且前面沒寫過：留名字，欄位名稱拿掉
+    assert "- 訂單先簽60" + TAI + "試單，王經理\n" in out      # 是「姓＋職稱」且前面沒寫過：留名字，欄位名稱拿掉
 
 
 def test_merge_recap_moves_known_todo_out_of_decisions():
@@ -936,13 +941,13 @@ def test_assemble_long_minutes_prefers_recap_and_body_todos():
     assert "| 回覆華新 | 林主任 | 週三 |" in table                  # 結尾總結的待辦一定在
     assert "| 完成全員複訓 | 許經理 | 8月15日前 |" in table and "| 提出改善報告 | 劉課長 | 9月15日前 |" in table
     assert table.count("劉課長") == 1                                 # 筆記裡同一件事不重複
-    assert "- 訂單方面，決議是先簽五十臺試單\n" in out + "\n"          # 待辦半句已在表上
+    assert "- 訂單方面，決議是先簽五十" + TAI + "試單\n" in out + "\n"          # 待辦半句已在表上
     assert summary_utils.assemble_long_minutes(notes, max_todos=4) == summary_utils.assemble_long_minutes(notes, max_todos=4, body_todos=[])
 
 
 def test_decision_label_prefix_removed():
     out = clean_summary_markdown("## 摘要\n- 招募面試\n\n## 決議\n- 決議：8月26日前完成報到\n- 決定是先簽60臺")
-    assert "- 8月26日前完成報到" in out and "- 決定是先簽60臺" in out
+    assert "- 8月26日前完成報到" in out and "- 決定是先簽60" + TAI in out
 
 
 def test_hand_over_item_starts_after_please():

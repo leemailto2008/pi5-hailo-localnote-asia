@@ -41,7 +41,7 @@ def case_specs(minutes, en, fixtures_dir, data_dir):
             meta = json.load(f)
         mins = float(meta["minutes"])
         lang_name = {"en": "英文", "fr": "法文", "ja": "日文", "es": "西班牙文", "ar": "阿拉伯文", "ms": "馬來文",
-                     "yue": "粵語", "ko": "韓文"}.get(meta.get("lang", "en"), meta.get("lang", ""))
+                     "yue": "粵語", "ko": "韓文", "pt": "葡萄牙文", "it": "義大利文", "de": "德文"}.get(meta.get("lang", "en"), meta.get("lang", ""))
         specs.append({"label": name, "title": f"{lang_name} {name}", "minutes": mins,
                       "fixture": fx, "wav": os.path.join(data_dir, f"meeting_{name}.wav")})
     return specs
@@ -117,9 +117,10 @@ def main():
     ap.add_argument("--minutes", nargs="+", type=float, default=None, help="數字長度案例；只給 --en 時不預設跑 1 3")
     ap.add_argument("--en", nargs="+", default=[], choices=["en_short", "en_long", "en_10min", "en_30min", "en_60min",
                                                             "fr_short", "ja_short", "es_short", "ar_short", "ms_short", "yue_short", "ko_short",
+                                                            "pt_short", "it_short", "de_short",
                                                             "yue_talk"],
                     help="外語測試會議 (英文 en_short／en_long；12-06 起英文長會議 en_<分>min (meeting_gen_en)；"
-                         "12-02 起 en_short 的翻譯版：法 fr_short、日 ja_short、西 es_short、阿 ar_short、馬來 ms_short、粵 yue_short、韓 ko_short；另一場口語粵語 yue_talk)")
+                         "12-02 起 en_short 的翻譯版：法 fr_short、日 ja_short、西 es_short、阿 ar_short、馬來 ms_short、粵 yue_short、韓 ko_short、葡 pt_short、義 it_short、德 de_short；另一場口語粵語 yue_talk)")
     ap.add_argument("--data", default=os.environ.get("LN_E2E_DATA", "/home/pi/ln_e2e/data"), help="測試 WAV 目錄")
     ap.add_argument("--fixtures", default=os.path.join(HERE, "fixtures"))
     ap.add_argument("--thresholds", default=os.path.join(HERE, "thresholds.json"))

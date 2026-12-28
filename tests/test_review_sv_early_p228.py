@@ -190,6 +190,12 @@ def _end_retro_code():
             if not isinstance(body, list):
                 continue
             for i, st in enumerate(body):
+                if isinstance(st, ast.Assign) and any(getattr(t, "id", "") == "n_gap" for t in st.targets):
+                    # 12-21 R4 提案：錄完先插回底噪片 (n_gap 和下一個 if，P232 低2 起放在存檔前)、再補換 (n_retro 和下一個 if)，兩段分開抽
+                    k = next(j for j in range(i, len(body)) if isinstance(body[j], ast.Assign)
+                             and any(getattr(t, "id", "") == "n_retro" for t in body[j].targets))
+                    return compile(_seg(body[i]) + _seg(body[i + 1]) + _seg(body[k]) + _seg(body[k + 1]),
+                                   "<meeting_minutes end retro>", "exec")
                 if isinstance(st, ast.Assign) and any(getattr(t, "id", "") == "n_retro" for t in st.targets):
                     return compile(_seg(st) + _seg(body[i + 1]), "<meeting_minutes end retro>", "exec")
     raise AssertionError("找不到錄完補換")
@@ -216,7 +222,8 @@ def _run_meeting(m, monkeypatch, kinds, times=None, step=8.0, mode="new", tail_f
 
     ns = {"lang_guard": guard, "foreign_retro_done": [False], "live_segments": [], "live_seg_recs": [], "curr_preview": "",
           "asr_lang": "auto", "retro_foreign_segments": retro, "clean_live_segment": su.clean_live_segment,
-          "live_join_sep": su.live_join_sep, "print": lambda *a, **k: None}
+          "live_join_sep": su.live_join_sep, "print": lambda *a, **k: None,
+          "insert_foreign_gaps": getattr(g, "insert_foreign_gaps", lambda *a, **k: 0), "live_gap_recs": []}
     early = _early_retro_code()
     segs, recs, slices, previews, per_slice, outs = ns["live_segments"], ns["live_seg_recs"], [], [], [], []
     early_at = None
@@ -244,8 +251,10 @@ def _run_meeting(m, monkeypatch, kinds, times=None, step=8.0, mode="new", tail_f
                     live_rec["use"] = "whisper"
             elif sv_res.get("probe_deferred"):
                 sv_res["_rec"] = live_rec
+        clean_t = su.clean_live_segment(text.strip().replace("�", ""), "auto") if text and text.strip() else ""
+        if not (clean_t and clean_t not in ("-", ",", "，", "。", "、")) and live_rec.get("src") == "sv":
+            ns["live_gap_recs"].append((len(segs), live_rec))   # 12-21 R4 提案：照 meeting_minutes 記 SenseVoice 沒出字的片
         if text and text.strip():
-            clean_t = su.clean_live_segment(text.strip().replace("�", ""), "auto")
             if clean_t and clean_t not in ("-", ",", "，", "。", "、"):
                 segs.append(clean_t)
                 recs.append(live_rec)
@@ -375,14 +384,17 @@ def test_i1_mislabeled_english_votes_foreign_and_lowers_bar(m, monkeypatch, head
 
 @pytest.mark.parametrize("first", ["ko_noise_es", "ja_noise_es", "en_noise_es"], ids=["ko", "ja", "en"])
 def test_i2_noise_slice_backfilled_but_dropped_from_live(m, monkeypatch, first):
-    """西文會議第一片 SenseVoice 標 ko／ja／en 但輸出被當底噪 (sv_is_noise) → 不進 live_segments／live_seg_recs。
-    之後補比對時這片拿到 Whisper 文字 (寫回 live_asr_slices 那筆)，錄音中、錄完的補換都只看 live_seg_recs → 即時稿掉這一句；
-    高精度稿 refine_whisper_choices 會選到這片 (apply_whisper_choices「底噪過濾掉的片也補回」)。"""
+    """西文會議第一片 SenseVoice 標 ko／ja／en 但輸出被當底噪 (sv_is_noise) → 錄音中不進 live_segments／live_seg_recs。
+    之後補比對時這片拿到 Whisper 文字 (寫回 live_asr_slices 那筆)。12-21 R4 提案 (insert_foreign_gaps)：錄完是外語會議 →
+    照記下的位置 (第 0 段) 插回 Whisper 的字 (原本即時稿掉這一句)；錄音中的預覽照舊沒有 (錄音中不插)。
+    高精度稿 refine_whisper_choices 照樣選到這片。"""
     run = _run_meeting(m, monkeypatch, [first] + ["en_es"] * 4)
     assert run.slices[0].get("wtext") == ES_WH                  # 補比對有做
-    assert run.slices[0] not in run.recs                         # 但沒有段落
-    assert len(run.segs) == 4 and run.segs == [ES_WH] * 4        # 即時稿只有後 4 片 (第一句掉了)
-    assert 0 in run.refine                                       # 高精度稿補得回來
+    assert run.slices[0] in run.recs and run.recs[0] is run.slices[0]
+    assert len(run.segs) == 5 and run.segs == [ES_WH] * 5        # 錄完插回第一句
+    assert run.slices[0].get("use") == "whisper"
+    assert run.live_segs == [ES_WH] * 4                          # 錄音中 (錄完補換前) 還沒有那句：錄完才插
+    assert 0 in run.refine                                       # 高精度稿也補得回來
 
 
 # =====================================================================================================================

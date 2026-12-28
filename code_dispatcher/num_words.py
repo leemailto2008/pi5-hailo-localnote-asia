@@ -56,7 +56,7 @@ def _mask_singles(text: str, is_num, singles, always=(), connectors=()):
             nxt = words[k + 1].group(0) if k + 1 < len(words) and not text[m.end():words[k + 1].start()].strip(" ") else None
             prev2 = (words[k - 2].group(0) if k > 1 and prev is not None
                      and not text[words[k - 2].end():words[k - 1].start()].strip(" ") else None)
-            in_number = prev is not None and (is_num(prev) or (prev in connectors and w in ("un", "une", "uno", "una")
+            in_number = prev is not None and (is_num(prev) or (prev in connectors and w in ("un", "une", "uno", "una", "um", "uma")
                                                                 and prev2 is not None and is_num(prev2)))
             hit = not (in_number or (nxt is not None and is_num(nxt)))
         else:

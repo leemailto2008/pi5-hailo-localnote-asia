@@ -94,7 +94,7 @@ def test_mixed_cjk_int():
     ("Hay treinta y dos personas inscritas.", "es"), ("Hay muchas personas inscritas en la lista.", "es"),
     ("Kami ada satu masalah dengan pembekal.", "ms"), ("三十二人が登録しました。", "ja"), ("삼십이 명이 등록했습니다.", "ko"),
     ("We need thirty seats for the training.", None), ("我們需要三十個座位。", None), ("Next topic.", None),
-    ("Wir haben eine Million Euro.", None), ("هناك دورة في مهارات العرض", None),
+    ("Wir haben eine Million Euro.", "de"), ("Wij hebben een miljoen euro.", None), ("هناك دورة في مهارات العرض", None),
 ])
 def test_foreign_source_lang(src, want):
     assert tt.foreign_source_lang(src) == want

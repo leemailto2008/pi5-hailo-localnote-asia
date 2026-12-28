@@ -70,6 +70,9 @@ MATRIX = {
     ("M", "whisper", "ko"): ('whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:3-7/3-7:7'),
     ("M", "whisper", "fr"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
     ("M", "whisper", "es"): ('whisper:3-7/3-7:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:no', 'whisper:3-7/3-7:7'),
+    ("M", "whisper", "pt"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
+    ("M", "whisper", "it"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
+    ("M", "whisper", "de"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
     ("M", "whisper", "ms"): ('whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:3-7/3-7:7'),
     ("M", "whisper", "ar"): ('whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:3-7/3-7:7'),
     ("M", "sensevoice", "auto"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
@@ -77,11 +80,14 @@ MATRIX = {
     ("M", "sensevoice", "yue"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
     ("M", "sensevoice", "en"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
     ("M", "sensevoice", "ja"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
-    ("M", "sensevoice", "ko"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
-    ("M", "sensevoice", "fr"): ('whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:7'),
-    ("M", "sensevoice", "es"): ('whisper:3-7/3-7:7', 'whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:no', 'whisper:3-7/3-7:7'),
+    ("M", "sensevoice", "ko"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06 (12-22 P235 中1：原本 Whisper)
+    ("M", "sensevoice", "fr"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06
+    ("M", "sensevoice", "es"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06
+    ("M", "sensevoice", "pt"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06 (12-24)
+    ("M", "sensevoice", "it"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06 (12-24)
+    ("M", "sensevoice", "de"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06 (12-24)
     ("M", "sensevoice", "ms"): ('whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7', 'whisper:5-7/4-9.5:no', 'whisper:3-7/3-7:7'),
-    ("M", "sensevoice", "ar"): ('whisper:3-7/3-7:7', 'whisper:5-7/4-9.5:7', 'whisper:3-7/3-7:7', 'whisper:3-7/3-7:7'),
+    ("M", "sensevoice", "ar"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06
     ("M", "qwen06", "auto"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("M", "qwen06", "zh"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("M", "qwen06", "yue"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
@@ -90,6 +96,9 @@ MATRIX = {
     ("M", "qwen06", "ko"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("M", "qwen06", "fr"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("M", "qwen06", "es"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
+    ("M", "qwen06", "pt"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
+    ("M", "qwen06", "it"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
+    ("M", "qwen06", "de"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("M", "qwen06", "ms"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("M", "qwen06", "ar"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("M", "qwen17", "auto"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
@@ -100,6 +109,9 @@ MATRIX = {
     ("M", "qwen17", "ko"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
     ("M", "qwen17", "fr"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
     ("M", "qwen17", "es"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
+    ("M", "qwen17", "pt"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
+    ("M", "qwen17", "it"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
+    ("M", "qwen17", "de"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
     ("M", "qwen17", "ms"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
     ("M", "qwen17", "ar"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
     ("S", "whisper", "auto"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
@@ -110,6 +122,9 @@ MATRIX = {
     ("S", "whisper", "ko"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
     ("S", "whisper", "fr"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
     ("S", "whisper", "es"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
+    ("S", "whisper", "pt"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
+    ("S", "whisper", "it"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
+    ("S", "whisper", "de"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
     ("S", "whisper", "ms"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
     ("S", "whisper", "ar"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
     ("S", "sensevoice", "auto"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
@@ -117,11 +132,14 @@ MATRIX = {
     ("S", "sensevoice", "yue"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
     ("S", "sensevoice", "en"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
     ("S", "sensevoice", "ja"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
-    ("S", "sensevoice", "ko"): ('sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-', 'sensevoice:5-7/4-9.5:-'),
-    ("S", "sensevoice", "fr"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
-    ("S", "sensevoice", "es"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
+    ("S", "sensevoice", "ko"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06 (12-22 P235 中1：原本 Whisper)
+    ("S", "sensevoice", "fr"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06
+    ("S", "sensevoice", "es"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06
+    ("S", "sensevoice", "pt"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06 (12-24)
+    ("S", "sensevoice", "it"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06 (12-24)
+    ("S", "sensevoice", "de"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06 (12-24)
     ("S", "sensevoice", "ms"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
-    ("S", "sensevoice", "ar"): ('whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no', 'whisper:5-7/4-9.5:no'),
+    ("S", "sensevoice", "ar"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),   # 依語系預設＝選 qwen06
     ("S", "qwen06", "auto"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("S", "qwen06", "zh"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("S", "qwen06", "yue"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
@@ -130,6 +148,9 @@ MATRIX = {
     ("S", "qwen06", "ko"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("S", "qwen06", "fr"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("S", "qwen06", "es"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
+    ("S", "qwen06", "pt"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
+    ("S", "qwen06", "it"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
+    ("S", "qwen06", "de"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("S", "qwen06", "ms"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("S", "qwen06", "ar"): ('qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-', 'qwen06:5-7/4-9.5:-'),
     ("S", "qwen17", "auto"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
@@ -140,6 +161,9 @@ MATRIX = {
     ("S", "qwen17", "ko"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
     ("S", "qwen17", "fr"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
     ("S", "qwen17", "es"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
+    ("S", "qwen17", "pt"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
+    ("S", "qwen17", "it"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
+    ("S", "qwen17", "de"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
     ("S", "qwen17", "ms"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
     ("S", "qwen17", "ar"): ('qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-', 'qwen17:5-7/4-9.5:-'),
 }
@@ -157,8 +181,8 @@ def test_matrix_row(key):
 
 def test_matrix_covers_every_engine_language_and_model():
     assert {k[1] for k in MATRIX} == {"whisper", "sensevoice", "qwen06", "qwen17"}
-    assert {k[2] for k in MATRIX} == set(LANGS) and len(LANGS) == 10
-    assert len(MATRIX) == 2 * 4 * 10
+    assert {k[2] for k in MATRIX} == set(LANGS) and len(LANGS) == 13       # 12-24 加葡、義、德 (切法還沒量，每格同法文的預設)
+    assert len(MATRIX) == 2 * 4 * 13
 
 
 # ---- 回退：預期的引擎這台／這個收音用不了 → Whisper。切片長度仍看「預期的引擎」(live_expected)，不是最後用的引擎 ----
@@ -171,11 +195,13 @@ FALLBACK = {
     ("sensevoice", "en", "bt", "sv_on_bt=False"): "whisper:5-7/4-9.5:no",
     ("qwen06", "zh", "bt", "qwen_available=False"): "whisper:3-7/3-7:7",
     ("qwen17", "en", "null", "qwen_available=False"): "whisper:5-7/4-9.5:no",
-    ("sensevoice", "fr", "bt", "sv_on_bt=True"): "whisper:5-7/4-9.5:no",       # 語系不支援 → 預期就是 whisper：bluez＋外語 → 不切
+    ("sensevoice", "fr", "bt", "sv_on_bt=True"): "qwen06:5-7/4-9.5:-",         # 依語系預設：選 SenseVoice＋法文＝Qwen0.6B
+    ("sensevoice", "ms", "bt", "sv_on_bt=True"): "whisper:5-7/4-9.5:no",       # 語系不支援 (表上沒有) → 預期就是 whisper：bluez＋外語 → 不切
     ("whisper", "zh", "bt", "sv_on_bt=False"): "whisper:3-7/3-7:7",             # 對照：直接選 Whisper 才有 3–7 s
     # 12-11：藍牙＋日／韓／粵 也 3–7 s (LIVE_CHUNK_LANGS_BT；母帶重放 C 4–9.5 不切 最差)；回退到 Whisper 一樣
     ("sensevoice", "ja", "bt", "sv_on_bt=False"): "whisper:3-7/3-7:7",
-    ("sensevoice", "ko", "bt", "sv_on_bt=False"): "whisper:3-7/3-7:7",
+    ("sensevoice", "ko", "bt", "sv_on_bt=False"): "qwen06:5-7/4-9.5:-",       # 依語系預設 Qwen0.6B：PI5_LIVE_SV_ON_BT 只管 SenseVoice
+    ("sensevoice", "ko", "bt", "qwen_available=False"): "whisper:3-7/3-7:7",   # 這台沒裝 Qwen → Whisper (藍牙韓文 3–7 s)
     ("sensevoice", "yue", "usb", "sv_available=False"): "whisper:5-7/4-9.5:7",   # USB 只有中文改 3–7 s
 }
 
@@ -238,9 +264,9 @@ def test_qwen_no_speech_only_for_fixed_language():
 
 
 def test_whisper_decode_language_table():
-    assert [al.whisper_language(l) for l in LANGS] == [None, "zh", "zh", "en", "ja", "ko", "fr", "es", "id", "ar"]
+    assert [al.whisper_language(l) for l in LANGS] == [None, "zh", "zh", "en", "ja", "ko", "fr", "es", "pt", "it", "de", "id", "ar"]
     assert al.SV_SUPPORTED == frozenset({"auto", "zh", "yue", "en", "ja", "ko"})
-    assert [al.sv_language(l) for l in LANGS] == ["auto", "zh", "yue", "en", "ja", "ko", "auto", "auto", "auto", "auto"]
+    assert [al.sv_language(l) for l in LANGS] == ["auto", "zh", "yue", "en", "ja", "ko"] + ["auto"] * 7
 
 
 # ---- 原始碼裡寫死的規則 (切片迴圈在 async 的錄音函式裡，沒辦法單獨呼叫，改用原始碼檢查) ----

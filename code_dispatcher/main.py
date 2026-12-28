@@ -1548,10 +1548,12 @@ def _asr_engine_options() -> List[Dict[str, Any]]:
 
 def _live_asr_config() -> Dict[str, Any]:
     from voice_pipeline import LIVE_SV_ON_BT, load_live_asr_preference
+    from asr_language import SV_LANG_ENGINE
     import refine_transcript
     from npu_share import npu_models
     return {"engine": load_live_asr_preference(), "sensevoice_unavailable": refine_transcript.check_available(),
             "sensevoice_on_bluetooth": LIVE_SV_ON_BT, "npu": npu_models(),
+            "sv_lang_engine": dict(SV_LANG_ENGINE),   # 選 SenseVoice 時這些語系改用表上的引擎 (網頁提示用)
             "engines": _asr_engine_options(), "refine_engine": refine_transcript.load_refine_asr_setting(),   # 關閉時 "off"
             "refine_language": refine_transcript.load_refine_asr_language()}
 
@@ -1589,7 +1591,7 @@ async def set_live_asr_config(req: LiveAsrRequest, request: Request) -> Dict[str
 class RefineAsrRequest(BaseModel):
     engine: Optional[str] = Field(None, description="高精度逐字稿的辨識引擎：sensevoice (預設)／qwen06／qwen17 (Qwen3-ASR，CPU)／whisper (Hailo Whisper 即時稿文字)；"
                                                     "off＝關閉高精度逐字稿 (只用即時逐字稿：不分說話人、不自動修同音字)")
-    language: Optional[str] = Field(None, description="高精度逐字稿的語系：follow (預設，照這場錄音時的語音語系)／auto／zh／yue／en／ja／ko／fr／es／ms／ar")
+    language: Optional[str] = Field(None, description="高精度逐字稿的語系：follow (預設，照這場錄音時的語音語系)／auto／zh／yue／en／ja／ko／fr／es／pt／it／de／ms／ar")
 
 
 @app.get("/api/config/refine_asr", tags=["Demo UI"])
@@ -1609,7 +1611,8 @@ async def set_refine_asr_config(req: RefineAsrRequest, request: Request) -> Dict
         if reason:
             raise HTTPException(status_code=400, detail=f"這台不能用 {req.engine}：{reason}")
     try:
-        await asyncio.to_thread(refine_transcript.save_refine_asr_preference, req.engine, req.language)
+        # P145 方案 b：合併後的組合會辨識成亂碼就擋 (400)；檢查在存檔的鎖裡做 (P222 D-3：鎖外檢查兩個請求交錯會漏)
+        await asyncio.to_thread(refine_transcript.save_refine_asr_preference, req.engine, req.language, True)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except OSError as e:
@@ -1778,7 +1781,7 @@ async def get_feedback_zip(report_id: str) -> FileResponse:
 
 
 class AsrLanguageRequest(BaseModel):
-    language: str = Field(..., description="auto／zh／yue／en／ja／ko／fr／es／ms／ar；12-07 起不綁定引擎 (SenseVoice 不支援 fr／es／ms／ar，選了會改用 Whisper)")
+    language: str = Field(..., description="auto／zh／yue／en／ja／ko／fr／es／pt／it／de／ms／ar；12-07 起不綁定引擎 (SenseVoice 不支援 fr／es／pt／it／de／ms／ar，選了會改用 asr_language.SV_LANG_ENGINE 的引擎或 Whisper)")
 
 
 def _asr_language_config() -> Dict[str, Any]:
@@ -1923,11 +1926,34 @@ def _next_meeting_keeps_llm() -> bool:
     return False
 
 
+def _next_meeting_warm_llm() -> bool:
+    """閒置保溫要不要讓 LLM 留在 NPU：_next_meeting_keeps_llm()，或提案 svauto-lazy-npu 開著
+    (meeting_minutes.LANG_GUARD_LAZY_NPU) 時的 SenseVoice＋語系自動 (開錄不卸 LLM，第一次要比對外語才卸；中文會議多半整場不必比對)。
+    只用在閒置保溫；錄音中續命照舊只看 _next_meeting_keeps_llm (Mac P239 低2：續命判斷通過後觸發的重啟拿著 stt 鎖，
+    prewarm 等重啟完才送 1 token 請求 → 4B 載回 NPU、Whisper 開不了，那場外語換不了。語系自動錄音中有預先整理的請求，4B 本來就不會閒置到期)。
+    網頁「常駐 NPU」照舊用 _next_meeting_keeps_llm 的條件：語系自動的場次錄音中翻譯照舊不開 (翻到一半可能要讓出 NPU)。"""
+    if _next_meeting_keeps_llm():
+        return True
+    from meeting_minutes import LANG_GUARD_LAZY_NPU
+    if not LANG_GUARD_LAZY_NPU:
+        return False
+    from asr_language import live_engine_for, load_asr_language
+    from npu_share import npu_models
+    from voice_pipeline import load_live_asr_preference
+    import refine_transcript
+    if npu_models().get("live_translate_engine") == "whisper":
+        return False
+    lang = load_asr_language()
+    return (lang == "auto" and live_engine_for(load_live_asr_preference(), lang) == "sensevoice"
+            and refine_transcript.check_available() is None)
+
+
 def _alt_llm_keep_warm_loop() -> None:
     """輪流模式閒置保溫 (npu_share.alt_llm_warm_needed)：每 ALT_WARM_CHECK_S 秒看一次，要就送 1 token 請求 (LLM 不在就載入約 70 s)。
     錄音中只續命 (npu_share.alt_llm_refresh_while_recording：只用 SenseVoice、LLM 還在 (再問 hailo-ollama /api/ps)、快到期才送；
     不在就不送，錄音中不載入)。閒置保溫是載入時把 Whisper HEF 讀回頁快取 (npu_share.prefetch_after_warm_load)。
-    失敗 (hailo-ollama 沒就緒、被錄音開始重啟) 後 ALT_WARM_FAIL_BACKOFF_S 內不再試。"""
+    失敗 (hailo-ollama 沒就緒) 後 ALT_WARM_FAIL_BACKOFF_S 內不再試；但閒置保溫開始時 NPU 閒、失敗時 NPU 正被用
+    (錄音中、錄完整理中、重置中＝被錄音觸發的重啟打斷) 不退避，閒下來後下一次檢查就再試 (12-24，Mac P250)。"""
     import llm_backend
     import npu_share
     retry_at = 0.0
@@ -1938,18 +1964,32 @@ def _alt_llm_keep_warm_loop() -> None:
         try:
             pause = _npu_pause_reason()
             if pause == "recording":   # 錄音中只續命 (LLM 還在才送)，不載入
-                if not npu_share.alt_llm_refresh_while_recording(_next_meeting_keeps_llm()):
+                if not npu_share.alt_llm_refresh_while_recording(_next_meeting_keeps_llm()):   # P239 低2：語系自動不續命
                     continue
                 what, wait_s = "錄音中續命", 5.0
-            elif npu_share.alt_llm_warm_needed(_next_meeting_keeps_llm(), pause is not None):
+            elif npu_share.alt_llm_warm_needed(_next_meeting_warm_llm(), pause is not None):
                 what, wait_s = "閒置保溫", 30.0
             else:
                 continue
             t0 = time.time()
-            ok = llm_backend.prewarm_hailo(wait_ready_sec=wait_s, timeout=240.0)
+            # 閒置保溫：開頭判斷閒置之後、真送請求之前開始錄音就不送 (4B 不在錄音中載入；12-24 Mac P250 提醒 3)
+            abort = (lambda: _npu_pause_reason() is not None) if pause is None else None
+            ok = llm_backend.prewarm_hailo(wait_ready_sec=wait_s, timeout=240.0, should_abort=abort)
             took = time.time() - t0
+            if ok is None:   # 沒送：等 hailo-ollama 就緒／放開 NPU 的時候 NPU 開始被用 → 不退避，閒下來再試
+                print(f"[NpuShare] 輪流模式{what}沒送：NPU 開始被用 ({_npu_pause_reason()})，閒下來再試 ({took:.1f} s)", flush=True)
+                continue
             print(f"[NpuShare] 輪流模式{what} {llm_backend.hailo_model()}：{'OK' if ok else '失敗'} ({took:.1f} s)", flush=True)
-            if not ok:
+            now_pause = _npu_pause_reason() if not ok else None
+            if not ok and pause is None and now_pause is not None:
+                # 12-24 (.228 v60)：閒置保溫載 4B 時剛好開始錄音、被錄音觸發的重啟 (外語片卸 LLM) 打斷，不是 hailo-ollama 壞掉 →
+                # 不退避，NPU 閒下來後下一次檢查就重載。原本 ALT_WARM_FAIL_BACKOFF_S 內不再試，再下一場開錄時 LLM 不在、
+                # 錄音中不能預先整理 (zh10 紀要 226 s，v54 同條件 76 s；那場前一場是不寫紀要的測試場次，錄完用 Hailo 寫紀要時紀要自己會把 4B 載回)。
+                # ⑩ 讓 SenseVoice＋語系自動也保溫後最常撞；90d1718 在保溫中開錄、這場改用 Whisper (例 PI5_LIVE_SV_ON_BT=0 的藍牙) 時也會撞 (Mac P250 提醒 4)。
+                # 判斷：開始時完全閒置 (pause 是 None)、失敗時 NPU 正被用 (錄音中、錄完整理中 stt／summary、重置中) — 很短的錄音在
+                # 失敗前已結束 (狀態變整理中) 也算 (Mac P250 前自查)；整場連紀要都在一次 prewarm 內做完才會被當真失敗。
+                print(f"[NpuShare] 輪流模式閒置保溫被打斷 ({now_pause})：閒下來再試 (不退避)", flush=True)
+            elif not ok:
                 retry_at = time.monotonic() + npu_share.ALT_WARM_FAIL_BACKOFF_S
             elif pause != "recording":   # 閒置保溫是載入 4B 的話，把被擠掉的 Whisper HEF 讀回頁快取 (開始錄音就停)
                 from voice_streaming import is_any_recording_active
@@ -2329,14 +2369,19 @@ async def post_demo_regenerate(request: Request) -> Dict[str, Any]:
     return {"job": job_id}
 
 
+TRANSLATE_NPU_DETAIL = "正在錄音，NPU 給語音辨識用；這時翻譯會讓錄音的字出不來。等這場錄完再翻。"
+
+
 @app.post("/api/translate", tags=["Demo UI"])
 async def post_demo_translate(req: DemoTranslateRequest) -> Dict[str, Any]:
     """Translate the minutes into Mandarin (to='zh') or English (to='en'); text already in that language comes back as is.
-    紀要跟著逐字稿的語言 (2026-11-03)，所以來源可能是中文也可能是英文。"""
+    紀要跟著逐字稿的語言 (2026-11-03)，所以來源可能是中文也可能是英文。
+    輪流模式、錄音要用 Whisper 時回 409 (12-24)：送 LLM 請求會把 LLM 載回 NPU，那場 Whisper 就開不了 (同錄音中翻譯的尾端)。"""
     # 逐行翻 (transcript_translate.translate_minutes，2026-11-19 多國語言測資自測後改)：
     # 原本整段送模型，數字常翻錯 (「200萬」→「200,000」、「$800,000」→「八百萬美元」)、德文那份完全沒翻、
     # 整份判成英文的會議裡夾的德文／西文行被直接當成英文；現在已是目標語言的行照抄、其他行翻譯並檢查數值。
     from llm_backend import LLMError
+    from npu_share import recording_needs_whisper
     from voice_streaming import is_any_recording_active
     from transcript_translate import translate_minutes
     target = "en" if req.to.lower() == "en" else "zh"
@@ -2344,12 +2389,23 @@ async def post_demo_translate(req: DemoTranslateRequest) -> Dict[str, Any]:
         return {"text": ""}
     # 錄音中、高精度逐字稿在跑時只用 Hailo (CPU 推論會跟錄音／高精度稿搶 CPU)；其他時候 Hailo 與 CPU 兩路同時翻。
     use_cpu = not is_any_recording_active() and not _refine_job.running
-    try:
+
+    async def run(cpu: bool) -> Dict[str, Any]:
+        # 翻到一半開始錄音：CPU 那路要停 (錄音中禁止 CPU 推論)；那場要用 Whisper 時 Hailo 那路也要停
+        stop = lambda: recording_needs_whisper() or (cpu and is_any_recording_active())
         # 兩個人同時按同一份翻譯：第二個等第一個的結果，不再占一次 LLM (12-16 多人同時連線)
-        res = await client_presence.single_flight(("translate_minutes", target, use_cpu, req.text),
-                                                  lambda: translate_minutes(req.text, target, use_cpu=use_cpu))
+        return await client_presence.single_flight(("translate_minutes", target, cpu, req.text),
+                                                   lambda: translate_minutes(req.text, target, should_stop=stop, use_cpu=cpu))
+    if recording_needs_whisper():
+        raise HTTPException(status_code=409, detail=TRANSLATE_NPU_DETAIL)
+    try:
+        res = await run(use_cpu)
+        if res.get("stopped") and use_cpu and not recording_needs_whisper():
+            res = await run(False)      # 錄音不用 Whisper、LLM 還在 NPU 上：改只用 Hailo 重翻
     except LLMError as e:
         raise HTTPException(status_code=503, detail=f"翻譯失敗：{e}")
+    if res.get("stopped"):
+        raise HTTPException(status_code=409, detail=TRANSLATE_NPU_DETAIL)
     return res
 
 

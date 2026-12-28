@@ -2,10 +2,10 @@
 """
 asr_language.py — 語音語系設定（2026-11-20 使用者要求可選）。
 
-選項：auto (自動偵測)、zh、yue、en、ja、ko、fr、es、ms、ar。網頁選、存在 DATA_DIR/asr_language.json，下一場錄音生效。
+選項：auto (自動偵測)、zh、yue、en、ja、ko、fr、es、pt、it、de、ms、ar (12-24 Andrew：新增義大利文、德文，葡萄牙文同批；阿拉伯文排最後)。網頁選、存在 DATA_DIR/asr_language.json，下一場錄音生效。
 即時稿引擎 (2026-12-07 Andrew：四種引擎都可選，語系不再綁定引擎；取代 11-30 的 locked_engine 規則)：
   - 引擎：whisper (Hailo Whisper，NPU)、sensevoice (SenseVoiceSmall，CPU)、qwen06／qwen17 (Qwen3-ASR-0.6B／1.7B，CPU，見 qwen_worker)。
-  - 每個語系都照網頁選的引擎；唯一的例外是引擎不支援那個語系 (SenseVoiceSmall 只認得中／英／粵／日／韓，選 fr／es／ms／ar 會出亂碼)
+  - 每個語系都照網頁選的引擎；唯一的例外是引擎不支援那個語系 (SenseVoiceSmall 只認得中／英／粵／日／韓，選其他語系會出亂碼)
     → 那一場改用 Hailo Whisper (engine_supports／live_engine_for)，網頁會標出來。
   - Hailo Whisper 或 Qwen3-ASR 即時稿＋SenseVoice 高精度稿＋SenseVoice 不支援的語系：高精度稿整份用即時稿的文字
     (.live_whisper.json 的片；refine_transcript.apply_whisper_live，force=True)，分說話人照舊。(12-10 P145 文件 #4：Qwen 也走這條)
@@ -24,12 +24,13 @@ from config import DATA_DIR
 
 logger = logging.getLogger(__name__)
 
-ASR_LANG_CHOICES = ("auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "ms", "ar")
+ASR_LANG_CHOICES = ("auto", "zh", "yue", "en", "ja", "ko", "fr", "es", "pt", "it", "de", "ms", "ar")
 ASR_LANG_DEFAULT = "auto"
 SV_SUPPORTED = frozenset({"auto", "zh", "yue", "en", "ja", "ko"})     # SenseVoiceSmall 可固定的語言
 ENGINE_FALLBACK = "whisper"                                         # 選的引擎不支援這個語系時改用它 (Hailo Whisper 各語系都能解)
 ASR_LANG_PATH = os.path.join(DATA_DIR, "asr_language.json")
 LABELS = {"auto": "自動偵測", "zh": "中文 (zh)", "yue": "粵語 (yue)", "en": "英文 (en)", "ja": "日文 (ja)", "ko": "韓文 (ko)", "fr": "法文 (fr)", "es": "西班牙文 (es)",
+          "pt": "葡萄牙文 (pt)", "it": "義大利文 (it)", "de": "德文 (de)",
           "ms": "馬來文 (ms)", "ar": "阿拉伯文 (ar)"}   # 網頁顯示：名稱後加語言代碼 (11-20 使用者)
 
 
@@ -93,7 +94,20 @@ def locked_engine(lang: str) -> Optional[str]:
     return None
 
 
+# 依語系的即時稿預設引擎 (提案分支，等 Andrew 決定；.cc_scratch/verify/engine_default_proposal.md)：選 SenseVoice (預設) 時，
+# 語系矩陣 (檔案直送 1 場＋藍牙、USB 各 3 場中位數) 量出別的即時引擎明顯較好的語系改用它。
+# 韓文 Qwen3-ASR-0.6B 三種收音都比 SenseVoice 少錯 (−1.9／−1.0／−4.7 點)；Whisper 平均同分，但 Whisper 在 NPU 上，輪流模式錄音一開始就要卸 LLM、
+# 錄音中翻譯不做、錄完要重載 LLM (12-22 Mac P235 中1) → 改 Qwen0.6B (CPU 2、3，錄完多等約 10 s)。
+# 法西阿 SenseVoice 不支援 (原本退 Whisper)，Qwen3-ASR-0.6B 每種收音都比 Whisper 少錯 (法 −2.8／−9.8／−7.0、阿 −3.1／−11.4／−5.7、西 −0.3～−0.4)。
+# 這台沒裝 Qwen3-ASR 時 voice_pipeline.live_asr_engine 會退回 Whisper (法西阿＝原本的行為；韓文原本是 SenseVoice，沒裝 Qwen 的盒子改 Whisper)。中英日粵馬來照舊。
+# 注意：網頁「SenseVoice」既是預設也是手動選項，分不出來；選 SenseVoice＋韓文一樣會用 Qwen3-ASR-0.6B (網頁提示會寫)。
+# 葡義德 (12-24)：SenseVoice 不支援，檔案直送真人朗讀 40 句與會議測資量的 (.cc_scratch/verify/eu_lang_decision.md)。
+SV_LANG_ENGINE = {"ko": "qwen06", "fr": "qwen06", "es": "qwen06", "ar": "qwen06", "pt": "qwen06", "it": "qwen06", "de": "qwen06"}
+
+
 def live_engine_for(engine: str, lang: str) -> str:
-    """依語系決定要用的引擎：照使用者選的；引擎不支援這個語系時改用 ENGINE_FALLBACK。
-    呼叫端之後還要看這台／收音來源能不能用那個引擎 (voice_pipeline.live_asr_engine)。"""
+    """依語系決定要用的引擎：照使用者選的；選 SenseVoice 時 SV_LANG_ENGINE 的語系改用表上的引擎；
+    其他引擎不支援這個語系時改用 ENGINE_FALLBACK。呼叫端之後還要看這台／收音來源能不能用那個引擎 (voice_pipeline.live_asr_engine)。"""
+    if engine == "sensevoice" and lang in SV_LANG_ENGINE:
+        return SV_LANG_ENGINE[lang]
     return engine if engine_supports(engine, lang) else ENGINE_FALLBACK

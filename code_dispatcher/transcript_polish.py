@@ -193,6 +193,52 @@ _GLOSSARY_SPLIT_RE = re.compile(r"[\s,，、;；/|｜]+")
 _HANZI_RE = re.compile(r"[一-鿿]")
 
 
+# 常見的「…台」詞 (前一字＋台)：詞彙寫回時，比對到的「台」和前一字組成這些詞就不寫回 (12-23 Mac P248 低1，跨詞誤換)。
+# 12-24 Mac P249：不收「看台」(「看台灣／看台北」是動詞＋地名)；右邊不收「台上／台下」(「電視台下午」「高台上」是詞彙本身的用法)。
+# Mac 候選 14 個＋會議常見的 站台、工作台／操作台 (作台)、控制台 (制台)、服務台 (務台)、收銀台 (銀台)＋電視台等 8 個。
+# 同一張表也決定詞尾的「台」屬不屬於詞彙本身 (詞彙「電視臺」最後兩字「視台」在表裡 → 右邊是「台上」也照寫回)。
+_TAI_WORDS = frozenset(("平台", "舞台", "櫃台", "後台", "電台", "陽台", "講台", "月台", "吧台", "前台", "擂台", "天台", "窗台", "燈台",
+                        "站台", "作台", "制台", "務台", "銀台",
+                        # 12-24 mac dr (P249 前)：電視台／氣象台／天文台／戲台／塔台／砲台／炮台／鏡台 (詞彙「臺北」原本把「電視台北部」寫成「電視臺北部」)
+                        "視台", "象台", "文台", "戲台", "塔台", "砲台", "炮台", "鏡台"))
+# 常見的「台X」詞：詞彙以「臺」結尾、最後兩字本身又不是常見「…台」詞時，比對到的「台」和下一字組成這些詞就不寫回
+# (例 詞彙「南臺」不把「南台灣」寫成「南臺灣」、「高臺」不把「提高台階」寫成「提高臺階」；12-23 Mac P249 前 PC 自查)。
+_TAI_RIGHT_WORDS = frozenset(("台灣", "台湾", "台北", "台中", "台南", "台東", "台階", "台詞", "台幣", "台燈", "台面",
+                              "台柱", "台步", "台秤", "台球", "台布", "台風"))
+
+
+def restore_glossary_tai(text: str, terms: Sequence[str]) -> str:
+    """台灣用字修正一律寫「台」(summary_utils._TW_FIXES 的「臺→台」)；使用者會議詞彙寫「臺」的詞 (例「臺灣大學」) 照詞彙寫回。
+    只換和詞彙一模一樣、只差臺／台的字串；詞彙沒有「臺」時不動。12-22 Mac P235 低2：詞彙把逐字稿換成「臺灣大學」後，
+    紀要 (clean_summary_markdown→to_taiwan_traditional) 與 LLM 潤稿 (_run_fix／_run_rewrite 的輸出轉繁) 又變回「台灣大學」。
+    12-23 Mac P248 低1：原本 str.replace 換子字串會跨詞誤換 (詞彙「臺中」把「平台中」「櫃台中午」、日文「舞台中央」寫成「平臺中」…)；
+    比對到的「台」和前一個字是常見的「…台」詞 (_TAI_WORDS) 時這一處不寫回。日文裡詞彙本身照樣寫回。
+    詞尾的「台」和下一字組成常見「台X」詞 (_TAI_RIGHT_WORDS) 時也不寫回 (詞彙最後兩字本身是常見「…台」詞的除外)。"""
+    if not text:
+        return text or ""
+    for term in terms:
+        if "臺" not in term:
+            continue
+        variant = term.replace("臺", "台")
+        k, last = variant.index("台"), variant.rindex("台")
+        # 「台」在詞尾、詞彙最後兩字又不是常見「…台」詞 (「櫃臺」「平臺」是，台屬於詞彙本身) 時，才看右邊一字
+        check_right = last == len(variant) - 1 and variant[last - 1:last + 1] not in _TAI_WORDS
+        out, i = [], 0
+        while True:
+            j = text.find(variant, i)
+            if j < 0:
+                out.append(text[i:])
+                break
+            # 只看詞彙外面的前一字：「台」在詞首 (k＝0) 才可能和前一字組成別的詞；不在詞首時前一字就是詞彙本身 (例「舞臺劇」)，照寫回
+            left = text[j - 1:j + 1] if k == 0 and j > 0 else ""
+            right = text[j + last:j + last + 2] if check_right else ""
+            out.append(text[i:j])
+            out.append(variant if left in _TAI_WORDS or right in _TAI_RIGHT_WORDS else term)
+            i = j + len(variant)
+        text = "".join(out)
+    return text
+
+
 def parse_glossary(raw: Any) -> List[str]:
     """字串（逗號、頓號、分號、空白或換行分隔）或字串清單 → 詞彙清單。只收 2–GLOSSARY_MAX_LEN 個字、全是中文字的詞
     （夾英文或數字的詞不收：拿掉之後剩下的字容易誤改），去重保留順序，最多 GLOSSARY_MAX_TERMS 個。"""
@@ -783,6 +829,8 @@ async def _polish_transcript(
                 parts.append(rest)
                 add_segments(rest, rest)
             break
+        if terms:   # 修正層把詞彙裡的「臺」改成「台」時照詞彙寫回 (P235 低2)
+            new_chunk = restore_glossary_tai(new_chunk, terms)
         parts.append(new_chunk)
         add_segments(chunk, new_chunk)
         if on_progress is not None:

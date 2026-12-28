@@ -1,0 +1,292 @@
+{
+ "schema": 1,
+ "title": "German test meeting (de_short，en_short 的德文版)",
+ "minutes": 2.3,
+ "lang": "de",
+ "facts": {
+  "T1訓練-日期": [
+   "2. September",
+   "zweiten September"
+  ],
+  "T1訓練-名額": [
+   "30 Plätze",
+   "dreißig Plätze"
+  ],
+  "T1訓練-已報名": [
+   "22",
+   "zweiundzwanzig"
+  ],
+  "T1訓練-剩餘": [
+   "8 Plätze",
+   "acht Plätze"
+  ],
+  "T1訓練-負責人": [
+   "Mary"
+  ],
+  "T2工安-警示燈": [
+   "acht Warnleuchten",
+   "8 Warnleuchten"
+  ],
+  "T2工安-期限": [
+   "15. August",
+   "fünfzehnten August"
+  ],
+  "T2工安-負責人": [
+   "David"
+  ],
+  "T3韌體-上線": [
+   "15. März",
+   "fünfzehnten März"
+  ],
+  "T3韌體-輪數": [
+   "zehn Runden",
+   "10 Runden"
+  ],
+  "T3韌體-台數": [
+   "100 Geräte",
+   "hundert Geräte"
+  ],
+  "T3韌體-負責人": [
+   "Kevin"
+  ],
+  "T4訂單-客戶": [
+   "Lotus"
+  ],
+  "T4訂單-數量": [
+   "200",
+   "zweihundert"
+  ],
+  "T4訂單-日期": [
+   "28. Februar",
+   "achtundzwanzigsten Februar"
+  ],
+  "T4訂單-折扣": [
+   "6 Prozent",
+   "6%",
+   "6 %",
+   "sechs Prozent"
+  ],
+  "T4訂單-試單": [
+   "30 Stück",
+   "dreißig Stück"
+  ],
+  "T4訂單-負責人": [
+   "John"
+  ],
+  "T4訂單-回覆": [
+   "Mittwoch"
+  ]
+ },
+ "recap_facts": {
+  "R訓練-負責人": [
+   "Mary",
+   "Marie",
+   "瑪麗",
+   "瑪莉",
+   "麥莉",
+   "メアリー",
+   "ماري",
+   "Maria",
+   "瑪麗亞",
+   "梅麗亞",
+   "瑪利亞"
+  ],
+  "R韌體-日期": [
+   "15. März",
+   "March 15",
+   "15 March",
+   "15 Mar",
+   "Mar 15",
+   "3月15日",
+   "3/15",
+   "15 mars",
+   "15 de marzo",
+   "15 Mac",
+   "15 مارس",
+   "١٥ مارس"
+  ],
+  "R韌體-負責人": [
+   "Kevin",
+   "凱文",
+   "ケビン",
+   "كيفن"
+  ],
+  "R訂單-客戶": [
+   "Lotus",
+   "蓮花",
+   "ロータス",
+   "لوتس"
+  ],
+  "R訂單-負責人": [
+   "John",
+   "約翰",
+   "ジョン",
+   "جون"
+  ],
+  "R訂單-期限": [
+   "Mittwoch",
+   "Wednesday",
+   "Wed",
+   "週三",
+   "星期三",
+   "水曜",
+   "mercredi",
+   "miércoles",
+   "Rabu",
+   "الأربعاء"
+  ]
+ },
+ "topic_keywords": [
+  "Schulung",
+  "Sicherheit",
+  "Firmware",
+  "Auftrag"
+ ],
+ "topic_keywords_alt": [
+  [
+   "training",
+   "訓練",
+   "研修",
+   "培訓",
+   "課程"
+  ],
+  [
+   "safety",
+   "security",
+   "安全",
+   "公安"
+  ],
+  [
+   "firmware",
+   "韌體",
+   "程式更新",
+   "軟體更新",
+   "固件"
+  ],
+  [
+   "order",
+   "訂單",
+   "試單",
+   "注單",
+   "訂購"
+  ]
+ ],
+ "n_topics": 4,
+ "voices": {
+  "A": "de-DE-ConradNeural",
+  "B": "de-DE-KatjaNeural",
+  "C": "de-DE-AmalaNeural"
+ },
+ "lines": [
+  [
+   "A",
+   "Gut, fangen wir mit der heutigen Wochenbesprechung an."
+  ],
+  [
+   "A",
+   "Wir haben mehrere Themen zu besprechen."
+  ],
+  [
+   "B",
+   "Das erste Thema ist die Schulung."
+  ],
+  [
+   "B",
+   "Es gibt am 2. September einen Kurs über Präsentationstechniken mit 30 Plätzen."
+  ],
+  [
+   "B",
+   "22 Personen haben sich schon angemeldet, also sind noch 8 Plätze frei."
+  ],
+  [
+   "B",
+   "Bitte schickt eure Namen bis Donnerstag an Mary."
+  ],
+  [
+   "C",
+   "Das zweite Thema ist die Sicherheit."
+  ],
+  [
+   "C",
+   "Letzte Woche gab es einen kleinen Unfall an der Produktionslinie im dritten Stock."
+  ],
+  [
+   "C",
+   "Niemand wurde verletzt."
+  ],
+  [
+   "C",
+   "Wir haben acht Warnleuchten installiert, und alle müssen den Auffrischungskurs zur Sicherheit bis zum 15. August abschließen."
+  ],
+  [
+   "C",
+   "David ist dafür verantwortlich."
+  ],
+  [
+   "A",
+   "Das dritte Thema ist das Firmware-Update für das Netzteil."
+  ],
+  [
+   "A",
+   "Das gemeldete Problem ist, dass die Bluetooth-Verbindung abbricht."
+  ],
+  [
+   "A",
+   "Die korrigierte Version ist für den 15. März geplant."
+  ],
+  [
+   "A",
+   "Kevin organisiert die Tests, mindestens zehn Runden Regressionstests, und wir probieren sie vor der vollständigen Einführung drei Tage lang an 100 Geräten aus."
+  ],
+  [
+   "B",
+   "Das vierte Thema ist der Auftrag des Kunden."
+  ],
+  [
+   "B",
+   "Lotus Tech möchte bis zum 28. Februar 200 Muster des Netzteils."
+  ],
+  [
+   "B",
+   "Sie finden den Preis zu hoch und bitten um 6 Prozent Rabatt."
+  ],
+  [
+   "B",
+   "Ich schlage vor, zuerst einen Probeauftrag über 30 Stück abzuschließen und beim neuen Angebot zu bleiben."
+  ],
+  [
+   "B",
+   "Alle sind einverstanden."
+  ],
+  [
+   "B",
+   "John antwortet dem Kunden bis Mittwoch."
+  ],
+  [
+   "C",
+   "Gut, zum Abschluss."
+  ],
+  [
+   "C",
+   "Schulung: Die Namen gehen bis Donnerstag an Mary."
+  ],
+  [
+   "C",
+   "Firmware: Wir haben beschlossen, die Korrektur am 15. März nach zehn Runden Regressionstests zu veröffentlichen, und Kevin kümmert sich um die Tests."
+  ],
+  [
+   "C",
+   "Kundenauftrag: Wir haben uns auf einen Probeauftrag über 30 Stück zum neuen Preis geeinigt, und John antwortet Lotus Tech bis Mittwoch."
+  ],
+  [
+   "C",
+   "Das war alles für heute, vielen Dank an alle."
+  ]
+ ],
+ "audio": {
+  "file": "meeting_de_short.wav",
+  "sr": 16000,
+  "tts": "edge-tts",
+  "gen": "tools/e2e/gen_lang_audio.py"
+ }
+}

@@ -272,6 +272,7 @@ def _ref(lang, lines):
 def _norms(lang):
     """這個語系要測冪等的函式 (名稱, 函式)。"""
     own = {"en": [S.en_num_norm], "fr": [S.fr_wer_norm, S.fr_num_norm], "es": [S.es_wer_norm, S.es_num_norm],
+           "pt": [S.pt_num_norm], "it": [S.it_num_norm], "de": [S.de_num_norm],
            "ar": [S.ar_num_norm, S.ar_wer_norm, S.ar_text_norm], "ms": [S.ms_num_norm], "ko": [S.ko_num_norm],
            "ja": [S.ja_num_norm], "yue": [S.yue_num_norm], "zh": []}[lang]
     fs = own + [S.lang_num_norm(lang), lambda t, _l=lang: S.strip_ref_paren_latin(t, _l)]

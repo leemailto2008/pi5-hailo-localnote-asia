@@ -872,22 +872,42 @@ import logging
 _log = logging.getLogger(__name__)
 
 
-def _backfill_deferred_probes(lang_guard: Any) -> int:
+def _backfill_deferred_probes(lang_guard: Any, now: Optional[float] = None) -> int:
     """Whisper 載好前先跳過比對的片 (ForeignLangGuard.defer)：現在補比對 (照錄音順序)。結果只拿來投票、記 Whisper 文字給錄完的
     retro_foreign_segments 與高精度稿 (寫回那片的 sv_out，以及 meeting_minutes 掛在 sv_out["_rec"] 的切片紀錄)；已出的即時稿不改。
-    回傳補了幾片。"""
+    回傳補了幾片。now：觸發片叫 Whisper 之前記的時間 (多記片的 TTL 用)。
+    多記的片 (sv_lang_guard._is_extra) 要 extra_backfill_allowed() (補比對的片已有判外語的) 才補，不然丟掉不叫 Whisper (Mac P230 中1)。"""
+    from sv_lang_guard import _is_extra, short_latin_garbage, whisper_verdict
     n = 0
     take = getattr(lang_guard, "take_pending", None)
-    for item in (take() if take is not None else []):
+    allowed = getattr(lang_guard, "extra_backfill_allowed", None)
+    note = getattr(lang_guard, "note_backfill_verdict", None)
+    items = (take(now) if now is not None else take()) if take is not None else []
+    for item in items:
+        if _is_extra(item) and not (allowed is not None and allowed()):
+            keep_extra = getattr(lang_guard, "keep_dropped_extra", None)   # 候選 ⑮：不補的多記片只留音訊，錄完是外語會議才補
+            if keep_extra is not None:
+                keep_extra(item)
+            continue
         probe = whisper_probe_npu(item["audio"])
         if probe is None:
             continue
         wtext = probe["text"]
+        verdict = whisper_verdict(item["lang"], item["text"], wtext)
+        if note is not None:
+            note(verdict)
         if item.get("early"):
             # 12-21 Mac P228 低1：開頭標日／韓先記下的片，補比對判支援 (真的日／韓文) 時不投票、不留 Whisper 文字，
             # 和 8ddcef1 以前一樣 (不然日／韓文會議的支援票會稀釋後面一段外語，高精度稿一片都不換)；只有判外語才算數。
-            from sv_lang_guard import whisper_verdict
-            if whisper_verdict(item["lang"], item["text"], wtext) != "foreign":
+            if verdict != "foreign":
+                if short_latin_garbage(item["lang"], item["text"], wtext):
+                    # 12-22 提案：假名／諺文亂碼配短拉丁字 (判看不出來)：不投票，只留 Whisper 文字 (外語會議成立時錄完補換才用)
+                    out = item.get("sv_out")
+                    if out is not None:
+                        out["wtext"] = wtext
+                        rec = out.get("_rec")
+                        if isinstance(rec, dict):
+                            rec["wtext"] = wtext
                 continue
         out = item.get("sv_out")
         if out is not None:
@@ -902,6 +922,49 @@ def _backfill_deferred_probes(lang_guard: Any) -> int:
     return n
 
 
+def backfill_overflow(lang_guard: Any, should_stop: Optional[Callable[[], bool]] = None) -> int:
+    """錄完 (切片都轉完、插回之前) 補比對記片名額滿後只留音訊的日／韓片 (sv_lang_guard.ForeignLangGuard.keep_overflow)。
+    這場錄完是外語會議 (foreign_mode) 才叫 Whisper；判外語的片把 Whisper 文字寫回 sv_out 與 meeting_minutes 掛的切片紀錄 (_rec)，
+    之後 insert_foreign_gaps (底噪片) 與 retro_foreign_segments (有字的片) 照原規則插回／換字。不投票 (外語會議已成立，錄完不再改判)。
+    不是外語會議 (日／韓文會議) → 丟掉、不叫 Whisper。回傳寫了 Whisper 文字的片數。"""
+    take = getattr(lang_guard, "take_overflow", None)
+    if take is None:
+        return 0
+    items = take()
+    if not items or not lang_guard.foreign_mode():
+        return 0
+    in_window = getattr(lang_guard, "overflow_in_window", None)
+    kept = len(items)
+    if in_window is not None:   # P236 低2：留下後 EARLY_DEFER_TTL 內外語會議沒成立的片不補 (日／韓文會議結尾才出現外語)
+        items = [it for it in items if in_window(it)]
+    from sv_lang_guard import replace_ok
+    n = 0
+    for item in items:
+        if should_stop is not None and should_stop():   # Mac P237 R6：補比對進行中取消 (to_thread 被取消後執行緒照跑) 就不再叫 Whisper
+            print("[VoicePipeline] 外語會議：錄完補比對中取消，剩下的片不補")
+            break
+        try:
+            probe = whisper_probe_npu(item["audio"])
+        except Exception as e:   # noqa: BLE001 — 保險 (whisper_probe_npu 已接住呼叫 Whisper 的例外，P237 R4)；P236 低1：stt_worker 起子行程失敗 (OSError)、回傳解不開等不是 RuntimeError 的例外：這片略過，錄完收尾不能整場失敗
+            _log.exception("外語會議：錄完補比對這片失敗，略過")   # P237 R3：留 traceback (程式錯誤也被接住時看得到)
+            print(f"[VoicePipeline] 外語會議：錄完補比對這片失敗，略過：{e!r}")
+            continue
+        if probe is None:
+            continue
+        wtext = probe["text"]
+        if not replace_ok(item["lang"], item["text"], wtext):   # 判外語，或假名／諺文亂碼配短拉丁字 (12-22 提案)
+            continue
+        out = item.get("sv_out")
+        if out is not None:
+            out["wtext"] = wtext
+            rec = out.get("_rec")
+            if isinstance(rec, dict):
+                rec["wtext"] = wtext
+        n += 1
+    print(f"[VoicePipeline] 外語會議：錄完補比對記片名額外的 {len(items)} 片 (留下 {kept} 片)，{n} 片判外語")
+    return n
+
+
 def whisper_probe_npu(audio_np: np.ndarray) -> Optional[Dict[str, Any]]:
     """SenseVoice 不支援的語言比對用 (sv_lang_guard)：只走 Hailo Whisper (NPU，stt_worker，自動偵測語言)。
     NPU 不能用時回 None，不退到 CPU faster-whisper (錄音中不跑 CPU 推論，CLAUDE.md 重點一)。"""
@@ -910,6 +973,11 @@ def whisper_probe_npu(audio_np: np.ndarray) -> Optional[Dict[str, Any]]:
         res = stt_worker.transcribe(audio_np, language=None)
     except RuntimeError as e:
         print(f"[VoicePipeline] 外語比對：Hailo Whisper 不能用，這片照用 SenseVoice：{e}")
+        return None
+    except Exception as e:   # noqa: BLE001 — Mac P237 R4：stt_worker 起子行程失敗 (OSError)、回傳解不開等也回 None，
+        # 三個呼叫點 (觸發片、補比對記下的片、錄完補比對名額外的片) 一致：原本觸發片連 SenseVoice 的字都不出、已取出的記下片全丟
+        _log.exception("外語比對：Hailo Whisper 呼叫失敗，這片照用 SenseVoice")
+        print(f"[VoicePipeline] 外語比對：Hailo Whisper 呼叫失敗，這片照用 SenseVoice：{e!r}")
         return None
     if not isinstance(res, dict) or "text" not in res:
         return None
@@ -976,7 +1044,7 @@ def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: 
     sv_out：SenseVoice 這段成功時填入 sv_worker 的原始結果 (tokens／timestamps／lang／emotion，底噪也照填)，給高精度逐字稿沿用；
     有用 Whisper 比對時另填 wtext (Whisper 文字)，改用 Whisper 時 use = "whisper"。
     lang_guard (sv_lang_guard.ForeignLangGuard，每場一個)：SenseVoice 不支援的語言改用 Hailo Whisper 的文字。
-    language：語音語系設定 (asr_language，auto／zh／en／ja／ko／fr／es／ms／ar)；不是 auto 時 SenseVoice／Whisper 固定這個語言。"""
+    language：語音語系設定 (asr_language，auto／zh／en／ja／ko／fr／es／pt／it／de／ms／ar)；不是 auto 時 SenseVoice／Whisper 固定這個語言。"""
     from asr_language import sv_language, whisper_language
     if engine in ("qwen06", "qwen17"):
         import qwen_worker
@@ -1005,17 +1073,36 @@ def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: 
         else:
             if sv_out is not None:
                 sv_out.update(res)
+            # 候選 ⑫：要不要先記下 (early)、名額外留音訊 (keep) 看的語言標記 (nospeech＋假名／諺文亂碼 → ja／ko)。
+            # 其他呼叫照舊用 SenseVoice 原標記：should_probe 對 nospeech 與 ja 一樣回 False，zh_yue_skip／比對分支只在標 en／yue 時走到；
+            # 先記下時存原標記也等價 (存下的標記只流進 whisper_verdict (只分 en) 與 short_latin_garbage (自己會換))。
+            # import 放在 lang_guard 判斷裡 (Mac P253 低1)：語系固定 (沒有 guard) 的場次用不到，只換 voice_pipeline.py、
+            # sv_lang_guard.py 還是舊版時不會每片 ImportError (原本整場即時稿空白)。部署時兩個檔仍要一起換。
+            g_lang = res.get("lang", "")
+            if lang_guard is not None:
+                from sv_lang_guard import guard_lang
+                g_lang = guard_lang(g_lang, res.get("raw_text", ""))
             defer = getattr(lang_guard, "defer", None)   # 只有 ForeignLangGuard 有 (測試的簡化 guard 沒有＝照原本當場比對)
             early = getattr(lang_guard, "wants_early_defer", None)
             # should_probe 有計數的副作用 (英文會議每 OK_PROBE_EVERY 片比對一次)，每片只呼叫一次
             probe_now = lang_guard is not None and lang_guard.should_probe(res.get("lang", ""))
-            if not probe_now and defer is not None and early is not None and early(res.get("lang", "")):
+            zh_yue_skip = getattr(lang_guard, "skip_mandarin_yue", None)   # 提案 ⑪ (測試的簡化 guard 沒有＝照原本)
+            if probe_now and zh_yue_skip is not None and zh_yue_skip(res.get("lang", ""), res.get("raw_text", "")):
+                probe_now = False   # 中文會議裡看起來是國語的 <|yue|> 片不比對 (Whisper 也是寫國語、判支援)
+            if not probe_now and defer is not None and early is not None and early(g_lang):
                 # 12-21：開頭標日／韓的片先記下來 (不叫 Whisper)，之後有要比對的片時一起補比對 (sv_lang_guard.EARLY_DEFER_LANGS)
                 defer(audio_np, res.get("lang", ""), res.get("raw_text", ""), sv_out, early=True)
             elif probe_now \
                     and not (defer is not None and defer(audio_np, res.get("lang", ""), res.get("raw_text", ""), sv_out)):
-                _backfill_deferred_probes(lang_guard)
+                # 12-21 提案：先比對這片；不是判外語 (支援／看不出來／Whisper 不能用) 就丟掉多記的日／韓片 (drop_extra_early)，
+                # 再補比對其餘記下的片 (投票順序照舊：補的片先投、這片最後投)；多記的片還要補比對過的片有判外語才補 (extra_backfill_allowed)
+                t_trig = getattr(lang_guard, "now", None)
+                t_trig = t_trig() if t_trig is not None else None   # P230 R3：TTL 用觸發片叫 Whisper 之前的時間
                 probe = whisper_probe_npu(audio_np)
+                trim = getattr(lang_guard, "drop_extra_early", None)
+                if trim is not None:
+                    trim(res.get("lang", ""), res.get("raw_text", ""), probe["text"] if probe is not None else None)
+                _backfill_deferred_probes(lang_guard, t_trig)
                 if probe is not None:
                     wtext = probe["text"]
                     if sv_out is not None:
@@ -1028,6 +1115,11 @@ def _speech_to_text_live(audio_np: np.ndarray, engine: str, cancellation_event: 
                                             vad=probe.get("vad") or "", post=HAILO_POST_LABEL)
                         print(f"[VoicePipeline] SenseVoice 不支援的語言，改用 Whisper：'{res.get('text', '')}' → '{wtext}'")
                         return wtext
+            elif not probe_now:
+                # 12-22 提案：標日／韓但記片名額已滿的片只留音訊 (不叫 Whisper)，錄完是外語會議才補比對 (backfill_overflow)
+                keep = getattr(lang_guard, "keep_overflow", None)
+                if keep is not None:
+                    keep(audio_np, g_lang, res.get("raw_text", ""), sv_out)
             if info_out is not None:
                 info_out.update(engine=live_label(), vad="", post=LIVE_POST_LABEL)
             text = res.get("text", "")

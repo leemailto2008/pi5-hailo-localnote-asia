@@ -50,6 +50,15 @@ def terms() -> List[str]:
     return parse_glossary(read_text())
 
 
+def restore_tai(text: str) -> str:
+    """紀要定稿後：會議詞彙寫「臺」的詞，被台灣用字修正改成「台」的照詞彙寫回 (transcript_polish.restore_glossary_tai；12-22 Mac P235 低2)。"""
+    words = terms()
+    if not words or not text:
+        return text
+    from transcript_polish import restore_glossary_tai
+    return restore_glossary_tai(text, words)
+
+
 def apply_to_text(text: str) -> Tuple[str, int]:
     """把逐字稿裡跟會議詞彙同音的錯字換成詞彙（transcript_polish.apply_glossary；字數不變）。
     沒有詞彙、沒裝 pypinyin 就原樣回傳。回傳 (文字, 改了幾處)。"""

@@ -158,6 +158,12 @@ def _end_retro_code():
             if not isinstance(body, list):
                 continue
             for i, st in enumerate(body):
+                if isinstance(st, ast.Assign) and any(getattr(t, "id", "") == "n_gap" for t in st.targets):
+                    # 12-21 R4 提案：錄完先插回底噪片 (n_gap 和下一個 if，P232 低2 起放在存檔前)、再補換 (n_retro 和下一個 if)，兩段分開抽
+                    k = next(j for j in range(i, len(body)) if isinstance(body[j], ast.Assign)
+                             and any(getattr(t, "id", "") == "n_retro" for t in body[j].targets))
+                    return compile(_seg(body[i]) + _seg(body[i + 1]) + _seg(body[k]) + _seg(body[k + 1]),
+                                   "<meeting_minutes end retro>", "exec")
                 if isinstance(st, ast.Assign) and any(getattr(t, "id", "") == "n_retro" for t in st.targets):
                     src = _seg(st) + _seg(body[i + 1])
                     return compile(src, "<meeting_minutes end retro>", "exec")
@@ -199,7 +205,8 @@ def _run_meeting(m, monkeypatch, kinds, times=None, tail_from=None, original=Fal
 
     ns = {"lang_guard": guard, "foreign_retro_done": [False], "live_segments": [], "live_seg_recs": [], "curr_preview": "",
           "asr_lang": "auto", "retro_foreign_segments": retro, "clean_live_segment": su.clean_live_segment,
-          "live_join_sep": su.live_join_sep, "print": lambda *a, **k: None}
+          "live_join_sep": su.live_join_sep, "print": lambda *a, **k: None,
+          "insert_foreign_gaps": getattr(g, "insert_foreign_gaps", lambda *a, **k: 0), "live_gap_recs": []}
     early = _early_retro_code()
     segs, recs, slices, previews = ns["live_segments"], ns["live_seg_recs"], [], []
     early_at = None
@@ -225,8 +232,10 @@ def _run_meeting(m, monkeypatch, kinds, times=None, tail_from=None, original=Fal
                     live_rec["use"] = "whisper"
             elif sv_res.get("probe_deferred"):
                 sv_res["_rec"] = live_rec
+        clean_t = su.clean_live_segment(text.strip().replace("�", ""), "auto") if text and text.strip() else ""
+        if not (clean_t and clean_t not in ("-", ",", "，", "。", "、")) and live_rec.get("src") == "sv":
+            ns["live_gap_recs"].append((len(segs), live_rec))   # 12-21 R4 提案：照 meeting_minutes 記 SenseVoice 沒出字的片
         if text and text.strip():
-            clean_t = su.clean_live_segment(text.strip().replace("�", ""), "auto")
             if clean_t and clean_t not in ("-", ",", "，", "。", "、"):
                 segs.append(clean_t)
                 recs.append(live_rec)
@@ -288,7 +297,8 @@ def test_third_probe_switches_live_and_backfills_first_two(m, monkeypatch):
     new, old = _both(m, monkeypatch, ["de"] * 4)
     assert old.previews[2] == _join(m, [DE_SV, DE_SV, DE_WH])          # 原本：前兩段一直是亂碼到錄完
     assert new.previews[2] == _join(m, [DE_WH, DE_WH, DE_WH])          # 現在：第 3 片時前兩段一起換掉
-    assert new.early_at == 2 and new.whisper_calls == [0, 1, 2, 3]
+    # 12-21 (proposal/sv-early-defer-more)：觸發片先比對、再補前兩片，呼叫順序不同；只看叫了哪幾片 (P230 R8：順序是實作細節)
+    assert new.early_at == 2 and sorted(new.whisper_calls) == [0, 1, 2, 3]
     assert new.final == old.final
 
 

@@ -24,6 +24,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from llm_backend import LLMError, aiter_chat_stream
 from num_words import es_num_norm, fr_num_norm, ja_num_norm, ko_num_norm, ms_num_norm
+from num_words_eu import de_num_norm, it_num_norm, pt_num_norm
 
 logger = logging.getLogger(__name__)
 
@@ -1410,9 +1411,55 @@ def fix_next_one(translation: Optional[str], target: str) -> Optional[str]:
     return _NEXT_ONE_RE.sub("下一", translation)
 
 
+# 譯文的星期換成別天 (12-24 .228：葡文「quarta-feira」(週三，字面是「第四」) 4B 翻成「週四」，中翻英「週五回報」→「by Thursday」；
+# 已存 16,272 段裡講到星期的 1,939 段有 7 段)。原文、譯文各只講到一個星期、又不是同一天時，照原文改譯文。
+_ZH_DAY_RE = re.compile(r"(週|周|星期|禮拜|礼拜)([一二三四五六日天])")
+_EN_DAY_RE = re.compile(r"\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b", re.I)
+# 後面接量詞、數字單位就不是星期 (「一週四次」「上週三樓」「下週五百台」)：看不準，整段不動
+_ZH_DAY_COUNTER_RE = re.compile(r"(?:週|周|星期|禮拜|礼拜)[一二三四五六日天](?=[次個个人件場场位樓楼號号台臺天日小時时百千萬万十遍輪轮項项點点成分]|回(?![報报覆复應应來来]))")
+# 原文講的是「離那天幾天」(前一天、兩天後、三天內)，譯文寫別天可能是算好的 → 整段不動。寧可漏改 (維持模型原樣)，不要把對的期限改錯
+# (12-25 Mac P258 低9：「Drei Tage nach Montag」譯對的週四被改成週一；原本只認「前一天／後一天」)
+_NUM_CH = "[0-9〇零一二兩两三四五六七八九十]+"
+_DAY_SHIFT_RE = re.compile(
+    # 複數的「幾天」一律算；單數的 day／hari／يوم 平常也接在星期旁邊，要連著前／後才算
+    r"\b(?:days|jours|d[ií]as|giorni|(?:werk|arbeits)?tagen?|(?:werk|arbeits)tag|أيام|يومين|يومان)\b"
+    r"|\b(?:day|night|evening|morning|hours?) (?:before|after|prior|earlier|later|from|following)\b|\b(?:next|following|previous|preceding) day\b|\beve of\b"
+    r"|\b(?:jour|nuit|soir|heures?) (?:avant|après|suivant|précédent|plus t)|\b(?:avant-)?veille\b|\b(?:sur)?lendemain\b"
+    r"|\b(?:d[ií]a|noche|noite|horas?) (?:antes|despu[ée]s|depois|ap[óo]s|siguiente|seguinte|anterior|previo)\b|\b(?:ante)?v[ií]spera\b|\b(?:ante)?véspera\b"
+    r"|\b(?:giorno|notte|or[ae]) (?:prima|dopo|successiv|seguent|precedent)|\b(?:anti)?vigilia\b|\bindomani\b"
+    r"|\b(?:tag|nacht|abend|stunden?) (?:vor|nach|davor|danach|darauf|vorher|zuvor|später|früher|auf|zum)\b|\bvor(?:tag|abend)|\bfolgetag|\bübermorgen\b"
+    r"|\b(?:se)?(?:hari|malam|jam) (?:kerja |bekerja )?(?:sebelum|selepas|setelah|sesudah|kemudian|berikut)"
+    # 中、日文：「N 天」一律算；「N 日」也是日期，要連著前／後／內才算
+    r"|" + _NUM_CH + r"\s*[個个]?\s*(?:工作)?天|" + _NUM_CH + r"\s*[個个]?\s*(?:小時|小时|時間|(?:工作|営業)?日)\s*[之以]?[前後后內内間间]"
+    r"|[前後后隔過过早晚]\s*" + _NUM_CH + r"\s*[個个]?\s*(?:工作)?(?:日|小時|小时)|[前後后隔]天|隔日|翌[日朝々]|次[日の]|前日|前の[日晩]|前夜"
+    r"|قبل يوم|بعد يوم", re.I)
+# 「Frau Sonntag」「Señor Domingo」：稱謂後面的星期詞是姓
+_TITLED_WORD_RE = re.compile(r"\b(?:mr|mrs|ms|dr|prof|herrn?|frau|monsieur|madame|mme|señora?|senhora?|sra?|signora?|sig)\.?\s+"
+                             r"(?:(?:dr|prof)\.?\s+)?([^\W\d_]+)", re.I)
+
+
+def fix_swapped_weekday(src: str, translation: Optional[str], target: str) -> Optional[str]:
+    if not translation or not src or src == translation:
+        return translation
+    if not (_ZH_DAY_RE.search(translation) or _EN_DAY_RE.search(translation)):      # 多數段落沒有星期：先擋掉
+        return translation
+    from summary_utils import _said_weekdays          # 各語言的星期詞 (和紀要的星期對照同一份)
+    said, wrote = _said_weekdays(src), _said_weekdays(translation)
+    if len(said) != 1 or len(wrote) != 1 or said == wrote:
+        return translation
+    if _ZH_DAY_COUNTER_RE.search(src) or _ZH_DAY_COUNTER_RE.search(translation) or _DAY_SHIFT_RE.search(src) \
+            or any(_said_weekdays(name) for name in _TITLED_WORD_RE.findall(src)):
+        return translation
+    day = said.pop()
+    en = _EN_WEEKDAY["一二三四五六日"[day]]
+    out = _ZH_DAY_RE.sub(lambda m: m.group(1) + "一二三四五六日"[day], translation)
+    return _EN_DAY_RE.sub(lambda m: en.lower() if m.group(0).islower() else en.upper() if m.group(0).isupper() else en, out)
+
+
 def postfix(src: str, translation: Optional[str], target: str) -> Optional[str]:
     """模型輸出的固定修正：重複迴圈 (collapse_repeats)、數字 (fix_numerals)、職稱 (fix_titles)、職稱後的中文人名轉拼音 (romanize_titled_names)、
-    姓名後的中文職稱 (fix_name_zh_titles)、常見商用詞 (fix_common_zh_words)、中文星期 (fix_weekdays)、臺灣縣市名 (fix_place_names)。"""
+    姓名後的中文職稱 (fix_name_zh_titles)、常見商用詞 (fix_common_zh_words)、中文星期 (fix_weekdays)、臺灣縣市名 (fix_place_names)、
+    星期換成別天 (fix_swapped_weekday，放最後：前面幾步會補上或換掉星期)。"""
     # 中文星期、常見商用詞、縣市名先換掉：姓名前後緊接這些中文字時 (「Team Lead蔡星期五」「全员培训劉課長」「新竹劉課長」)
     # 姓名的比對 (前後不能是中文字) 不成立，原本要做第二次才換 (P10、P11)。後面原本那幾次照舊 (都是做兩次一樣)
     translation = fix_place_names(src, fix_common_zh_words(fix_weekdays(collapse_repeats(translation), target), target), target)
@@ -1426,12 +1473,12 @@ def postfix(src: str, translation: Optional[str], target: str) -> Optional[str]:
         src, drop_invented_time(src, collapse_repeats(fix_wrong_place(src, out, target)), target), target)))
     # 地名重複 (「Taichung Taichung Taichung」) 要到 collapse_sentence_loops 才收成一次，fix_wrong_place 只換「剛好一次」：
     # 最後再判斷一次 (P59 慢速 fuzz；P59 之前就有，原本做第二次 postfix 才換成 Hsinchu)
-    return fix_next_one(fix_wrong_place(src, out, target), target)
+    return fix_swapped_weekday(src, fix_next_one(fix_wrong_place(src, out, target), target), target)
 
 
 # ---------------------------------------------------------------- P156：外語原文翻中文的數字保護
 # 原本外語原文 (_judgeable_source False) 只比「原文的阿拉伯數字」：數字寫成字 (trente-deux、treinta y dos、三十二人、삼십이) 讀不到、
-# 譯錯也放過；多編的數字不查。現在原文判得出是法／西／馬來／日／韓文、而且翻成中文時：
+# 譯錯也放過；多編的數字不查。現在原文判得出是法／西／馬來／日／韓文 (12-24 加葡／義／德文)、而且翻成中文時：
 #   - 原文先用 num_words 的正規化把數字詞換成阿拉伯數字 (和評分同一份程式；required=True：冠詞 un／una／satu、序數詞、neuf 不換)；
 #   - 法、西文的小數逗號 (3,5 %) 讀成 3.5；韓文 만／천／억、日文 1億2千万 整串換算；韓文「3월」當月份 (同「3月」)；
 #   - 譯文另外用整串讀法 (「1億2千萬」＝120000000、「350萬」) 比；
@@ -1441,18 +1488,30 @@ _HANGUL_RE = re.compile(r"[가-힯]")
 _LANG_HINT_WORDS = {
     "fr": frozenset("le les des du et est une pour dans avec sur au aux pas qui ce sont nous vous avons avez il ils elle elles "
                     "on ont été cette ces mais donc beaucoup très aussi".split()),
-    "es": frozenset("el los las del que y por para con una lo su al es hay son está están tenemos hemos muy pero este esta "
+    "es": frozenset("el los las del que y o por para con una lo su al es hay son está están tenemos hemos muy pero este esta "
                     "estos estas también muchas muchos".split()),
     "ms": frozenset("yang dan di ini itu dengan untuk tidak ada kami kita akan dari ke juga pada dalam sudah telah boleh perlu "
                     "orang saya anda mereka adalah".split()),
+    # 12-24 葡、義、德文：原本被判成法／西／馬來文，葡文的「dos」(＝的) 被當成西文的 2，譯文沒有 2 就保留原文 (.229 回報 20261220_110047)
+    # 和法／西／馬來文共用、而且那邊也列了的詞 (para、que、o、le、es、des) 兩邊都列：不影響誰多，平手照舊判法／西／馬來文。
+    # 那邊沒列的共用詞 (no、la、un、non、ma) 不列：法、西文句子會多算葡、義文的分。
+    "pt": frozenset("o os as do da dos das em na nas um uma não é são está estão mais mas também com para que por pelo pela ao aos isso isto este esta "
+                    "esse essa foi foram seu sua nosso nossa temos vamos tem têm pode muito muita nós você vocês eu ele ela até já ainda então "
+                    "tudo hoje agora depois quando bom boa bem obrigado obrigada".split()),
+    "it": frozenset("il lo le gli i o di della dei delle degli che con una è sono uno per ho abbiamo hanno anche questo questa questi queste nel nella alla "
+                    "come più molto ci dal dalla sul sulla ed io noi entro oggi bene quindi dopo ogni tutti tutto quando perché così essere stato "
+                    "stata loro".split()),
+    "de": frozenset("der die das des es und ist ein eine einen nicht wir ich sie mit für auf von zu den dem im auch wird werden haben hat sind aber "
+                    "oder bis noch wie nach bei aus dass sich am zum zur".split()),
 }
-_LANG_HINT_CHARS = {"fr": set("èêëàâçùûôîïœ"), "es": set("ñáíóúü¿¡")}
-_FOREIGN_NORM = {"fr": fr_num_norm, "es": es_num_norm, "ms": ms_num_norm, "ja": ja_num_norm, "ko": ko_num_norm}
+_LANG_HINT_CHARS = {"fr": set("èêëàâçùûôîïœ"), "es": set("ñáíóúü¿¡"), "pt": set("ãõáíóúâêôç"), "it": set("ìòèàù"), "de": set("äöüß")}
+_FOREIGN_NORM = {"fr": fr_num_norm, "es": es_num_norm, "ms": ms_num_norm, "ja": ja_num_norm, "ko": ko_num_norm,
+                 "pt": pt_num_norm, "it": it_num_norm, "de": de_num_norm}
 _DEC_COMMA_RE = re.compile(r"(?<![\d.,])(\d+),(\d{1,2})(?![\d,.])")
 
 
 def foreign_source_lang(src: str) -> Optional[str]:
-    """原文是哪一種外語 (P156 的數字保護用)：ja (假名)、ko (諺文)、fr／es／ms (拉丁字母：各語言的功能詞、附加符號字母、數字詞
+    """原文是哪一種外語 (P156 的數字保護用)：ja (假名)、ko (諺文)、fr／es／pt／it／de／ms (拉丁字母：各語言的功能詞、附加符號字母、數字詞
     誰多就是誰，一樣多就判不出)。英文、中文 (_judgeable_source True)、其他文字、判不出的回 None。"""
     if not src or _judgeable_source(src):
         return None
@@ -1471,6 +1530,8 @@ def foreign_source_lang(src: str) -> Optional[str]:
     score["ms"] += sum(w in _MS_NUM_HINTS for w in words)
     best = max(score.values())
     winners = [lang for lang, v in score.items() if v == best]
+    old = [lang for lang in winners if lang in ("fr", "es", "ms")]     # 和葡／義／德文平手：照加這三種之前的判斷
+    winners = old or winners
     return winners[0] if best > 0 and len(winners) == 1 else None
 
 
@@ -1488,7 +1549,7 @@ def _foreign_check(src: str, target: str, required: bool = True) -> Optional[str
     if lang is None:
         return None
     t = _FOREIGN_NORM[lang](src, required=required)
-    return _DEC_COMMA_RE.sub(r"\1.\2", t) if lang in ("fr", "es") else t
+    return _DEC_COMMA_RE.sub(r"\1.\2", t) if lang in ("fr", "es", "pt", "it", "de") else t
 
 
 def check_source(src: str, target: str) -> str:

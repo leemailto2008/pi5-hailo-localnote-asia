@@ -118,8 +118,19 @@ def _restart_hailo_ollama() -> None:
                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
+def recording_needs_whisper() -> bool:
+    """輪流模式、正在錄音、這場已為 Whisper 卸掉 LLM (即時稿 Whisper，或 SenseVoice＋語系自動的外語比對)。"""
+    try:
+        from meeting_minutes import minutes_manager
+        return minutes_manager.status.state == "recording" and minutes_manager.npu_for_whisper() and not shared_group()
+    except (ImportError, AttributeError) as e:
+        logger.debug(f"[NpuShare] 查不到這場錄音要不要用 Whisper：{e}")
+        return False
+
+
 def reset_group(reason: str, prewarm: Optional[Callable[[], Any]] = None) -> bool:
-    """先結束 stt_worker 子行程 (期間 STT 呼叫會排隊等候)，再重啟 hailo-ollama，最後重新載入 LLM。"""
+    """先結束 stt_worker 子行程 (期間 STT 呼叫會排隊等候)，再重啟 hailo-ollama，最後重新載入 LLM。
+    輪流模式錄音中 NPU 要給 Whisper 時不載回 LLM (12-24 .228：載回 4B 後 Whisper 整場開不了 NPU，外語會議全是亂碼)；錄完照舊由紀要載入。"""
     from stt_worker import stt_worker
     t0 = time.time()
     ok, err = True, None
@@ -133,7 +144,10 @@ def reset_group(reason: str, prewarm: Optional[Callable[[], Any]] = None) -> boo
                 time.sleep(0.5)
     except Exception as e:
         ok, err = False, f"{type(e).__name__}: {e}"
-    if ok and prewarm is not None:
+    if ok and prewarm is not None and recording_needs_whisper():
+        _llm_released_at[0] = time.monotonic()      # LLM 不在 NPU 上了：沒記的話閒置保溫約 25 分鐘以為還在 (Mac P258 低1)
+        print("[NpuShare] 錄音中 NPU 要給 Whisper：重置後不載回 LLM", flush=True)
+    elif ok and prewarm is not None:
         try:
             prewarm()
         except Exception as e:
@@ -158,6 +172,7 @@ def reset_now(reason: str, prewarm: Optional[Callable[[], Any]] = None) -> bool:
         _reset_state["running"] = False
 
 
+RELEASE_WAIT_POLL_SEC = 1.0      # release_llm_for_recording 等正在跑的重置時多久看一次
 _llm_released_at = [0.0]   # 輪流模式錄音開始重啟 hailo-ollama 卸 LLM 的時間 (time.monotonic)
 
 
@@ -230,16 +245,26 @@ def release_llm_for_recording() -> bool:
     """輪流模式 (hailo-ollama 不在群組，switch.sh npu alt)：錄音開始時卸掉可能還常駐的 LLM，Whisper 才開得了 NPU (12-02)。
     輪流模式下 LLM 用完會留著 (PI5_HAILO_KEEP_ALIVE，switch.sh npu alt 設 1800 s)：會後翻譯／潤稿這類連續請求才不會
     每次重載 4B (約 70 s)。卸法＝重啟 hailo-ollama (沒有群組就沒有裝置記憶體殘留的問題)。
-    共用模式、keep_alive 是 0 (用完即卸)、或正在重置時不做。回傳是否重啟。"""
+    共用模式、keep_alive 是 0 (用完即卸)、或正在重置時不做。回傳是否重啟。
+    12-24：正在重置、而這場錄音要用 Whisper 時等它做完再卸 (重置最後會載回 LLM)；等的時候錄完了就不卸 (紀要要用 LLM)。
+    .228：開錄時上一場觸發的重置還在載入 4B，原本直接放棄，Whisper 整場 HAILO_OUT_OF_PHYSICAL_DEVICES。"""
     import llm_backend
     if shared_group(force_refresh=True) or llm_backend.HAILO_KEEP_ALIVE <= 0:
         return False
-    with _reset_lock:
-        if _reset_state["running"]:
+    waited = False
+    while True:
+        with _reset_lock:
+            if not _reset_state["running"]:
+                _reset_state["running"] = True
+                break
+        if not recording_needs_whisper():
             return False
-        _reset_state["running"] = True
+        waited = True
+        time.sleep(RELEASE_WAIT_POLL_SEC)
     t0 = time.time()
     try:
+        if waited and not recording_needs_whisper():      # 等的時候錄完了：紀要要用 LLM，不卸
+            return False
         # 重啟期間擋住 STT (同 reset_group)：hailo-ollama 正在載入 4B 時停下來要約 1 分鐘 (12-02 .228 56.8 s)，
         # 這段時間 Whisper 開 NPU 會 HAILO_OUT_OF_PHYSICAL_DEVICES；擋住讓切片排隊等，不要失敗或退回 CPU。
         from stt_worker import stt_worker

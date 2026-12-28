@@ -473,7 +473,7 @@ window.LN_CLIENT = (function () {
                 <div class="set-group-title">語音辨識</div>
                 <div class="set-row">
                   <label for="asrLangSel">🗣️ 語音語系<small>這場講的語言</small></label>
-                  <select id="asrLangSel" aria-label="語音語系" title="會議講的語言；選定後即時稿、高精度稿、錄音中翻譯都照它，不再自動偵測。每個語系都能選任何引擎（SenseVoice 不支援法、西、馬來、阿拉伯文，選了會改用 Hailo Whisper）；下一場錄音生效">
+                  <select id="asrLangSel" aria-label="語音語系" title="會議講的語言；選定後即時稿、高精度稿、錄音中翻譯都照它，不再自動偵測。每個語系都能選任何引擎（SenseVoice 只支援中、英、粵、日、韓文，選其他語言會改用 Hailo Whisper）；下一場錄音生效">
                   <option value="auto">自動偵測</option>
                   <option value="zh">中文 (zh)</option>
                   <option value="yue">粵語 (yue)</option>
@@ -482,6 +482,9 @@ window.LN_CLIENT = (function () {
                   <option value="ko">韓文 (ko)</option>
                   <option value="fr">法文 (fr)</option>
                   <option value="es">西班牙文 (es)</option>
+                  <option value="pt">葡萄牙文 (pt)</option>
+                  <option value="it">義大利文 (it)</option>
+                  <option value="de">德文 (de)</option>
                   <option value="ms">馬來文 (ms)</option>
                   <option value="ar">阿拉伯文 (ar)</option>
                 </select>
@@ -504,6 +507,9 @@ window.LN_CLIENT = (function () {
                   <option value="ko">韓文 (ko)</option>
                   <option value="fr">法文 (fr)</option>
                   <option value="es">西班牙文 (es)</option>
+                  <option value="pt">葡萄牙文 (pt)</option>
+                  <option value="it">義大利文 (it)</option>
+                  <option value="de">德文 (de)</option>
                   <option value="ms">馬來文 (ms)</option>
                   <option value="ar">阿拉伯文 (ar)</option>
                 </select>
@@ -1951,7 +1957,7 @@ function renderLiveAsr(cfg) {
   if (rsel) fillAsrEngineSelect(rsel, cfg, refineAsr, REFINE_OFF_OPTION);
   const rlsel = $('refineLangSel');
   if (rlsel && document.activeElement !== rlsel) rlsel.value = refineLang;
-  if (rlsel) rlsel.disabled = refineAsr === REFINE_OFF;   // 關閉時語系用不到
+  if (rlsel) rlsel.disabled = false;   // 關閉時也能改語系 (P222 D-4：存著 Qwen＋法文、Qwen 之後不能用時，要先把語系改回「同錄音時」才開得回來)
   const lang = asrLangSetting;
   // 高精度逐字稿實際用的語系；跟即時稿不同＝另外指定 → 錄完從頭重新辨識，不沿用即時稿的辨識結果
   const rlang = refineLang === 'follow' ? lang : refineLang;
@@ -1959,12 +1965,17 @@ function renderLiveAsr(cfg) {
   const opt = asrEngineOpt(cfg, liveAsr);
   // 這一場實際會用的引擎：這台沒裝、或不支援這個語系 → Hailo Whisper (後端 asr_language.live_engine_for／voice_pipeline.live_asr_engine)
   const langOk = asrEngineSupportsLang(opt, lang);
+  // 選 SenseVoice 時，量出別的引擎較好的語系改用表上的引擎 (後端 asr_language.SV_LANG_ENGINE)；那個引擎這台不能用就 Whisper
+  const langPick = (liveAsr === 'sensevoice' && lang && cfg.sv_lang_engine && cfg.sv_lang_engine[lang]) || null;
+  const pickOpt = langPick ? asrEngineOpt(cfg, langPick) : null;
   const usable = !!opt && !opt.unavailable && langOk;
-  const used = usable ? liveAsr : 'whisper';
+  const used = langPick ? ((pickOpt && !pickOpt.unavailable) ? langPick : 'whisper') : (usable ? liveAsr : 'whisper');
   const usedOpt = asrEngineOpt(cfg, used);
   const usedName = asrEngineName(cfg, used);
   let note = '';
-  if (opt && opt.unavailable) note = `這台不能用 ${asrEngineName(cfg, liveAsr)}，錄音改用 ${usedName}`;
+  if (langPick && used === langPick) note = `這個語音語系用 ${usedName} 辨識較準（實測），錄音改用它`;
+  else if (langPick) note = `這個語音語系建議用 ${asrEngineName(cfg, langPick)}，但這台不能用，錄音改用 ${usedName}`;   // P222 B-1：退路不寫「較準」
+  else if (opt && opt.unavailable) note = `這台不能用 ${asrEngineName(cfg, liveAsr)}，錄音改用 ${usedName}`;
   else if (!langOk) note = `${asrEngineName(cfg, liveAsr)} 不支援這個語音語系，錄音改用 ${usedName}`;
   else if (opt && opt.slow) note = '⚠️ 比即時慢約 2 倍：即時稿會越錄越落後，錄完還要等它轉完（30 分鐘會議約多等 25 分鐘）';
   else if (liveAsr === 'sensevoice' && !cfg.sensevoice_on_bluetooth) note = '藍牙收音時改用 Hailo Whisper';
