@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 從盒子拉回全部 Issue 回報（同 pull_feedback.ps1）：pull_feedback.sh [box] [port] → .cc_scratch/feedback/<box>_<時間>/
 # PI5_FEEDBACK_DIR 可改輸出根目錄（測試用）。沒有 unzip（Git Bash、精簡版 Linux）時改用 python3 -m zipfile。
-BOX=${1:-192.168.50.228}; PORT=${2:-8000}
+BOX=${1:-raspi678.local}; PORT=${2:-8000}
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUTDIR="${PI5_FEEDBACK_DIR:-$ROOT/.cc_scratch/feedback}/${BOX}_$(date +%Y%m%d_%H%M%S)"
 mkdir -p "$OUTDIR" || exit 1

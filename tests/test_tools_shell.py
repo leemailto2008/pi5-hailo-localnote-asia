@@ -64,8 +64,8 @@ case "$name" in
   uname) echo "${FAKE_UNAME:-Linux}" ;;
   ssh) cat > "$STUB_DIR/ssh_stdin.txt"; echo "fake-ssh-out"; exit "${STUB_SSH_RC:-0}" ;;
   scp) exit "${STUB_SCP_RC:-0}" ;;
-  ping) for a in "$@"; do last=$a; done; [ "$last" = "192.168.50.229" ] ;;
-  arp) echo "? (192.168.50.229) at aa:bb:cc:dd:ee:ff on en0"; echo "? (10.0.0.1) at 11:22:33:44:55:66 on en0" ;;
+  ping) for a in "$@"; do last=$a; done; [ "$last" = "raspi543.local" ] ;;
+  arp) echo "? (172.16.9.9) at aa:bb:cc:dd:ee:ff on en0"; echo "? (10.0.0.1) at 11:22:33:44:55:66 on en0" ;;
   ifconfig) [ -n "$STUB_NO_IFCONFIG" ] && exit 127; echo "${STUB_IFCONFIG_LINE:-	inet 192.168.50.10 netmask 0xffffff00 broadcast 192.168.50.255}" ;;
   ip) echo "    inet 192.168.50.11/24 brd 192.168.50.255 scope global wlan0" ;;
   curl) while [ $# -gt 0 ]; do [ "$1" = "-o" ] && { shift; cp "$STUB_DIR/feedback.zip" "$1"; }; shift; done; exit "${STUB_CURL_RC:-0}" ;;
@@ -122,26 +122,27 @@ def test_net_probe_ping_timeout_per_os(stub_env, uname, expect):
     for call in pings:
         assert call.split(" ")[1:1 + len(expect)] == [f"[{a}]" for a in expect], call
     text = (out_dir / "net_probe.txt").read_text()
-    assert "192.168.50.229 reachable" in text and "192.168.50.228 unreachable" in text
+    assert "raspi543.local reachable" in text and "raspi678.local unreachable" in text
     assert (out_dir / "DONE.flag").exists()
 
 
 @needs_posix_bash
 def test_net_probe_arp_is_numeric_and_filters_subnet(stub_env):
-    """arp 要加 -n（不做反查 DNS，離線時 arp -a 會卡住）；只留 192.168.50.x。"""
+    """arp 要加 -n（不做反查 DNS，離線時 arp -a 會卡住）；只留家用網段。"""
     env, stub_dir, out_dir = stub_env
     env["FAKE_UNAME"] = "Darwin"
     assert _run("net_probe.sh", [], env).returncode == 0
     arps = _calls(stub_dir, "arp")
     assert arps and ("[-n]" in arps[0] or "[-an]" in arps[0]), arps
     text = (out_dir / "net_probe.txt").read_text()
-    assert "192.168.50.229" in text and "10.0.0.1" not in text
+    assert "172.16.9.9" in text and "10.0.0.1" not in text
 
 
 @needs_posix_bash
 @pytest.mark.parametrize("line,no_ifconfig,expect", [
     ("\tinet 192.168.50.10 netmask 0xffffff00 broadcast 192.168.50.255", "", "192.168.50.10"),   # macOS ifconfig
     ("          inet addr:192.168.50.12  Bcast:192.168.50.255  Mask:255.255.255.0", "", "192.168.50.12"),  # 舊 net-tools
+    ("\tinet 172.16.9.8 netmask 0xffffff00 broadcast 172.16.9.255", "", "172.16.9.8"),
     ("", "1", "192.168.50.11"),                                                                    # 沒 ifconfig → ip
 ])
 def test_net_probe_my_ip_formats(stub_env, line, no_ifconfig, expect):
@@ -227,8 +228,8 @@ def test_pi_probe_default_and_explicit_hosts(stub_env):
     env["STUB_SSH_RC"] = "0"
     assert _run("pi_probe.sh", [], env).returncode == 0
     hosts = [c.split("[pi@")[1].split("]")[0] for c in _calls(stub_dir, "ssh")]
-    assert hosts == ["192.168.50.228", "192.168.50.229"]
-    assert (out_dir / "192.168.50.228.txt").read_text().rstrip().endswith("exit=0")
+    assert hosts == ["raspi678.local", "raspi543.local"]
+    assert (out_dir / "raspi678.local.txt").read_text().rstrip().endswith("exit=0")
     assert _run("pi_probe.sh", ["10.1.1.1"], env).returncode == 0
     assert _calls(stub_dir, "ssh")[-1].count("[pi@10.1.1.1]") == 1
 

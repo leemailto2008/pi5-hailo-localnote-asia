@@ -5,13 +5,13 @@
 # usage: bash push_hef.sh <本機 .hef> <Pi 上目錄>
 set -u
 SRC=${1:?local hef}; DST_DIR=${2:?remote dir}
-KEY=${PI5_SSH_KEY:-$HOME/.ssh/id_rsa_pi5}; H=pi@192.168.50.228
+KEY=${PI5_SSH_KEY:-$HOME/.ssh/id_rsa_pi5}; H=pi@raspi678.local
 NAME=$(basename "$SRC"); PART="$DST_DIR/$NAME.part"; CHUNK=$((32*1024*1024))
 want=$(grep -o '[0-9a-f]\{64\}' "${SRC%.hef}.sha256" | head -1)
 total=$(stat -c %s "$SRC")
 sshp() { ssh -i "$KEY" -o ConnectTimeout=20 -o ServerAliveInterval=15 -o Compression=no "$H" "$@"; }
 log() { echo "[push $(date +%T)] $*"; }
-busy() { curl -s -m 5 http://192.168.50.228:8000/api/status | grep -q '"state":"\(recording\|processing\)"'; }
+busy() { curl -s -m 5 http://raspi678.local:8000/api/status | grep -q '"state":"\(recording\|processing\)"'; }
 
 sshp "mkdir -p '$DST_DIR'"
 while :; do

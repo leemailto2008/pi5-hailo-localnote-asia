@@ -7,7 +7,7 @@
 # usage: bash clone_to.sh <目標 IP> <deploy 目錄名，例如 deploy_4961f37>
 set -euo pipefail
 DST=${1:?target ip}; DEP=${2:?deploy dir name}
-SRC=192.168.50.228; KEY=${PI5_SSH_KEY:-$HOME/.ssh/id_rsa_pi5}; PORT=9997
+SRC=raspi678.local; KEY=${PI5_SSH_KEY:-$HOME/.ssh/id_rsa_pi5}; PORT=9997
 s() { ssh -i "$KEY" -o ConnectTimeout=20 "pi@$1" "${@:2}"; }
 
 st=$(s $DST "curl -s -m 5 http://127.0.0.1:8000/api/status" | python -c 'import json,sys; print(json.load(sys.stdin).get("state",""))' || true)

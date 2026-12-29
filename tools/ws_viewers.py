@@ -13,7 +13,7 @@ import aiohttp
 
 N = int(sys.argv[1])
 MINUTES = float(sys.argv[2])
-HOST = sys.argv[3] if len(sys.argv) > 3 else "192.168.50.228:8000"
+HOST = sys.argv[3] if len(sys.argv) > 3 else "raspi678.local:8000"
 
 
 async def viewer(k: int, stats: dict) -> None:

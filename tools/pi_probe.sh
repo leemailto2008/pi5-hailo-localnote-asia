@@ -3,7 +3,7 @@
 # 注意：pi_probe_remote.sh 會跑 bluetoothctl，錄音中不要對該台用（CLAUDE.md 重點一）。
 # exit code：全部成功 0，否則最後一個失敗主機的 ssh exit code。
 source "$(dirname "$0")/pi_common.sh"
-if [ $# -eq 0 ]; then set -- 192.168.50.228 192.168.50.229; fi
+if [ $# -eq 0 ]; then set -- raspi678.local raspi543.local; fi
 pi5_init_out
 RC=0
 for H in "$@"; do

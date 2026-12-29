@@ -1,7 +1,7 @@
 # 從盒子拉回全部 Issue 回報（網頁「🐞 Issue 回報」存的），解壓到 .cc_scratch\feedback\<主機>_<時間>\
-# 用法：powershell -File tools\pull_feedback.ps1 [-Box 192.168.50.228] [-Port 8000]
+# 用法：powershell -File tools\pull_feedback.ps1 [-Box raspi678.local] [-Port 8000]
 param(
-    [string]$Box = "192.168.50.228",
+    [string]$Box = "raspi678.local",
     [int]$Port = 8000
 )
 $ErrorActionPreference = "Stop"

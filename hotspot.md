@@ -21,7 +21,7 @@
 graph TD
     Start["🍓 Pi 5 開機 / 網路探測"] --> Scan{"15 秒內是否搜尋到<br>家用/辦公室 Wi-Fi？"}
     
-    Scan -- "【在家】偵測到訊號" --> STA["🟢 客戶端模式 (Station Mode)<br>連線至家用 Wi-Fi (IP: 192.168.50.228)<br>具備網際網路存取能力"]
+    Scan -- "【在家】偵測到訊號" --> STA["🟢 客戶端模式 (Station Mode)<br>連線至家用 Wi-Fi (網址: raspi678.local)<br>具備網際網路存取能力"]
     
     Scan -- "【外出 / 飛航模式】無訊號" --> AP["🟣 獨立熱點模式 (AP Mode)<br>啟動廣播 SSID: Pi5-Arena-AI<br>固定閘道 IP: 10.42.0.1 (內建 DHCP 分配)"]
     
@@ -99,7 +99,7 @@ sudo nmcli connection modify "Pi5-Hotspot" wifi-sec.psk "raspberrypi5"
 Pi 5 硬體晶片 (BCM43455) 支援 `#{ managed } <= 1, #{ AP } <= 1`，可**單網卡同時實現連網與廣播熱點**：
 
 ### 6.1 雙網段配置範例
-- **對外網卡介面 (`wlan0`):** Station 模式，連線家中路由器，獲取 `192.168.50.228` (可對外聯網)。
+- **對外網卡介面 (`wlan0`):** Station 模式，連線家中路由器，由分享器配發 IP (可對外聯網)。
 - **熱點虛擬介面 (`uap0`):** AP 模式，固定 IP 閘道 `10.20.0.1` (自帶 DHCP 配發 `10.20.0.100~200` 給手機)。
 
 ### 6.2 方案 A 實測限制警語 (Firmware Crash Risk)
@@ -141,7 +141,7 @@ graph TD
 ### 7.3 Web API 控制介面 (FastAPI - Port 80 預設)
 在 `code_dispatcher` 後端採用 `AmbientCapabilities=CAP_NET_BIND_SERVICE` 原生監聽 **Port 80**：
 - **獨立熱點連線網址：** `http://10.20.0.1` (免輸入 `:8000`)
-- **家用 Wi-Fi 連線網址：** `http://192.168.50.228` (免輸入 `:8000`)
+- **家用 Wi-Fi 連線網址：** `http://raspi678.local` (免輸入 `:8000`)
 - 提供以下管理端點：
 1. `GET /api/network/status`
    - 回傳格式：
@@ -149,7 +149,7 @@ graph TD
      {
        "mode": "sta", // 或 "ap"
        "active_connection": "My_5G_Guest1",
-       "ip_address": "192.168.50.228",
+       "ip_address": "192.168.1.50",
        "hotspot_ip": "10.20.0.1",
        "gateway_status": "online"
      }
