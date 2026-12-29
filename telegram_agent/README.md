@@ -10,7 +10,7 @@
 
 1. **雙向語音極速閉環 (Bi-directional Voice Pipeline):**
    - **語音轉文字 (STT):** Telegram Voice (.oga) $\to$ `ffmpeg` 轉碼 $\to$ `faster-whisper` (ARM NEON int8 量化)，1 秒語音僅需 0.35 秒本地轉錄。
-   - **文字轉語音 (TTS):** LLM 回應文字 $\to$ `edge-tts` (微軟台灣繁體中文神經女聲 `zh-TW-HsiaoChenNeural`)，生成自然流暢的 Telegram 語音訊息 (.ogg)。
+   - **文字轉語音 (TTS):** LLM 回應文字先用 `gTTS` (Google) 合成，失敗再用 `edge-tts` (微軟 `zh-TW-HsiaoChenNeural`)，生成 Telegram 語音訊息 (.ogg)；兩種都要連網。
 2. **三層記憶金字塔架構 (Three-Tier Memory Hierarchy):**
    - **Tier 1 (工作記憶 Working Buffer):** 記憶體滑動視窗保留最近 8 輪對話，無縫銜接話題。
    - **Tier 2 (個人事實畫像 User Profile KV):** SQLite 持久化儲存使用者名稱、偏好與重要事實，永久常駐 System Prompt。

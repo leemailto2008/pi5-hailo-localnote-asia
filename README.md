@@ -1,146 +1,227 @@
-# 🎙️ Pi 5 Edge AI Local Note & Bluetooth Voice Gateway
-### 樹莓派 5 邊緣雙語口譯、語音筆記與藍牙智慧網關系統
+# 🎙️ Pi 5 Local Note：樹莓派 5 離線會議聽記盒
 
 [![Hardware](https://img.shields.io/badge/Hardware-Raspberry%20Pi%205%208GB%20%7C%2016GB-red.svg)](https://www.raspberrypi.com/)
 [![NPU](https://img.shields.io/badge/NPU-Hailo--10H%2040%20TOPS-success.svg)](https://hailo.ai/)
 [![OS](https://img.shields.io/badge/OS-Debian%2013.7%20Trixie%20%7C%20kernel%206.18.50-blue.svg)](https://www.debian.org/)
-[![Audio](https://img.shields.io/badge/Audio-PipeWire%201.4.2%20mSBC%2016kHz-green.svg)](https://pipewire.org/)
-[![HailoRT](https://img.shields.io/badge/HailoRT-5.3.0-orange.svg)](https://hailo.ai/developer-zone/)
-[![STT](https://img.shields.io/badge/STT-Hailo%20Whisper--Small-orange.svg)](https://hailo.ai/)
-[![LLM](https://img.shields.io/badge/LLM-hailo--ollama%200.5.1%20qwen3%3A1.7b-purple.svg)](https://hailo.ai/)
+[![HailoRT](https://img.shields.io/badge/HailoRT-5.5.0-orange.svg)](https://hailo.ai/developer-zone/)
+[![STT](https://img.shields.io/badge/STT-SenseVoice%20%7C%20Qwen3--ASR%20%7C%20Whisper--Medium-orange.svg)](#二模型-models)
+[![LLM](https://img.shields.io/badge/LLM-qwen3%3A4b%20on%20Hailo--10H-purple.svg)](#二模型-models)
+[![TTS](https://img.shields.io/badge/TTS-gTTS%20%7C%20Edge--TTS-green.svg)](#二模型-models)
+
+用藍牙耳麥或 USB 麥克風錄會議，錄音中就出逐字稿，錄完自動寫出摘要、待辦、決議。語音辨識和紀要都在盒子上跑，不送雲端；手機開網頁就能操作。
+
+只有朗讀（TTS）和選用的 Telegram 助理要上網。
+
+> 本頁內容以 2026-12-29 `raspi678` 實機查到的版本與設定為準（程式 `4e16df5`）。
 
 ---
 
-## 一、 專案架構概覽 (Architecture Overview)
-
-`pi5-hailo-localnote` 是一套專為樹莓派 5 (Raspberry Pi 5) 與 Hailo-10H NPU (40 TOPS) 打造的低延遲、高隱私邊緣 AI 語音處理中樞。整合藍牙耳麥硬體串流、本機端硬體加速語音辨識 (STT)、即時大語言模型口譯 (LLM Streaming) 以及獨立離網熱點 (AP Mode)：
-
-### 系統架構與資料流拓撲圖 (System Architecture & Datapath Topology)
-
-<p align="center">
-  <img src="./ARCHITECTURE_AND_DATAPATH_20261019.jpg" alt="系統架構與資料流拓撲圖 (System Architecture & Datapath Topology)" width="100%">
-</p>
+## 一、架構 (Architecture)
 
 ```mermaid
 graph TD
-    BT[🎧 Bluetooth Headset mSBC] -->|PipeWire 16kHz| CAP[🎙️ Zero-Disk /dev/shm Buffer]
-    CAP -->|Zero-Contention| STT[⚡ Hailo-10H NPU Whisper-Small 40 TOPS]
-    STT -->|SSE Stream / WebSocket| LLM[🌐 hailo-ollama qwen3:1.7b on Hailo-10H / CPU 備援 Ollama qwen2.5:3b-opt]
-    LLM -->|Typewriter SSE| WEB[📱 Mobile Responsive Web UI]
-    LLM -->|Dual-Audio Playback| TTS[🔊 Edge-TTS Neural Voice]
-    KEY[🔘 GPIO Physical Key] -->|Hardware Event| CAP
-    WIFI[📡 nmcli Hotspot & nftables] -->|Fail-Safe Guard| WEB
+    MIC["🎧 藍牙耳麥 mSBC 16 kHz／USB 麥克風"] -->|PipeWire → ffmpeg 80–7600 Hz| CAP["🎙️ RAM 磁碟 /dev/shm/audio_cache<br/>母帶 Opus .ogg"]
+    CAP -->|"在停頓處切片（每片約 3～9.5 秒）"| STT{"語音辨識 (STT)<br/>四種引擎可選"}
+    STT -->|預設| SV["SenseVoice Small（CPU）"]
+    STT --> QW["Qwen3-ASR 0.6B／1.7B（CPU）"]
+    STT --> WH["Whisper-Medium（Hailo-10H NPU）"]
+    SV & QW & WH --> FIX["文字整理：會議詞彙、繁體用字、標點、數字寫法"]
+    FIX --> LLM["🧠 qwen3:4b（Hailo-10H NPU）<br/>紀要、翻譯、潤稿"]
+    FIX --> REF["📄 高精度逐字稿（錄完再做，可關閉）<br/>重新辨識＋分說話人"]
+    FIX & LLM & REF -->|WebSocket| WEB["📱 手機／電腦網頁"]
+    WEB -->|按「念出來」| TTS["🔊 gTTS → Edge-TTS（要上網）"]
+    KEY["🔘 GPIO 按鍵與 LED"] --> CAP
 ```
 
----
+**NPU 輪流使用 (alternate)**：Whisper-Medium 和 qwen3:4b 不能同時載入 Hailo-10H，所以輪流使用。
 
-## 二、 核心特性 (Key Features)
-
-### 1. 純淨音訊捕捉與抗爆音隔離 (Zero-Contention Audio Isolation)
-- **硬體 UART 總線隔離：** 錄音期間完全靜默 `hcitool` HCI 輪詢與神經網絡推論，消除 `spa.bluez5.source.sco` 丟幀問題。
-- **瞬態平滑濾波 (Bandpass Filter)：** 80Hz ~ 7.6kHz 帶通抑制，杜絕連線階躍爆音。
-- **零磁碟寫入 (0 Flash Wear)：** 全流程於 Linux POSIX 記憶體磁碟 (`/dev/shm/audio_cache`) 完成，保護 MicroSD / NVMe 壽命。
-
-### 2. 即時串流與分塊口譯 (Streaming STT & Speculative LLM)
-- **即時分塊轉錄：** 錄音中約每 8 秒（在 4～9.5 秒間找停頓切段）送 Hailo-10H Whisper，並行推播轉錄進度，尾段辨識無感知。
-- **NPU 共用模式：** Whisper 與 qwen3 同時常駐 Hailo-10H（hailo-ollama `HAILO_OLLAMA_VDEVICE_GROUP_ID`），STT 與 LLM 不必輪流開關 NPU；閒置時若 NPU 記憶體異常偏高會自動重置（`code_dispatcher/npu_share.py`）。
-- **即時道地英文口譯：** 首字延遲 (TTFT) 僅 0.18 秒，提供即時 Token 速率 (TPS) 統計與打字機動態效果。
-- **手機端流暢體驗：** 轉錄與口譯區塊支援現代化捲軸 (Scrollbar) 與自動平滑追隨滾動。
-
-### 3. 多耳麥智慧管理與折疊控制台 (Smart Bluetooth Hub)
-- **受信任耳麥清單 (Trusted Devices)：** 支援個別切換「自動連線 (Auto-Connect)」開關，多設備環境自由切換。
-- **一鍵折疊 (Collapsible View)：** 平時高度僅 48px，保留名稱、連線狀態與 🔋 電量膠囊；展開可進行完整掃描與配對。
-
-### 4. 戶外/飛航獨立熱點 (Offline Edge Hotspot)
-- **方案 A 獨立熱點 (`raspi543_AI`)：** 搭配 `nftables` 封包隔離與看門狗防護 (Fail-Safe Watchdog)，離網環境下手機直連 10.20.0.1 即可操作。
+- 即時稿用 SenseVoice 或 Qwen3-ASR（都在 CPU 跑）時，LLM 整場留在 NPU，中文會議錄音中就能先整理紀要。
+- 即時稿選 Whisper，或語系「自動偵測」時要比對是不是外語，NPU 才讓給 Whisper；錄完要重新載入 LLM，約多 70 秒。
 
 ---
 
-## 三、 軟硬體版本 (Versions)
+## 二、模型 (Models)
 
-兩台實機（raspi678、raspi543）於 2026-10-28 對齊、10-29 更新後的實際版本。完整套件清單與升級評估見各機 `/home/pi/ln_e2e/versions_20261028/`。
+### 語音辨識 (STT)
+
+即時逐字稿和高精度逐字稿可以各選一種引擎，也可以各選語系。
+
+| 引擎 | 模型 | 跑在哪裡 | 支援語系 | 說明 |
+|---|---|---|---|---|
+| **SenseVoice（預設）** | SenseVoice Small int8（sherpa-onnx） | CPU，2 執行緒 | 中、粵、英、日、韓 | 出字最快 |
+| **Qwen3-ASR-0.6B** | `Qwen/Qwen3-ASR-0.6B`（antirez/qwen-asr，純 C） | CPU，2 執行緒 | 網頁上的全部語系 | 耗時約音檔長的 0.8～0.95 倍，跟得上即時 |
+| **Qwen3-ASR-1.7B** | `Qwen/Qwen3-ASR-1.7B` | CPU，2 執行緒 | 同上 | 較準；耗時約音檔長的 1.9 倍，建議只用在高精度逐字稿 |
+| **Whisper-Medium** | `Whisper-Medium.hef`（10 秒視窗） | Hailo-10H NPU | 網頁上的全部語系 | 不吃 CPU；藍牙、USB 收音時錯字較多 |
+
+選 SenseVoice 時，盒子會依語系自動換成量出來較好的引擎：
+
+| 語系 | 實際使用的引擎 | 藍牙收音的錯誤率 |
+|---|---|---|
+| 中文 | SenseVoice | 2.6%（CER） |
+| 英文 | SenseVoice | 0.4%（WER） |
+| 日文 | SenseVoice | 2.9%（CER） |
+| 粵語 | SenseVoice | 7.2%、9.9%（CER，兩份） |
+| 韓文 | Qwen3-ASR-0.6B | 7.0%（CER） |
+| 法文 | Qwen3-ASR-0.6B | 4.9%（WER） |
+| 西班牙文 | Qwen3-ASR-0.6B | 4.8%（WER） |
+| 葡萄牙文 | Qwen3-ASR-0.6B | 7.0%（WER） |
+| 義大利文 | Qwen3-ASR-0.6B | 3.7%（WER） |
+| 德文 | Qwen3-ASR-0.6B | 2.6%（WER） |
+| 馬來文 | Whisper-Medium | 6.9%（WER） |
+| 阿拉伯文 | Qwen3-ASR-0.6B | 16.6%（WER） |
+
+- 量法：2～4 分鐘的合成語音會議，用喇叭播、藍牙耳麥收，語系手動指定，每格 1 場（2026-12-17～25）。CER 是錯字率，WER 是錯詞率，數字寫法已統一。
+- 測資是合成語音，真人會議會比較差，尤其是多人搶話、離麥克風遠的時候。
+- 知道會議講什麼語言時，錄音前先選好語系會比「自動偵測」準。30 秒左右的外語短錄音用自動偵測，可能出現亂碼。
+
+### 大語言模型 (LLM)
+
+| 模型 | 跑在哪裡 | 用途 |
+|---|---|---|
+| **`qwen3:4b`**（Q4_0，5.7 GB） | Hailo-10H NPU，hailo-ollama `127.0.0.1:11435` | 紀要、翻譯、潤稿 |
+| `qwen2.5:3b-opt`（Q4_K_M，1.9 GB） | CPU，Ollama `127.0.0.1:11434` | NPU 不能用時的備援；潤稿的「修同音字與漏字」 |
+
+中文 10 分鐘的會議，錄完到紀要寫好約 75～90 秒。
+
+### 語音合成 (TTS)
+
+用在網頁的「在耳麥念出來」，照順序試，前一個失敗才用下一個：
+
+| 順序 | 引擎 | 要不要上網 | 說明 |
+|---|---|---|---|
+| 1 | **gTTS**（Google 翻譯語音） | 要 | 台灣中文 `zh-tw`、英文 `en` |
+| 2 | **Edge-TTS**（微軟神經語音） | 要 | 預設 `zh-TW-HsiaoChenNeural` |
+| 3 | espeak-ng | 不用 | 程式有支援，但 `raspi678` 沒有安裝，所以熱點離線時目前不能朗讀 |
+
+### 其他模型
+
+| 模型 | 用途 |
+|---|---|
+| Silero VAD | 判斷有沒有人講話，沒有就不送辨識 |
+| pyannote segmentation 3.0＋CAM++（3D-Speaker） | 高精度逐字稿分說話人 |
+| MacBERT4CSC（`shibing624/macbert4csc-base-chinese`，ONNX） | 中文同音錯字修正 |
+| faster-whisper small（int8，CPU） | NPU 不能用時的備援 |
+
+---
+
+## 三、功能 (Features)
+
+**錄音與逐字稿**
+- 藍牙耳麥或 USB 麥克風；可設定錄音長度，也可以提前結束。
+- 錄音中即時逐字稿；錄完可再做高精度逐字稿並分說話人（可關閉）。
+- 會議詞彙：先填人名、公司、產品名，同音的錯字會換成正確寫法。
+- 錄音母帶可播放、選一段重新轉錄、另存。
+
+**紀要與翻譯**
+- 自動產生摘要、待辦（負責人、期限）、決議；可以重新整理、另存。
+- 錄音中翻譯：逐字稿出字後逐段翻成中文或英文，比講話晚十幾秒到幾分鐘。
+- 錄完可把紀要和逐字稿整份翻成中文或英文。
+
+**多人與手機**
+- 多人可同時開網頁看同一場會議，會顯示是誰開始錄的。
+- 盒子可自己開 Wi-Fi 熱點，沒有網路也能錄音、出紀要（見 [`hotspot.md`](hotspot.md)）。
+- 網頁可直接回報問題 (Issue)，並附上那場的紀錄。
+
+**設計上的限制**
+- 錄音只寫在記憶體 (RAM disk)，不磨損記憶卡；盒子重開機後錄音不會留著，要保留請先另存。
+- 錄音中不查藍牙訊號、不跑其他重工作，避免藍牙掉音。
+
+---
+
+## 四、版本 (Versions)
+
+2026-12-29 在 `raspi678` 上查到的版本。
 
 | 類別 | 元件 | 版本 |
 |---|---|---|
-| 硬體 | Raspberry Pi 5 | raspi678 8 GB、raspi543 16 GB |
-| | Hailo-10H（M.2，PCIe Gen3 x1，裝置記憶體 8 GB） | 韌體 5.3.0 |
+| 硬體 | Raspberry Pi 5 | 8 GB、16 GB 各一台 |
+| | Hailo-10H（PCIe Gen3 x1，8 GB 記憶體） | 韌體 5.5.0 |
 | | 開機韌體 (bootloader EEPROM) | 2026-09-25（rpi-eeprom 28.34-1） |
-| 作業系統 | Debian 13 Trixie | 13.7，kernel 6.18.50-1+rpt1（`linux-image-rpi-2712`） |
-| Hailo 軟體 | HailoRT／PCIe 驅動 (`hailort`、`hailort-pcie-driver`) | 5.3.0 |
-| | HailoRT Python 綁定 (`hailort` wheel，cp313) | 5.3.0 |
-| | Hailo Model Zoo GenAI (`hailo-gen-ai-model-zoo`，含 hailo-ollama) | 5.3.0（hailo-ollama 0.5.1） |
-| AI 模型 | STT：Whisper-Small HEF | `/home/pi/models/hailo10h/Whisper-Small.hef`；解碼：自動語言偵測、repetition_penalty 1.1（`PI5_WHISPER_LANGUAGE`／`PI5_WHISPER_REPETITION_PENALTY`）；Silero VAD 判定無語音的切片不送 NPU（`PI5_WHISPER_VAD`） |
-| | LLM（NPU）：`qwen3:1.7b` | Q4_0，2.9 GB，hailo-ollama `127.0.0.1:11435` |
-| | LLM（CPU 備援）：`qwen2.5:3b-opt`（→ `qwen2.5:3b`） | Ollama 0.40.4，`127.0.0.1:11434` |
-| | STT（CPU 備援）：faster-whisper | 1.2.1（ctranslate2 4.8.3） |
-| 音訊／藍牙 | PipeWire | 1.4.2-1+rpt3 |
-| | WirePlumber | 0.5.8-2 |
-| | BlueZ | 5.82-1.1+rpt2 |
-| | FFmpeg | 7.1.5（8:7.1.5-0+deb13u1+rpt2） |
+| 作業系統 | Debian 13 Trixie | 13.7，kernel 6.18.50 |
+| Hailo | HailoRT、驅動、hailo-ollama、Python 套件 | 5.5.0，裝在 `/opt/hailo-550`（原本的 5.3.0 套件還留著，可以切回） |
+| 語音辨識 | sherpa-onnx | 2.0.1 |
+| | antirez/qwen-asr | `9246942`（2026-09-30） |
+| | faster-whisper／CTranslate2 | 1.2.1／4.8.3 |
+| LLM（CPU） | Ollama | 0.40.4 |
+| 語音合成 | gTTS／edge-tts | 2.5.4／7.3.1 |
+| 音訊 | PipeWire／WirePlumber | 1.6.9／0.5.12 |
+| | BlueZ／FFmpeg | 5.82／7.1.5 |
 | Python | CPython | 3.13.5 |
 | | fastapi／starlette／uvicorn | 0.115.11／0.46.2／0.32.0 |
 | | websockets／httpx／requests／pydantic | 17.2／0.28.1／2.34.2／2.10.6 |
-| | numpy／onnxruntime／av | 2.5.4／1.31.0／19.0.1 |
-| | OpenCC／edge-tts／gTTS／psutil | 1.1.9／7.3.1／2.5.4／7.0.0 |
+| | numpy／onnxruntime／av／tokenizers | 2.5.4／1.31.0／19.0.1／0.23.3 |
+| | OpenCC／cn2an／jieba／pypinyin | 1.1.9／0.5.24／0.42.1／0.55.0 |
 
-- Hailo 元件（HailoRT、PCIe 驅動、晶片韌體、Model Zoo GenAI 的 HEF）必須同一個版號一起升級。Developer Zone 目前最新為 5.4.0（2026-08-16）；評估後暫不升級。
-- Python 套件裝在 `/usr/local`（pip，`--break-system-packages`）；`hailort` wheel 只在 Hailo Developer Zone 提供，不在 PyPI。
-
----
-
-## 四、 目錄結構 (Directory Structure)
-
-```
-pi5-hailo-localnote/
-├── code_dispatcher/        # FastAPI 後端、語音串流核心與響應式 Web 控制台
-│   ├── main.py             # 核心 API 端點與藍牙裝置管理
-│   ├── voice_streaming.py  # 串流切片錄音、純淨音訊捕捉與全軌 STT
-│   ├── voice_memory.py     # POSIX 記憶體磁碟環形緩衝區管理
-│   ├── ui.html             # 繁體中文深色現代化響應式 Web UI
-│   └── hotspot_watchdog.py # 熱點自動防呆復原看門狗
-├── gpio_driver/            # 實體按鍵與雙色 LED 狀態連動驅動程式
-│   └── key_led_driver.py   # GPIO 錄音觸發與狀態指示燈
-├── telegram_agent/         # Telegram 智慧語音助理與自我進化引擎
-│   ├── agent.py            # Raspi543bot 核心代理
-│   ├── bluetooth_manager.py# 無螢幕 Headless 藍牙配對與連線守護行程
-│   └── evolution_engine.py # 自我進化與排程追蹤引擎
-├── models/                 # AI 模型設定、Modelfile 與自動化安裝腳本
-│   ├── Modelfile.qwen2.5-3b-opt # 即時雙語口譯專用模型定義
-│   ├── setup_models.sh     # 一鍵預熱與拉取腳本
-│   └── manifests/          # 模型規格描述檔清單
-├── hotspot.md              # 戶外熱點與 nftables 防火牆設定指引
-├── SPEC.md                 # 系統工程規格文件
-└── todo_tasks.md           # 30 項模組改良藍圖與進度追蹤
-```
+HailoRT、驅動、韌體、模型檔 (HEF) 要用同一個版號，請一起升級。升級與切換的做法見 [`tools/hailo550/README.md`](tools/hailo550/README.md)。
 
 ---
 
-## 五、 快速啟動 (Quick Start)
+## 五、安裝與啟動 (Setup)
 
-### 1. 安裝 Python 依賴
+以下都在 Pi 上執行。先準備好這幾項：
+
+- 系統套件：`ffmpeg`、`pipewire`、`wireplumber`、`bluez`、[Ollama](https://ollama.com/)。
+- Python 套件：照上表的版本安裝。根目錄的 `requirements.txt` 只有基本工具，不是完整清單。
+- Hailo：照 [`tools/hailo550/README.md`](tools/hailo550/README.md) 編譯 5.5.0、下載模型檔，切換後重開機。
+
 ```bash
-pip install -r requirements.txt
+# 1. SenseVoice、VAD、分說話人（約 275 MB）
+bash tools/ci/setup_sherpa_models.sh
+
+# 2. 中文同音錯字修正 MacBERT4CSC（約 474 MB）
+bash tools/ci/setup_csc_model.sh
+
+# 3. Qwen3-ASR：small＝0.6B（1.8 GB）、large＝1.7B（4.4 GB）。兩個檔要先放在 /home/pi
+cp tools/qwen_asr/setup_qwenasr.sh tools/qwen_asr/qwen_asr_serve.c /home/pi/
+MODELS="small large" bash /home/pi/setup_qwenasr.sh
+
+# 4. CPU 備援模型（也會下載選用的 qwen2.5-coder:7b，4.4 GB）
+bash models/setup_models.sh
+
+# 5. 第一次安裝才要：建好程式目錄、設定開機自動啟動
+mkdir -p /home/pi/code_dispatcher/static /home/pi/code_dispatcher/hailo_whisper
+cp -r telegram_agent /home/pi/          # 網頁服務會用到裡面的設定與藍牙管理
+sudo cp code_dispatcher/pi5-dispatcher-api.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable pi5-dispatcher-api.service
+
+# 6. 部署程式並重啟服務（檢查失敗會自動退回舊版）；之後更新程式也只要這一步
+bash tools/ci/deploy_on_pi.sh
+
+# 7. NPU 改用 qwen3:4b（7000＝NPU 記憶體重置門檻 MB），並和 Whisper-Medium 輪流
+bash tools/hailo550/switch.sh model qwen3:4b 7000
+bash tools/hailo550/switch.sh npu alt
 ```
 
-### 2. 預熱與配置 AI 模型
-```bash
-chmod +x models/setup_models.sh
-./models/setup_models.sh
+- 這份步驟是照現有兩台的設定整理的，還沒在全新的 Pi 上從頭跑過。
+- 沒裝的引擎會在網頁選單顯示「這台沒裝」，選了會自動改用別的引擎。
+- 服務名稱是 `pi5-dispatcher-api.service`，用 port 80。瀏覽器開 `http://<樹莓派 IP>/`，熱點模式開 `http://10.20.0.1/`。
+
+---
+
+## 六、目錄 (Directory)
+
+```
+├── code_dispatcher/      # 後端與網頁
+│   ├── main.py           #   API 與服務入口
+│   ├── ui.html           #   網頁
+│   ├── voice_pipeline.py #   錄音、切片、語音辨識、TTS
+│   ├── meeting_minutes.py#   會議流程與紀要
+│   ├── refine_transcript.py # 高精度逐字稿、分說話人
+│   ├── transcript_polish.py # 會議詞彙、同音字修正
+│   ├── transcript_translate.py # 翻譯
+│   ├── asr_language.py   #   語系與引擎的對應
+│   ├── sv_worker.py／qwen_worker.py／stt_worker.py # 三種辨識引擎的子行程
+│   └── llm_backend.py／npu_share.py # LLM 後端、NPU 輪流
+├── hailo_whisper/        # Whisper 在 Hailo-10H 上的辨識引擎
+├── tools/                # 安裝、部署、測試與評分工具
+│   ├── ci/  e2e/  hailo550/  qwen_asr/
+├── tests/                # pytest 測試
+├── deploy/               # systemd、WirePlumber、Wi-Fi 自動恢復設定
+├── gpio_driver/          # 5 個按鍵與 5 顆 LED
+├── telegram_agent/       # Telegram 語音助理（選用）
+├── models/               # CPU 備援模型的設定
+└── claude_context/       # 開發紀錄與目前狀態
 ```
 
-### 3. 啟動 Web 服務
-實機以 systemd 服務 `pi5-dispatcher-api.service` 執行（Uvicorn 監聽 port 80）：
-```bash
-sudo systemctl restart pi5-dispatcher-api.service
-# 手動執行（開發用）：
-cd code_dispatcher
-python3 -m uvicorn main:app --host 0.0.0.0 --port 80
-```
-瀏覽器開啟：`http://<樹莓派IP>/` 或熱點模式 `http://10.20.0.1/`。
-
-### 4. Hailo-10H NPU 共用模式（建議）
-```bash
-sudo install -D -m 644 deploy/systemd/hailo-ollama.service.d-10-shared-vdevice.conf \
-    /etc/systemd/system/hailo-ollama.service.d/10-shared-vdevice.conf
-sudo systemctl daemon-reload && sudo systemctl restart hailo-ollama.service pi5-dispatcher-api.service
-```
+更多文件：[模型說明](models/README.md)、[Qwen3-ASR](tools/qwen_asr/README.md)、[HailoRT 5.5.0](tools/hailo550/README.md)、[端到端測試](tools/e2e/README.md)、[熱點](hotspot.md)、[按鍵與 LED](gpio_driver/README.md)。
+[`ARCHITECTURE_AND_DATAPATH.md`](ARCHITECTURE_AND_DATAPATH.md) 是 2026-10-19 的早期設計文件，裡面的模型和現在不同。
