@@ -126,14 +126,14 @@ Pi 5 硬體晶片 (BCM43455) 支援 `#{ managed } <= 1, #{ AP } <= 1`，可**單
 ```mermaid
 graph TD
     A[開機初始化] --> B{檢查家用 Wi-Fi 是否在線?}
-    B -- 是 (在家) --> C[保持連線 My_5G_Guest1]
+    B -- 是 (在家) --> C[保持連線 <wifi-ssid>]
     C --> D[每 15 秒 Ping 外部閘道]
     D -- 正常 --> C
     D -- 連續 3 次失敗 (斷網/外出) --> E[切換至 Pi5-Hotspot (10.20.0.1)]
     B -- 否 (戶外/飛航模式) --> E
     E --> F[廣播熱點 raspi543_AI]
     F --> G{背景掃描家用 Wi-Fi 是否出現?}
-    G -- 發現可用訊號 --> H[切換回 My_5G_Guest1]
+    G -- 發現可用訊號 --> H[切換回 <wifi-ssid>]
     H --> C
     G -- 無可用訊號 --> F
 ```
@@ -148,7 +148,7 @@ graph TD
      ```json
      {
        "mode": "sta", // 或 "ap"
-       "active_connection": "My_5G_Guest1",
+       "active_connection": "<wifi-ssid>",
        "ip_address": "192.168.1.50",
        "hotspot_ip": "10.20.0.1",
        "gateway_status": "online"

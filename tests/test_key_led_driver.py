@@ -70,7 +70,7 @@ def _nmcli(conn):
 
 @pytest.mark.parametrize("conn,expect", [
     ("Pi5-Hotspot", True), ("raspi543_AI", True), ("Pi5_AP", True), ("AP-5G", True),
-    ("Happy_Home", False), ("Taipei-Home-5G", False), ("Laptop", False), ("netplan-wlan0-My_5G_Guest1", False),
+    ("Happy_Home", False), ("Taipei-Home-5G", False), ("Laptop", False), ("netplan-wlan0-Home_5G", False),
     ("Office\\:AP", True), ("Office\\:2F", False), ("", False),
 ])
 def test_check_is_hotspot_active(kld, monkeypatch, conn, expect):

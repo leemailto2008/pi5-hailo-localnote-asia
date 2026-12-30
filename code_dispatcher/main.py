@@ -565,6 +565,8 @@ class NetworkSwitchRequest(BaseModel):
 @app.get("/api/network/status", tags=["Network"])
 def get_network_status() -> Dict[str, Any]:
     """Get active Wi-Fi profile, IP address, and operational mode."""
+    from hotspot_controller import find_sta_profile
+
     mode = "unknown"
     active_conn = "none"
     current_ip = "0.0.0.0"
@@ -602,7 +604,7 @@ def get_network_status() -> Dict[str, Any]:
         "hostname": SYSTEM_HOSTNAME,
         "hotspot_gateway_ip": "10.20.0.1",
         "hotspot_ssid": DEFAULT_HOTSPOT_SSID,
-        "sta_ssid": "My_5G_Guest1"
+        "sta_ssid": find_sta_profile()
     }
 
 
@@ -619,7 +621,7 @@ def switch_network_mode(req: NetworkSwitchRequest) -> Dict[str, Any]:
             detail="target_mode must be 'ap' (hotspot) or 'sta' (client WiFi)"
         )
 
-    profile_name = f"Pi5-Hotspot ({DEFAULT_HOTSPOT_SSID})" if target == "ap" else "My_5G_Guest1"
+    profile_name = f"Pi5-Hotspot ({DEFAULT_HOTSPOT_SSID})" if target == "ap" else hotspot_controller.find_sta_profile() or "家用 Wi-Fi"
     new_ip = "10.20.0.1" if target == "ap" else f"{SYSTEM_HOSTNAME}.local"      # 位址由分享器給，換 Wi-Fi 就不一樣
 
     if target == "ap":

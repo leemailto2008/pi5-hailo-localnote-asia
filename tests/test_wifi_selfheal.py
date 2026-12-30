@@ -30,11 +30,11 @@ def _env(tmp_path, *, state="idle", gw="192.0.2.1", ping_ok=False, active_ap=Fal
     _stub(b, "logger", "true")
     _stub(b, "sleep", "true")
     _stub(b, "systemctl", "exit 3")                         # 服務沒在跑 (curl 的 stub 一定有回應，用不到)
-    active = "802-11-wireless:wlan0:Pi5-Hotspot" if active_ap else "802-11-wireless:wlan0:netplan-wlan0-My_5G_Guest1"
+    active = "802-11-wireless:wlan0:Pi5-Hotspot" if active_ap else "802-11-wireless:wlan0:netplan-wlan0-Home_5G"
     _stub(b, "nmcli", f"""echo "$*" >> {calls}
 case "$*" in
   "-t -f TYPE,DEVICE,NAME con show --active") echo '{active}';;
-  "-t -f TYPE,AUTOCONNECT,NAME con show") printf '802-11-wireless:yes:netplan-wlan0-My_5G_Guest1\\n802-11-wireless:no:Pi5-Hotspot\\n';;
+  "-t -f TYPE,AUTOCONNECT,NAME con show") printf '802-11-wireless:yes:netplan-wlan0-Home_5G\\n802-11-wireless:no:Pi5-Hotspot\\n';;
   "-g 802-11-wireless.mode con show Pi5-Hotspot") echo ap;;
   "-g 802-11-wireless.mode con show"*) echo infrastructure;;
 esac""")
@@ -82,13 +82,13 @@ def test_second_failure_brings_home_wifi_up(tmp_path):
     env, calls, st = _env(tmp_path, count=1)
     _run(env)
     assert st.read_text().strip() == "2"
-    assert _nm_actions(calls) == ["con up netplan-wlan0-My_5G_Guest1"]      # 不會挑到 Pi5-Hotspot（autoconnect no、mode ap）
+    assert _nm_actions(calls) == ["con up netplan-wlan0-Home_5G"]      # 不會挑到 Pi5-Hotspot（autoconnect no、mode ap）
 
 
 def test_no_default_route_counts_as_failure(tmp_path):
     env, calls, _ = _env(tmp_path, gw="", count=1)
     _run(env)
-    assert _nm_actions(calls) == ["con up netplan-wlan0-My_5G_Guest1"]
+    assert _nm_actions(calls) == ["con up netplan-wlan0-Home_5G"]
 
 
 def test_many_failures_power_cycle_radio(tmp_path):

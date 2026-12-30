@@ -36,24 +36,40 @@ def test_parse_keeps_wifi_names_with_ap_letters_and_escaped_colon():
 
 @pytest.mark.parametrize("name,is_ap", [
     ("Pi5-Hotspot", True), ("my-hotspot-test", True), ("Pi5_AP", True), ("ap", True), ("AP-5G", True),
-    ("Happy_Home", False), ("Taipei-Home-5G", False), ("Laptop", False), ("Capital", False), ("netplan-wlan0-My_5G_Guest1", False),
+    ("Happy_Home", False), ("Taipei-Home-5G", False), ("Laptop", False), ("Capital", False), ("netplan-wlan0-Home_5G", False),
 ])
 def test_is_ap_profile_name(name, is_ap):
     assert hw.is_ap_profile_name(name) is is_ap
 
 
-def test_get_sta_profiles_appends_defaults_once(monkeypatch):
-    monkeypatch.setattr(hw.subprocess, "run", lambda cmd, **kw: _R("My_5G_Guest1:802-11-wireless\nHappy_Home:802-11-wireless"))
-    profiles = hw.get_sta_profiles()
-    assert profiles[:2] == ["My_5G_Guest1", "Happy_Home"]
-    assert profiles.count("My_5G_Guest1") == 1 and "netplan-wlan0-My_5G_Guest1" in profiles
+def test_get_sta_profiles_only_lists_what_the_box_has_saved(monkeypatch):
+    monkeypatch.setattr(hw.subprocess, "run", lambda cmd, **kw: _R("Home_5G:802-11-wireless\nPi5-Hotspot:802-11-wireless\nHappy_Home:802-11-wireless"))
+    assert hw.get_sta_profiles() == ["Home_5G", "Happy_Home"]
 
 
 def test_get_sta_profiles_without_nmcli(monkeypatch):
     def missing(cmd, **kw):
         raise FileNotFoundError("nmcli")
     monkeypatch.setattr(hw.subprocess, "run", missing)
-    assert hw.get_sta_profiles() == ["netplan-wlan0-My_5G_Guest1", "netplan-wlan0-My_2G_Guest1", "My_5G_Guest1"]
+    assert hw.get_sta_profiles() == []
+
+
+@pytest.mark.parametrize("answers,ok,tried,slept", [
+    ([[], [], ["Home_5G"]], True, ["Home_5G"], [2, 2]),      # 前兩次問不到，第三次問到
+    ([[], [], [], ["Home_5G"]], False, [], [2, 2]),          # 三次都問不到就放棄，不拿別的名字亂試
+    ([["Home_5G"]], True, ["Home_5G"], []),
+])
+def test_revert_asks_again_when_no_profile_is_listed(monkeypatch, tmp_path, answers, ok, tried, slept):
+    waits, ups = [], []
+    monkeypatch.setattr(hw, "WATCHDOG_FLAG_FILE", str(tmp_path / "f"))
+    monkeypatch.setattr(hw, "get_sta_profiles", lambda: answers.pop(0))
+    monkeypatch.setattr(hw.time, "sleep", waits.append)
+
+    def run(cmd, **kw):
+        ups.extend(cmd[4:] if cmd[:4] == ["sudo", "nmcli", "connection", "up"] else [])
+        return _R("ok")
+    monkeypatch.setattr(hw.subprocess, "run", run)
+    assert hw.revert_to_sta() is ok and ups == tried and waits == slept
 
 
 def test_revert_tries_profiles_in_order_until_success(monkeypatch, tmp_path):
@@ -110,7 +126,33 @@ def test_controller_find_sta_profile_uses_same_rules(monkeypatch):
     monkeypatch.setattr(hc.subprocess, "run", lambda cmd, **kw: _R("Pi5-Hotspot:802-11-wireless\nHappy_Home:802-11-wireless"))
     assert hc.find_sta_profile() == "Happy_Home"
     monkeypatch.setattr(hc.subprocess, "run", lambda cmd, **kw: _R("Pi5-Hotspot:802-11-wireless"))
-    assert hc.find_sta_profile() == "netplan-wlan0-My_5G_Guest1"
+    assert hc.find_sta_profile() == ""
+
+
+@pytest.mark.parametrize("saved,named", [("Home_5G:802-11-wireless", "Home_5G"), ("Pi5-Hotspot:802-11-wireless", "家用 Wi-Fi")])
+def test_switch_answer_names_the_saved_wifi(monkeypatch, saved, named):
+    import main as main_mod
+    monkeypatch.setattr(hc.subprocess, "run", lambda cmd, **kw: _R(saved))
+    monkeypatch.setattr(hc, "switch_to_sta", lambda: None)
+    monkeypatch.setattr(main_mod, "_refuse_while_recording", lambda detail: None)
+    got = main_mod.switch_network_mode(main_mod.NetworkSwitchRequest(target_mode="sta"))
+    assert got["profile"] == named and f"切換至 {named} " in got["message"]
+
+
+@pytest.mark.parametrize("saved,ups", [("Home_5G:802-11-wireless", [["Home_5G"]]), ("Pi5-Hotspot:802-11-wireless", [])])
+def test_hotspot_that_cannot_start_goes_back_only_to_a_saved_wifi(monkeypatch, saved, ups):
+    ran = []
+
+    class Now:
+        def __init__(self, target, daemon=None):
+            self.start = target
+    monkeypatch.setattr(hc.threading, "Thread", Now)
+    monkeypatch.setattr(hc.time, "sleep", lambda s: None)
+    monkeypatch.setattr(hc.subprocess, "Popen", lambda cmd, **kw: None)
+    monkeypatch.setattr(hc, "bring_up_ap", lambda: hc.subprocess.CompletedProcess([], 1, "", "no 5G"))
+    monkeypatch.setattr(hc.subprocess, "run", lambda cmd, **kw: ran.append(cmd) or _R(saved))
+    hc.switch_to_ap()
+    assert [c[4:] for c in ran if c[:4] == ["sudo", "nmcli", "connection", "up"]] == ups
 
 
 def test_bring_up_ap_prefers_5ghz_then_falls_back(monkeypatch):
