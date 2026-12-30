@@ -175,7 +175,7 @@
    - 修正輪詢計時器相互打架導致「紀要已完成」忽隱忽現的閃爍問題。
    - 單欄模式下自動將提示改為 `👇 紀要已在下方生成 (點擊查看)`，並自動平滑滾動 (Smooth Scroll) 至輸出卡片並附加 `pulse-highlight` 呼吸光暈動效。
 3. **PipeWire 藍牙拓撲精準路由 (PipeWire Node Name Routing):**
-   - 捨棄脆弱的字串正則截取，改用 `pw-dump` 精確解析 `bluez_input.A0_D1_2A_42_12_34.0`，杜絕每次錄音重複下達 `set-profile` 打碎藍牙 SCO 通道。
+   - 捨棄脆弱的字串正則截取，改用 `pw-dump` 精確解析 `bluez_input.AA_BB_CC_DD_EE_01.0`，杜絕每次錄音重複下達 `set-profile` 打碎藍牙 SCO 通道。
 4. **帶通濾波器與智慧靜音判定 (Bandpass Filtering & Windowed VAD):**
    - ffmpeg 錄音參數鎖定 `-af "aresample=16000:async=1,highpass=f=80,lowpass=f=7600"`。
    - 將 Whisper 靜音判定升級為滑動 1 秒視窗與峰值檢測，徹底消除長錄音因說話時間短被整軌平均 RMS 誤殺為靜音的問題。

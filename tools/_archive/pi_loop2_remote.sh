@@ -21,7 +21,7 @@ PY
 cat > /tmp/loop2.sh <<'INNER'
 #!/bin/bash
 exec > /tmp/loop2.txt 2>&1
-MAC=A0:D1:2A:42:12:34; export XDG_RUNTIME_DIR=/run/user/1000
+MAC=AA:BB:CC:DD:EE:01; export XDG_RUNTIME_DIR=/run/user/1000
 sudo -n hcitool cmd 0x03 0x005B 0x01 >/dev/null 2>&1
 rssi(){ for i in 1 2 3 4 5; do printf "%s " "$(hcitool rssi $MAC 2>&1 | grep -oE '[-0-9]+$')"; sleep 0.4; done; echo; }
 src(){ pw-dump | python3 -c "import sys,json; print(next((n['info']['props']['node.name'] for n in json.load(sys.stdin) if 'bluez_input_internal' in (n.get('info',{}).get('props',{}) or {}).get('node.name','')),'default'))"; }

@@ -20,7 +20,7 @@ DUMMY_SINK = _node(80, "PipeWire:Interface:Node", **{"media.class": "Audio/Sink"
 USB_MIC = _node(81, "PipeWire:Interface:Node", **{"media.class": "Audio/Source", "node.name": "alsa_input.usb-mic"})
 BT_DEV = {"id": 90, "type": "PipeWire:Interface:Device", "info": {"props": {"device.api": "bluez5"},
           "params": {"Profile": [{"name": "headset-head-unit"}], "EnumProfile": [{"name": "headset-head-unit", "index": 1}]}}}
-BT_SRC = _node(91, "PipeWire:Interface:Node", **{"media.class": "Audio/Source", "node.name": "bluez_input_internal.A0_D1_2A_42_12_34.0",
+BT_SRC = _node(91, "PipeWire:Interface:Node", **{"media.class": "Audio/Source", "node.name": "bluez_input_internal.AA_BB_CC_DD_EE_01.0",
                                                   "api.bluez5.codec": "msbc"})
 
 
@@ -65,7 +65,7 @@ def test_headset_connected_but_source_not_ready_keeps_default(pw):
 
 def test_native_bluetooth_source_is_selected(pw):
     pw([DUMMY_SINK, BT_DEV, BT_SRC])
-    assert asyncio.run(vp.ensure_bluetooth_recording_ready()) == "bluez_input_internal.A0_D1_2A_42_12_34.0"
+    assert asyncio.run(vp.ensure_bluetooth_recording_ready()) == "bluez_input_internal.AA_BB_CC_DD_EE_01.0"
 
 
 def test_bluetooth_codec_is_logged(pw, capsys):
@@ -73,10 +73,10 @@ def test_bluetooth_codec_is_logged(pw, capsys):
     pw([DUMMY_SINK, BT_DEV, BT_SRC])
     asyncio.run(vp.ensure_bluetooth_recording_ready())
     assert "msbc (16 kHz 寬頻)" in capsys.readouterr().out
-    cvsd_src = _node(93, "PipeWire:Interface:Node", **{"media.class": "Audio/Source", "node.name": "bluez_input.A0:D1:2A:42:12:34",
+    cvsd_src = _node(93, "PipeWire:Interface:Node", **{"media.class": "Audio/Source", "node.name": "bluez_input.AA:BB:CC:DD:EE:01",
                                                        "api.bluez5.codec": "cvsd"})
     pw([DUMMY_SINK, BT_DEV, cvsd_src])
-    assert asyncio.run(vp.ensure_bluetooth_recording_ready()) == "bluez_input.A0:D1:2A:42:12:34"
+    assert asyncio.run(vp.ensure_bluetooth_recording_ready()) == "bluez_input.AA:BB:CC:DD:EE:01"
     assert "cvsd (⚠️ 8 kHz 窄頻，沒有走 mSBC)" in capsys.readouterr().out
 
 
@@ -109,7 +109,7 @@ def test_usb_microphone_is_used_when_no_headset(pw, pref_file):
 
 def test_headset_wins_by_default_over_usb(pw, pref_file):
     pw([GS3_MIC, BT_DEV, BT_SRC])
-    assert asyncio.run(vp.ensure_bluetooth_recording_ready()) == "bluez_input_internal.A0_D1_2A_42_12_34.0"
+    assert asyncio.run(vp.ensure_bluetooth_recording_ready()) == "bluez_input_internal.AA_BB_CC_DD_EE_01.0"
 
 
 def test_usb_preference_wins_over_headset(pw, pref_file):
@@ -121,7 +121,7 @@ def test_usb_preference_wins_over_headset(pw, pref_file):
 def test_usb_preference_falls_back_to_headset(pw, pref_file):
     vp.save_mic_preference("usb")
     pw([BT_DEV, BT_SRC])
-    assert asyncio.run(vp.ensure_bluetooth_recording_ready()) == "bluez_input_internal.A0_D1_2A_42_12_34.0"
+    assert asyncio.run(vp.ensure_bluetooth_recording_ready()) == "bluez_input_internal.AA_BB_CC_DD_EE_01.0"
 
 
 def test_mic_preference_persists_and_rejects_unknown(pref_file):
@@ -137,9 +137,9 @@ def test_mic_preference_persists_and_rejects_unknown(pref_file):
 
 def test_list_microphones_reports_headset_and_usb_only():
     nodes = [DUMMY_SINK, GS3_MONITOR, GS3_MIC, USB_MIC,
-             _node(92, "PipeWire:Interface:Node", **{"media.class": "Audio/Source", "node.name": "bluez_input.A0:D1:2A:42:12:34",
+             _node(92, "PipeWire:Interface:Node", **{"media.class": "Audio/Source", "node.name": "bluez_input.AA:BB:CC:DD:EE:01",
                                                       "node.description": "RichChipAN"})]
     assert vp.list_microphones(nodes) == [
         {"kind": "usb", "node": "alsa_input.usb-GS3_GS3_20180508-00.analog-stereo", "name": "GS3 Analog Stereo"},
-        {"kind": "bluetooth", "node": "bluez_input.A0:D1:2A:42:12:34", "name": "RichChipAN"},
+        {"kind": "bluetooth", "node": "bluez_input.AA:BB:CC:DD:EE:01", "name": "RichChipAN"},
     ]

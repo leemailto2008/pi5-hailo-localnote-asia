@@ -59,7 +59,7 @@
 透過 `/dev/shm/ln_force_source` 將預先合成的測試會議音訊直接注入 PipeWire Null-Sink，完整測試「錄音 → ZeroSplicer → Hailo Whisper STT → LLM 會議紀要 → 自動評分」：
 
 ```bash
-# 在 Pi (192.168.50.228) 上執行：
+# 在 Pi (raspi678.local) 上執行：
 # 1. 快速回歸測試 (1 分鐘 + 3 分鐘，約 10 分鐘完成)
 python3 tools/e2e/run_suite.py --minutes 1 3
 
@@ -82,7 +82,7 @@ python3 tools/e2e/run_suite.py --minutes 5 --allow-bypass
 ### C. 實境聲學自測 (`speaker_selftest.py` — ⚠️ 僅限夜間 19:00–07:00 執行)
 在接有喇叭的電腦上播放測試會議 WAV，由藍牙耳麥收音後透過藍牙傳入 Pi：
 ```powershell
-python tools/e2e/speaker_selftest.py --pi http://192.168.50.228 --wav <path_to_meeting_wav>
+python tools/e2e/speaker_selftest.py --pi http://raspi678.local --wav <path_to_meeting_wav>
 ```
 
 ---

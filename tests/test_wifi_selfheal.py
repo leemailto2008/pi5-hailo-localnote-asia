@@ -20,7 +20,7 @@ def _stub(bin_dir, name, body):
     p.chmod(0o755)
 
 
-def _env(tmp_path, *, state="idle", gw="192.168.50.1", ping_ok=False, active_ap=False, count=None):
+def _env(tmp_path, *, state="idle", gw="192.0.2.1", ping_ok=False, active_ap=False, count=None):
     b = tmp_path / "bin"
     b.mkdir(exist_ok=True)
     calls = tmp_path / "calls.log"
@@ -105,7 +105,7 @@ def _env2(tmp_path, *, curl_body, svc_active, sta_name="Home\\:5G", ap_name="Pi5
     calls = tmp_path / "calls.log"
     _stub(b, "curl", curl_body)
     _stub(b, "systemctl", "exit 0" if svc_active else "exit 3")
-    _stub(b, "ip", "echo 'default via 192.168.50.1 dev wlan0'")
+    _stub(b, "ip", "echo 'default via 192.0.2.1 dev wlan0'")
     _stub(b, "ping", "exit 1")
     _stub(b, "logger", "true")
     _stub(b, "sleep", "true")

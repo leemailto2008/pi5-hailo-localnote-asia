@@ -26,7 +26,7 @@ import voice_pipeline as vp  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SRC = {"null": "ln_null_sink.monitor", "usb": "alsa_input.usb-GeneralPlus_USB_Audio_Device-00.mono-fallback",
-       "bt": "bluez_input.A0_D1_2A_42_12_34.0", "file": "file:/nonexistent/p143.wav"}
+       "bt": "bluez_input.AA_BB_CC_DD_EE_01.0", "file": "file:/nonexistent/p143.wav"}
 MODEL = {"M": "Whisper-Medium.hef", "S": "Whisper-Small.hef"}
 LANGS = al.ASR_LANG_CHOICES
 

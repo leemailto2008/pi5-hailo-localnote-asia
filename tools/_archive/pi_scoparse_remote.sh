@@ -59,5 +59,5 @@ print(f"sbc_header_crc ok:{ok} fail:{fail}")
 PY
 echo "===PARSE sn1 (A, sniff allowed)==="; sudo -n cat /tmp/sn1.snoop > /tmp/sn1c.snoop; python3 /tmp/btsnoop_sco.py /tmp/sn1c.snoop
 echo "===PARSE sn2 (B, sniff disabled)==="; sudo -n cat /tmp/sn2.snoop > /tmp/sn2c.snoop; python3 /tmp/btsnoop_sco.py /tmp/sn2c.snoop
-echo "===RESTORE link policy==="; sudo -n hciconfig hci0 lp RSWITCH,SNIFF 2>&1; sudo -n hcitool lp A0:D1:2A:42:12:34 RSWITCH,SNIFF 2>&1 | tail -1
+echo "===RESTORE link policy==="; sudo -n hciconfig hci0 lp RSWITCH,SNIFF 2>&1; sudo -n hcitool lp AA:BB:CC:DD:EE:01 RSWITCH,SNIFF 2>&1 | tail -1
 echo "===ERRONEOUS DATA REPORTING==="; sudo -n hcitool cmd 0x03 0x005A 2>/dev/null | tail -1

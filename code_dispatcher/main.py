@@ -620,7 +620,7 @@ def switch_network_mode(req: NetworkSwitchRequest) -> Dict[str, Any]:
         )
 
     profile_name = f"Pi5-Hotspot ({DEFAULT_HOTSPOT_SSID})" if target == "ap" else "My_5G_Guest1"
-    new_ip = "10.20.0.1" if target == "ap" else "192.168.50.228"
+    new_ip = "10.20.0.1" if target == "ap" else f"{SYSTEM_HOSTNAME}.local"      # 位址由分享器給，換 Wi-Fi 就不一樣
 
     if target == "ap":
         hotspot_controller.switch_to_ap(timeout_sec=180)

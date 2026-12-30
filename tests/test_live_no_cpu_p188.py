@@ -18,7 +18,7 @@ from asr_language import whisper_language  # noqa: E402
 
 AUDIO = np.zeros(1600, dtype=np.float32)
 USB = "alsa_input.usb-GeneralPlus_USB_Audio_Device-00.mono-fallback"
-BT = "bluez_input_internal.A0_D1_2A_42_12_34.0"
+BT = "bluez_input_internal.AA_BB_CC_DD_EE_01.0"
 RAW = "  你好  "
 WHO = {"qwen06": "Qwen3-ASR", "qwen17": "Qwen3-ASR", "sensevoice": "SenseVoice"}
 

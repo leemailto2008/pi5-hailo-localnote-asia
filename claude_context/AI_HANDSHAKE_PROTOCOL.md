@@ -34,5 +34,5 @@
   - `allowedDirectories` 已授權：`F:\14_prj_raspi5_localnote_asia` 與 `F:\62_prj_my6601_cosim`。
   - **用途：** 直接在 Windows 本機執行 `git add`、`git commit`、`git push gitlab main`、`git push origin main`、Windows 端腳本與檔案編輯，完全避開 Linux VM 掛載層留下的 `.git/index.lock` 問題。
 - **내建 Linux VM (`device_bash`) / SSH：**
-  - **用途：** 執行 Linux 環境專屬的 `python3 -m pytest -q tests`（含 `fcntl` 與 POSIX pipe `select` 測試），以及透過 SSH 連線 `pi@192.168.50.228` 執行 `deploy_on_pi.sh` 與 `run_suite.py`。
+  - **用途：** 執行 Linux 環境專屬的 `python3 -m pytest -q tests`（含 `fcntl` 與 POSIX pipe `select` 測試），以及透過 SSH 連線 `pi@raspi678.local` 執行 `deploy_on_pi.sh` 與 `run_suite.py`。
 

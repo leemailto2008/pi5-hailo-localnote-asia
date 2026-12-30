@@ -20,7 +20,7 @@ for n in nodes:
 echo "===WPCTL_DEFAULT_SOURCE==="; wpctl status 2>/dev/null | sed -n '/Sources:/,/Filters:/p' | head -8
 echo "===SCO_ERRORS_LAST_HOUR==="; journalctl -S -60m --no-pager -o short-iso 2>/dev/null | grep -iE "sco|decode failed|msbc|cvsd|bluez5" | grep -v "list_models" | tail -25
 echo "===USER_JOURNAL_PIPEWIRE==="; journalctl --user -S -60m --no-pager -o short-iso 2>/dev/null | grep -iE "sco|decode|bluez|msbc|cvsd|xrun|underrun" | tail -20
-echo "===BT_INFO==="; bluetoothctl info A0:D1:2A:42:12:34 | grep -E "Name|Connected|UUID: (Handsfree|Headset|Audio)"
+echo "===BT_INFO==="; bluetoothctl info AA:BB:CC:DD:EE:01 | grep -E "Name|Connected|UUID: (Handsfree|Headset|Audio)"
 echo "===HCI_FEATURES==="; btmgmt info 2>/dev/null | grep -iE "supported settings|current settings|wide|esco" ; hciconfig -a 2>/dev/null | grep -iE "Features|Packet|SCO|eSCO|Link policy" | head -6
 echo "===BLUEZ_MAIN_CONF==="; grep -vE "^\s*#|^\s*$" /etc/bluetooth/main.conf; echo "---"; grep -rhoE "bluez5\.(enable-msbc|codecs|hfphsp-backend|roles|msbc-force-mtu|enable-sbc-xq|headset-roles)[^,}]*" /etc/wireplumber /usr/share/wireplumber ~/.config/wireplumber 2>/dev/null | sort -u
 echo "===LAST_RECORD_JOURNAL==="; journalctl -u pi5-dispatcher-api.service -S -60m --no-pager -o short-iso | grep -iE "鎖定|profile|mSBC|source|VoicePipeline\] .*(錄音|record|ffmpeg)|首切片|decode" | tail -15

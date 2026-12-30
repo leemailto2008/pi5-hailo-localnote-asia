@@ -1,7 +1,7 @@
 cnt(){ journalctl -S "$1" -U "$2" --no-pager 2>/dev/null | grep -c "decode failed"; }
 rec(){ taskset -c 0,1 ffmpeg -nostdin -v error -y -thread_queue_size 16384 -f pulse -ar 16000 -ac 1 -i "$1" -t $2 -f s16le -ac 1 -ar 16000 "$3"; }
 SRC=$(pw-dump | python3 -c "import sys,json; print(next((n['info']['props']['node.name'] for n in json.load(sys.stdin) if 'bluez_input_internal' in (n.get('info',{}).get('props',{}) or {}).get('node.name','')),'default'))"); echo "source=$SRC"
-MAC=A0:D1:2A:42:12:34; echo "rssi: $(hcitool rssi $MAC 2>&1)"
+MAC=AA:BB:CC:DD:EE:01; echo "rssi: $(hcitool rssi $MAC 2>&1)"
 echo "===EDR read==="; sudo -n hcitool cmd 0x03 0x005A | tail -1
 echo "===EDR enable==="; sudo -n hcitool cmd 0x03 0x005B 0x01 | tail -1; sudo -n hcitool cmd 0x03 0x005A | tail -1
 echo "===REC 10s with EDR on + btmon==="

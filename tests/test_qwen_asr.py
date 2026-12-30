@@ -15,7 +15,7 @@ import qwen_worker as qw  # noqa: E402
 import voice_pipeline as vp  # noqa: E402
 
 USB = "alsa_input.usb-GeneralPlus_USB_Audio_Device-00.mono-fallback"
-BT = "bluez_input_internal.A0_D1_2A_42_12_34.0"
+BT = "bluez_input_internal.AA_BB_CC_DD_EE_01.0"
 
 FAKE_SERVE = textwrap.dedent('''
     import sys, wave

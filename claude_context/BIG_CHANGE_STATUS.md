@@ -277,8 +277,8 @@
   - 退回條件、drop-in 開關、.229 不動；保溫提案整包合併後用 B 組。
 
 ## 12-22（週二）：合併分支 proposal/sv-foreign-start 在 .228 實測通過、Mac P233 複審 (main ee950bf，.228 服務 eeee8f5)
-- **PC Wi-Fi 斷線 12-21 16:59～12-22 14:18 (約 21 小時，15:14～15:44 又斷一次)**：Realtek RTL8821CE 卡連鄰居網路都掃不到、17:38 後沒有重連嘗試；乙太網路 (172.16.50.x) 與 Tailscale 一直正常 (推送、轉 Mac 不受影響)。
-  .228 只在 192.168.50.x 那個 Wi-Fi 上，整段連不到；.228 本身沒重開、溫度正常。08:33／12:33 兩份分階段延到 14:20 補跑 (每格和 12-21 15:29 相同)。
+- **PC Wi-Fi 斷線 12-21 16:59～12-22 14:18 (約 21 小時，15:14～15:44 又斷一次)**：Realtek RTL8821CE 卡連鄰居網路都掃不到、17:38 後沒有重連嘗試；乙太網路 (公司網段) 與 Tailscale 一直正常 (推送、轉 Mac 不受影響)。
+  .228 只在家用那個 Wi-Fi 上，整段連不到；.228 本身沒重開、溫度正常。08:33／12:33 兩份分階段延到 14:20 補跑 (每格和 12-21 15:29 相同)。
 - **Mac P233 (複審 P232 修正＋記片鎖) 中 0／低 2／提醒 9**：記片鎖確認無重入、交錯不掉不重，突變 18 個全殺。兩個低是取捨，不改：
   低1 純外語會議插回位置前後段「沒有證據」(短句判不出、Whisper 失敗、外語模式前標 zh 沒比對) 時真句子被擋；低2 日韓英會議外語模式誤成立時，幻覺緊鄰判外語段 (標 yue 的英文、口音英文) 照插、會連鎖。
   用 Mac 隨機模型量 5 種改法 (外語插回／日韓英誤插；沒有鄰段規則＝247／45)：現行 211／18、往外看 2 段 225／29、3 段 232／31、沒證據也插 239／39、同位置限 1 片 161／16 → 沒有只變好的 (`.cc_scratch/verify/exp_p233_rules.py`)。
@@ -542,7 +542,7 @@
   之後比數位 30 要註明盒上詞彙；無詞彙基準約 facts 0.94／cer_num 0.022。
 - 11-27 熱點對照（.228、熱點無手機連線）：家用 5G／熱點 2.4G／熱點 5G 藍牙到達 100.0／99.9／99.9%，.229 掉包未重現；熱點改 5G（6f9ad9a）。
   `tools/ci/deploy_on_pi.sh` 不部署 `gpio_driver/`（.228 11-27 手動更新；.229 未查）。
-- 11-27 16:12 .228 實機走網頁熱點切換：確實開在 5 GHz ch36。看門狗沒切回是因為有一台裝置（22:9c:5c:d1:10:87，沒有任何網頁請求）一直連著熱點
+- 11-27 16:12 .228 實機走網頁熱點切換：確實開在 5 GHz ch36。看門狗沒切回是因為有一台裝置（aa:bb:cc:dd:ee:04，沒有任何網頁請求）一直連著熱點
   （設計：有人連著就暫停倒數；記得熱點的裝置自動連上也算）。另查到 bug：切回家用 Wi-Fi 後路由器被當成熱點客戶端、看門狗永不結束
   → f90a494 修好，.228 實機驗證行程 2 → 0。看門狗原本 journal 沒有任何訊息（stdout 緩衝），一併修好。部署腳本加 gpio_driver 不一致提醒。
 - 11-27 法文回歸 → 紀要交替重複 08a761c。收 localnote@mac P1–P3（128d518…47b5ab2）：表格列被收成一格、**「Taipei 101」被換成「Hsinchu 101」**
@@ -556,7 +556,7 @@
   收 Mac P7–P11（紀要去重漏網、KEY5 兩頻段都失敗立即回家用 Wi-Fi、譯文後處理一次穩定）。全套 2426 passed／.228 2509 passed、replay 全 0 改變。
 - 11-27 晚：中翻英拿掉編造鐘點／年份（01afbbd；真實 10,829 段改 57）。Mac P18 抓到它把「兩千零二十五台」的 2025 當年份刪掉
   （PC 重現確認）＋P13 逐字號碼吃「零件／歸零」的零；P19 句尾句點被吃。收 2cbe00b、a650a89、7bd5c4e：2613 passed、replay 0 改變。
-- 11-27 20:10 數位 30（01afbbd）PASS：facts 0.9645／cer_num 0.018／紀要 59 s；結果 glossary_terms 記到盒上 24 個詞彙（16:53 由 PC 192.168.50.3
+- 11-27 20:10 數位 30（01afbbd）PASS：facts 0.9645／cer_num 0.018／紀要 59 s；結果 glossary_terms 記到盒上 24 個詞彙（16:53 由 PC
   POST /api/glossary）→ 確認「重開後 0.94」是詞彙被清掉造成。比數位 30 要看 glossary_terms。
 
 ## 11-20 晚～週末（#60）：週末計畫 W1–W6（Andrew 11-23 回來 review；早報草稿 .cc_scratch/loop/monday_report_draft.md）
@@ -1899,7 +1899,7 @@
 - 互動鎖：標頭「互動 session 進行中，至 2026-11-13 08:05」已過期，忽略（本輪 08:24 開工）。
 - Pi .228：pgrep（refine_transcript、run_suite.py、run_acoustic、compare_asr、merge_pi、vad_sweep）無程序；/api/status state=done（job m_1794503591，無錄音、無處理）；load 0.03。/health 回 status=degraded、redis_connected=false、ollama_running=true、RAM 可用 5886／8062 MB、CPU 48.8 °C（redis 離線的原因未查證，與本輪改動無關）。
 - 版本：.228 執行 /home/pi/ln_e2e/deploy_192caec（refine_transcript.py md5 與 /home/pi/code_dispatcher 相同）。git HEAD 3e85ecc（192caec 之後只有文件 commit），origin／gitlab 同。工作區另有他人未提交的 claude_context/ACTIVE_BACKLOG_AND_NEXT_STEPS.md 修改，未併入。
-- .229（192.168.50.229）：ping 失敗、HTTP :8000 無回應，自 11-12 10:24 起持續離線。.229 停在 0fd0396，沒有 192caec 以後的程式改善（MacBERT 前處理、會議詞彙、對齊修正等）。未部署、未加 LN_DEPLOY_FORCE。連得上且閒置時，依本循環規則部署 HEAD（不加 FORCE）。
+- .229（raspi543.local）：ping 失敗、HTTP :8000 無回應，自 11-12 10:24 起持續離線。.229 停在 0fd0396，沒有 192caec 以後的程式改善（MacBERT 前處理、會議詞彙、對齊修正等）。未部署、未加 LN_DEPLOY_FORCE。連得上且閒置時，依本循環規則部署 HEAD（不加 FORCE）。
 - 判定：第 6、7 項完成（量測見 11-11、11-12 紀錄）；第 8 項於 11-12 09:41 完成（c2f81a7 部署 .229，實測 /api/refine、/api/polish），10:15 另以強制部署 0fd0396（fix_engines 實測）。之後 .229 離線，「有新版就部署」目前受阻，列為待辦。第 5、9 項仍等使用者決定，不實作。依步驟 9，本輪結束前以 update_trigger 把排程 trig_01XfezGs1zV3uroLZy1NZm4D 設為 enabled=false。
 - 注意：另有排程「白天巡檢 08:45」（trig_01E9y2PrKjy4S83EMv5RCmac）的提示寫「.229 回來就 force 部署」，與本循環「絕不加 LN_DEPLOY_FORCE」的規則衝突。本輪未修改該排程，待使用者決定以哪一條為準。
 - 本輪未改程式、未部署、未重啟、未跑 pytest、未在 Pi 上跑評估、未錄音；未發送刪除、資料夾、電腦控制或內建瀏覽器授權請求。device_bash 仍回報「未連接資料夾」，改用 Desktop Commander 的 PowerShell 執行 SSH。
@@ -1915,7 +1915,7 @@
   - 斷句：339 個句界，對到 338，漏切 1、多切 2（約 99%）。
   - 結論：斷句與漏字都不是主要來源，主要是同音／近音替換。要降低它需要熱詞功能或使用者決定的修同音字引擎（LLM 或 MacBERT4CSC，皆已可選，預設 LLM）；依規定不加測試專用規則。
   - 未實作（產品用字決定）：OpenCC s2twp 把「设备」轉成「裝置」（例：設備→裝置）、「台」單位字轉成「臺」（一台→一臺）。
-- 後續 #8：阻塞。.229（192.168.50.229）SSH port 22 連線逾時（ConnectTimeout 12 s、25 s 皆逾時）；HTTP :8000 無回應（http=000）。本輪未部署，未加 LN_DEPLOY_FORCE。待 .229 連得上且 /api/status 閒置後，部署 HEAD（972f0ee，程式同 25d946a）。
+- 後續 #8：阻塞。.229（raspi543.local）SSH port 22 連線逾時（ConnectTimeout 12 s、25 s 皆逾時）；HTTP :8000 無回應（http=000）。本輪未部署，未加 LN_DEPLOY_FORCE。待 .229 連得上且 /api/status 閒置後，部署 HEAD（972f0ee，程式同 25d946a）。
 - 步驟 9 條件未達（#8 未完成），排程仍啟用；#5、#9 等使用者決定。
 - 本輪未部署、未重啟、未改程式、未跑 pytest（無程式變更）。Pi 上只跑約 40 行統計腳本（CPU 數秒）。未發送任何刪除、資料夾、電腦控制或內建瀏覽器授權請求。device_bash 仍回報「未連接資料夾」，改用 Desktop Commander 的 PowerShell、scp 與 ssh。
 - 無新進度需使用者行動，本輪未推送通知。
@@ -1923,7 +1923,7 @@
 ## 2026-11-12 排程輪次（續，台北 09:23–09:27，白天窗）
 - 互動鎖：無（標頭無該行）。.228 /api/status：state=done（job m_1794416006，無錄音／處理）；ssh pgrep refine_transcript、run_suite、run_acoustic、compare_asr、merge_pi、vad_sweep 無評估程序。
 - 版本：git HEAD c2f81a7（程式仍為 25d946a，之後只有文件 commit）；工作區另有他人未提交的 claude_context/ACTIVE_BACKLOG_AND_NEXT_STEPS.md 修改，未併入。
-- 後續 #8：仍阻塞。.229（192.168.50.229）ping 無回應、SSH port 22 連線逾時、HTTP :8000 無回應（http=000）；ARP 快取只有 .228 無 .229，DNS 無 raspi543 紀錄。未部署、未加 LN_DEPLOY_FORCE。
+- 後續 #8：仍阻塞。.229（raspi543.local）ping 無回應、SSH port 22 連線逾時、HTTP :8000 無回應（http=000）；ARP 快取只有 .228 無 .229，DNS 無 raspi543 紀錄。未部署、未加 LN_DEPLOY_FORCE。
 - 本輪未改程式、未部署、未重啟、未跑 pytest、未在 Pi 上跑評估；未發送刪除、資料夾、電腦控制或內建瀏覽器授權請求。device_bash 仍回報「未連接資料夾」，改用 Desktop Commander 的 PowerShell 執行 SSH 與 HTTP。
 - 無新進度，本輪未推送通知。排程仍啟用（#8 未完成，步驟 9 條件未達）。.229 連得上且閒置後，下一輪部署 HEAD（程式同 25d946a）。
 
@@ -2409,7 +2409,7 @@
 - 2026-11-10 22:35 互動 session：排程提示已改成「後續改善」版（名稱「claude_localnote 大改後續改善循環」）。新提示要求夜間（19:00–07:00）照 CLAUDE.md 流程做 #1 聲學實測；#1 完成後排程會再嘗試停用，若仍被權限拒絕，由使用者手動停用。
 
 - 2026-11-10 23:24 排程輪次（台北，夜間窗）：互動鎖 19:50 已過期（已刪該行）。Pi：/api/status state=done；pgrep real_exp、refine_transcript、run_suite、speaker_selftest 無實際程序。
-  - #1 聲學實測：未執行，阻塞於耳麥連線。GET /api/bt/status：耳麥 RichChipAN（A0:D1:2A:42:12:34）為受信任裝置、auto_connect 原本已是 true，本輪以 POST /api/bt/trusted/auto_connect 再次確認為啟用；connected=false。
+  - #1 聲學實測：未執行，阻塞於耳麥連線。GET /api/bt/status：耳麥 RichChipAN（AA:BB:CC:DD:EE:01）為受信任裝置、auto_connect 原本已是 true，本輪以 POST /api/bt/trusted/auto_connect 再次確認為啟用；connected=false。
   - POST /api/bt/connect 無回應（逾時，已 force_terminate）；Pi 上 bluetoothctl connect 回 org.bluez.Error.InProgress br-connection-busy；bluetoothctl scan 15 s 兩次（相隔約 2 分鐘）皆未看到該 MAC。推測：耳麥關機或超出範圍（未查證）。PC 端裝置清單無 RichChip（耳麥未連到 PC）。
   - 因未見耳麥，本輪未播放 10 分鐘會議、未錄音、未跑 /api/refine；PC 喇叭與耳麥位置未確認（需人工）。未改程式、未部署、未重啟、未 commit 程式。
   - 注意：GET /api/bt/trusted 不存在（404），信任清單請用 GET /api/bt/status 的 trusted_devices；連線端點是 POST /api/bt/connect（body {"mac": ...}）。
@@ -2417,13 +2417,13 @@
   - 寫入限制：Desktop Commander 的 write_file 只能寫入 F:\ 下的專案資料夾，暫存 JSON 放在 F:\14_prj_raspi5_localnote_asia\.cc_scratch\（未追蹤，不 commit）。
 
 - 2026-11-11 00:26 排程輪次（台北，夜間窗）：Pi /api/status state=done；pgrep 檢查 real_exp、refine_transcript、run_suite、speaker_selftest、run_240、run_with_rss 無實際評估程序（唯一匹配為檢查指令本身）。
-  - #1 聲學實測：仍阻塞於耳麥未連線。POST /api/bt/trusted/auto_connect（body {"mac": "A0:D1:2A:42:12:34", "auto_connect": true}）回 success，auto_connect 維持 true；POST /api/bt/connect（body {"target": "A0:D1:2A:42:12:34"}）回 400（連線失敗，回應內文未讀到）；bluetoothctl info：Paired／Bonded／Trusted yes、Connected no；bluetoothctl scan 15 s 未見 A0:D1:2A:42:12:34。推測：耳麥關機或不在範圍內（未查證）。
+  - #1 聲學實測：仍阻塞於耳麥未連線。POST /api/bt/trusted/auto_connect（body {"mac": "AA:BB:CC:DD:EE:01", "auto_connect": true}）回 success，auto_connect 維持 true；POST /api/bt/connect（body {"target": "AA:BB:CC:DD:EE:01"}）回 400（連線失敗，回應內文未讀到）；bluetoothctl info：Paired／Bonded／Trusted yes、Connected no；bluetoothctl scan 15 s 未見 AA:BB:CC:DD:EE:01。推測：耳麥關機或不在範圍內（未查證）。
   - API 欄位更正：/api/bt/connect 的 body 是 {"target": ...}（main.py BTConnectRequest），不是 {"mac": ...}；23:24 紀錄的寫法有誤。
   - 本輪未播放、未錄音、未跑 /api/refine；未改程式、未部署、未重啟、未 commit；未發送任何權限請求。
   - 本輪 device_bash 回報「未連接資料夾」，改以 Desktop Commander start_process（PowerShell）執行 SSH 與 Pi HTTP。
   - 無新進度（阻塞與 23:24 相同），本輪不回報。排程仍啟用。耳麥開機並靠近 Pi 與喇叭後，下一個夜間窗輪次重試。
 - 2026-11-11 01:24 排程輪次（台北，夜間窗）：互動鎖已無（標頭行已移除）。Pi：/api/status state=done（最後一場 m_1794309254，無錄音／處理）；pgrep real_exp、refine_transcript、run_suite、speaker_selftest、run_240、run_with_rss 無實際評估程序。
-  - #1 聲學實測：仍阻塞於耳麥未連線。GET /api/bt/status：connected=false、trusted auto_connect=true；POST /api/bt/connect（body {"target": "A0:D1:2A:42:12:34"}）回 Page Timeout（連線超時），錯誤訊息要求確認耳麥已開機、未在充電倉、未被其他裝置佔線；bluetoothctl info：Paired yes、Trusted yes、Connected no。
+  - #1 聲學實測：仍阻塞於耳麥未連線。GET /api/bt/status：connected=false、trusted auto_connect=true；POST /api/bt/connect（body {"target": "AA:BB:CC:DD:EE:01"}）回 Page Timeout（連線超時），錯誤訊息要求確認耳麥已開機、未在充電倉、未被其他裝置佔線；bluetoothctl info：Paired yes、Trusted yes、Connected no。
   - 本輪 device_bash 因未連接資料夾無法使用，未請求資料夾權限；改用 Desktop Commander start_process 執行 SSH 與 Pi 指令。
   - 未播放、未錄音、未跑 /api/refine；未改程式、未部署、未重啟、未 commit；未發送任何權限請求。無新進度，本輪不回報。排程仍啟用。
 
@@ -2441,30 +2441,30 @@
 
 ## 排程輪次紀錄（續）
 - 2026-11-11 02:24 排程輪次（台北，夜間窗）：Pi /api/status state=done（最後一場 m_1794309254，無錄音／處理）。遠端 pgrep -fl 只匹配到檢查指令本身的 bash（PID 146941），無 real_exp、refine_transcript、run_suite、speaker_selftest 評估程序。
-  - #1 聲學實測：仍阻塞於耳麥未連線。GET /api/bt/status：connected=false、auto_connect=true、paired／trusted 清單含 RichChipAN（A0:D1:2A:42:12:34）。POST /api/bt/trusted/auto_connect（body {"mac", "auto_connect": true}）回 success；POST /api/bt/connect（body {"target": ...}）回 400，錯誤為 Page Timeout，訊息要求確認耳麥已開機、未在充電倉、未被其他裝置佔線。
+  - #1 聲學實測：仍阻塞於耳麥未連線。GET /api/bt/status：connected=false、auto_connect=true、paired／trusted 清單含 RichChipAN（AA:BB:CC:DD:EE:01）。POST /api/bt/trusted/auto_connect（body {"mac", "auto_connect": true}）回 success；POST /api/bt/connect（body {"target": ...}）回 400，錯誤為 Page Timeout，訊息要求確認耳麥已開機、未在充電倉、未被其他裝置佔線。
   - 本輪 device_bash 仍回報「未連接資料夾」，未請求資料夾權限；改用 Desktop Commander 的 PowerShell（bt_try.ps1）與 read_file／write_file 讀寫檔並呼叫 Pi HTTP。未發送任何刪除權限、資料夾權限、電腦控制請求。
   - 未播放、未錄音、未跑 /api/refine；未改程式、未部署、未重啟、未 commit。
   - 暫存腳本 F:\14_prj_raspi5_localnote_asia\.cc_scratch\bt_try.ps1（未追蹤，不 commit）。
   - 無新進度（與 23:24、00:26、01:24 相同阻塞），本輪不回報。排程仍啟用。耳麥開機並靠近 Pi 與喇叭後，下一個夜間窗輪次重試。
 - 2026-11-11 03:24 排程輪次（台北，夜間窗）：Pi /api/status state=done（m_1794309254，無錄音／處理）；ps 比對 real_exp、refine_transcript、run_suite、speaker_selftest、run_240、run_with_rss 無評估程序。
   - 本輪 device_bash 仍回報「未連接資料夾」，未請求資料夾權限；改用 Desktop Commander 的 PowerShell 執行 SSH 與 Pi HTTP。未發送刪除、資料夾、電腦控制或內建瀏覽器授權請求。
-  - #1 聲學實測：仍阻塞於耳麥未連線。POST /api/bt/trusted/auto_connect（body {"mac", "auto_connect": true}）回 success；POST /api/bt/connect（body {"target": ...}）逾時無回應（curl -m 60，以 force_terminate 結束）；GET /api/bt/status：controller_ok=true、connected=false、trusted 清單含 A0:D1:2A:42:12:34（auto_connect=true）。推測：耳麥關機或不在範圍內（未查證）。
+  - #1 聲學實測：仍阻塞於耳麥未連線。POST /api/bt/trusted/auto_connect（body {"mac", "auto_connect": true}）回 success；POST /api/bt/connect（body {"target": ...}）逾時無回應（curl -m 60，以 force_terminate 結束）；GET /api/bt/status：controller_ok=true、connected=false、trusted 清單含 AA:BB:CC:DD:EE:01（auto_connect=true）。推測：耳麥關機或不在範圍內（未查證）。
   - 未播放、未錄音、未跑 /api/refine；未改程式、未部署、未重啟、未 commit。後續改善 #2–#4 已完成，#5 待使用者決定，#1 須待耳麥連線。
   - 無新進度（同上阻塞），本輪不回報。排程仍啟用。耳麥開機並靠近 Pi 與喇叭後，下一個夜間窗輪次重試。
 
 - 2026-11-11 04:24 排程輪次（台北，夜間窗）：互動鎖無（標頭無該行）。Pi /api/status state=done（m_1794309254，無錄音／處理）；SSH pgrep real_exp、refine_transcript、run_suite、speaker_selftest、run_240、run_with_rss 無評估程序。
-  - #1 聲學實測：仍阻塞於耳麥未連線。GET /api/bt/status：controller_ok=true、connected=false、auto_connect=true（RichChipAN，A0:D1:2A:42:12:34）。POST /api/bt/trusted/auto_connect（body {"mac", "auto_connect": true}）回 success；POST /api/bt/connect（body {"target": ...}）回 Page Timeout，訊息要求確認耳麥已開機、未在充電倉、未被其他裝置佔線。耳麥是否開機、位置是否在範圍內，本環境無法查證。
+  - #1 聲學實測：仍阻塞於耳麥未連線。GET /api/bt/status：controller_ok=true、connected=false、auto_connect=true（RichChipAN，AA:BB:CC:DD:EE:01）。POST /api/bt/trusted/auto_connect（body {"mac", "auto_connect": true}）回 success；POST /api/bt/connect（body {"target": ...}）回 Page Timeout，訊息要求確認耳麥已開機、未在充電倉、未被其他裝置佔線。耳麥是否開機、位置是否在範圍內，本環境無法查證。
   - 本輪 device_bash 仍回報「未連接資料夾」，未請求資料夾權限；改用 Desktop Commander 執行 SSH、curl 與讀寫檔。JSON 請求 body 以 F:\14_prj_raspi5_localnote_asia\.cc_scratch\bt_auto.json、bt_connect.json 傳入（PowerShell 直接傳參會吃掉內層雙引號，回 json_invalid）。
   - 未播放、未錄音、未跑 /api/refine；未改程式、未部署、未重啟、未 commit。未發送任何刪除、資料夾、電腦控制或內建瀏覽器授權請求。
   - 無新進度（與 23:24 起相同阻塞），本輪不回報。後續改善 #2–#4 已完成，#5 待使用者決定，#1 須待耳麥開機並靠近 Pi 與喇叭（喇叭位置需人工確認）後，下一個夜間窗輪次重試。排程仍啟用。
 
 - 2026-11-11 05:24 排程輪次（台北，夜間窗）：互動鎖無（標頭無該行）。Pi /api/status state=done（m_1794309254，無錄音／處理）；SSH ps 比對 real_exp、refine_transcript、run_suite、speaker_selftest、run_240、run_with_rss 無評估程序（none）。
-  - #1 聲學實測：仍阻塞於耳麥未連線。GET /api/bt/status：connected=false、auto_connect=true（RichChipAN，A0:D1:2A:42:12:34）。POST /api/bt/trusted/auto_connect 回 success；POST /api/bt/connect（body {"target": ...}）回 Page Timeout，訊息要求確認耳麥已開機、未在充電倉、未被其他裝置佔線。
+  - #1 聲學實測：仍阻塞於耳麥未連線。GET /api/bt/status：connected=false、auto_connect=true（RichChipAN，AA:BB:CC:DD:EE:01）。POST /api/bt/trusted/auto_connect 回 success；POST /api/bt/connect（body {"target": ...}）回 Page Timeout，訊息要求確認耳麥已開機、未在充電倉、未被其他裝置佔線。
   - 本輪 device_bash 仍回報「未連接資料夾」，未請求資料夾權限；改用 Desktop Commander 的 PowerShell（暫存腳本 F:\14_prj_raspi5_localnote_asia\.cc_scratch\bt_round.ps1，未追蹤，不 commit）執行 SSH 與 Pi HTTP。未發送刪除、資料夾、電腦控制或內建瀏覽器授權請求。
   - 未播放、未錄音、未跑 /api/refine；未改程式、未部署、未重啟、未 commit。
   - 無新進度（與 23:24 起相同阻塞），本輪不回報。後續改善 #2–#4 已完成，#5 待使用者決定，#1 須待耳麥開機並靠近 Pi 與喇叭（喇叭位置需人工確認）後，下一個夜間窗輪次重試。排程仍啟用。
 - 2026-11-11 06:24 排程輪次（台北 06:24 前後，夜間窗末段，07:00 進入白天）：互動鎖無（標頭無該行）。Pi /api/status state=done（m_1794309254，無錄音／處理）；SSH ps 比對 real_exp、refine_transcript、run_suite、speaker_selftest、run_240、run_with_rss 無評估程序。
-  - #1 聲學實測：仍阻塞於耳麥未連線。GET /api/bt/status：controller_ok=true、connected=false、auto_connect=true（RichChipAN，A0:D1:2A:42:12:34）。POST /api/bt/trusted/auto_connect 回 success；POST /api/bt/connect（body {"target": ...}）回「連線失敗：請確認耳麥處於開機或待連線狀態後重試」。耳麥是否開機、是否在範圍內，本環境無法查證。
+  - #1 聲學實測：仍阻塞於耳麥未連線。GET /api/bt/status：controller_ok=true、connected=false、auto_connect=true（RichChipAN，AA:BB:CC:DD:EE:01）。POST /api/bt/trusted/auto_connect 回 success；POST /api/bt/connect（body {"target": ...}）回「連線失敗：請確認耳麥處於開機或待連線狀態後重試」。耳麥是否開機、是否在範圍內，本環境無法查證。
   - 未播放、未錄音、未跑 /api/refine；未改程式、未部署、未重啟、未 commit 程式；未發送任何刪除、資料夾、電腦控制或內建瀏覽器授權請求。device_bash 仍回報「未連接資料夾」，改用 Desktop Commander 的 PowerShell（暫存腳本 .cc_scratch\round_check.ps1、bt_round2.ps1，未追蹤，不 commit）。
   - 數位工作：清單 #2–#4 已完成，#1 需人工開機耳麥並確認喇叭位置，#5 待使用者決定，無其他可做的數位改善；本輪不改程式、不跑 pytest。
   - 無新進度，本輪不回報。排程仍啟用；耳麥開機並靠近 Pi 與喇叭後，下一個夜間窗（19:00 後）輪次重試 #1。
@@ -2513,7 +2513,7 @@
 - 後續 #6：完成（11-11 13:07、13:35、11-11 23:23、11-12 00:53 量測紀錄）。
 - 後續 #7：完成（08:30 分類紀錄；SenseVoice 替換錯誤以同音／近音為主，未實作熱詞，屬產品決定）。
 - 後續 #8：完成（09:41 deploy c2f81a7、10:13 .228 與 10:15 .229 deploy 0fd0396，LN_DEPLOY_FORCE=1 僅用於 .229 ＝ 使用者 09:45 指定；fix_engines 兩台 default=llm、MacBERT 可用）。
-  - 觀察（本輪，10:24）：.229 http://192.168.50.229:8000/health 回 HTTP 000（連不上）。此為本輪觀察，不影響 10:15 的部署與實測結果；.229 目前是否關機、網路是否異常，未查證。
+  - 觀察（本輪，10:24）：.229 http://raspi543.local:8000/health 回 HTTP 000（連不上）。此為本輪觀察，不影響 10:15 的部署與實測結果；.229 目前是否關機、網路是否異常，未查證。
 - 後續 #5、#9：仍等使用者決定（不實作）。
 - 依步驟 9：6–8 都完成、5 與 9 仍等使用者 → 本檔標記；推送 gitlab、origin；排程 trig_01XfezGs1zV3uroLZy1NZm4D 設 enabled=false（結果見下）。
 - 本輪未改程式、未部署、未重啟、未跑 pytest、未在 Pi 上跑評估。未發送刪除、資料夾、電腦控制或內建瀏覽器授權請求。device_bash 仍回報「未連接資料夾」，改用 Desktop Commander 的 PowerShell 執行 SSH 與 curl。

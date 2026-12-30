@@ -1,6 +1,6 @@
 export XDG_RUNTIME_DIR=/run/user/1000; systemctl --user daemon-reload 2>/dev/null
-echo "waiting for headset..."; for i in $(seq 1 15); do bluetoothctl info A0:D1:2A:42:12:34 | grep -q "Connected: yes" && break; bluetoothctl connect A0:D1:2A:42:12:34 >/dev/null 2>&1; sleep 3; done
-bluetoothctl info A0:D1:2A:42:12:34 | grep -E "Connected"; sleep 3
+echo "waiting for headset..."; for i in $(seq 1 15); do bluetoothctl info AA:BB:CC:DD:EE:01 | grep -q "Connected: yes" && break; bluetoothctl connect AA:BB:CC:DD:EE:01 >/dev/null 2>&1; sleep 3; done
+bluetoothctl info AA:BB:CC:DD:EE:01 | grep -E "Connected"; sleep 3
 pw-dump | python3 -c "
 import sys,json
 for n in json.load(sys.stdin):

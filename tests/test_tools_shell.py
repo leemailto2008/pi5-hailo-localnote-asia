@@ -66,8 +66,8 @@ case "$name" in
   scp) exit "${STUB_SCP_RC:-0}" ;;
   ping) for a in "$@"; do last=$a; done; [ "$last" = "raspi543.local" ] ;;
   arp) echo "? (172.16.9.9) at aa:bb:cc:dd:ee:ff on en0"; echo "? (10.0.0.1) at 11:22:33:44:55:66 on en0" ;;
-  ifconfig) [ -n "$STUB_NO_IFCONFIG" ] && exit 127; echo "${STUB_IFCONFIG_LINE:-	inet 192.168.50.10 netmask 0xffffff00 broadcast 192.168.50.255}" ;;
-  ip) echo "    inet 192.168.50.11/24 brd 192.168.50.255 scope global wlan0" ;;
+  ifconfig) [ -n "$STUB_NO_IFCONFIG" ] && exit 127; echo "${STUB_IFCONFIG_LINE:-	inet 192.168.4.10 netmask 0xffffff00 broadcast 192.168.4.255}" ;;
+  ip) echo "    inet 192.168.4.11/24 brd 192.168.4.255 scope global wlan0" ;;
   curl) while [ $# -gt 0 ]; do [ "$1" = "-o" ] && { shift; cp "$STUB_DIR/feedback.zip" "$1"; }; shift; done; exit "${STUB_CURL_RC:-0}" ;;
 esac
 """
@@ -140,10 +140,10 @@ def test_net_probe_arp_is_numeric_and_filters_subnet(stub_env):
 
 @needs_posix_bash
 @pytest.mark.parametrize("line,no_ifconfig,expect", [
-    ("\tinet 192.168.50.10 netmask 0xffffff00 broadcast 192.168.50.255", "", "192.168.50.10"),   # macOS ifconfig
-    ("          inet addr:192.168.50.12  Bcast:192.168.50.255  Mask:255.255.255.0", "", "192.168.50.12"),  # 舊 net-tools
+    ("\tinet 192.168.4.10 netmask 0xffffff00 broadcast 192.168.4.255", "", "192.168.4.10"),   # macOS ifconfig
+    ("          inet addr:192.168.4.12  Bcast:192.168.4.255  Mask:255.255.255.0", "", "192.168.4.12"),  # 舊 net-tools
     ("\tinet 172.16.9.8 netmask 0xffffff00 broadcast 172.16.9.255", "", "172.16.9.8"),
-    ("", "1", "192.168.50.11"),                                                                    # 沒 ifconfig → ip
+    ("", "1", "192.168.4.11"),                                                                    # 沒 ifconfig → ip
 ])
 def test_net_probe_my_ip_formats(stub_env, line, no_ifconfig, expect):
     env, stub_dir, out_dir = stub_env

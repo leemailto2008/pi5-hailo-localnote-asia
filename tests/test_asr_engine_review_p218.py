@@ -28,7 +28,7 @@ PREFS = ("whisper", "sensevoice", "qwen06", "qwen17")
 SRC = {"null": "ln_null_sink.monitor",
        "file": "file:/nonexistent-p218/x.wav",
        "usb": "alsa_input.usb-GeneralPlus_USB_Audio_Device-00.mono-fallback",
-       "bt": "bluez_input.A0_D1_2A_42_12_34.0"}
+       "bt": "bluez_input.AA_BB_CC_DD_EE_01.0"}
 KIND = {"null": "digital", "file": "digital", "usb": "usb", "bt": "bt"}
 MODEL = {"M": "Whisper-Medium.hef", "S": "Whisper-Small.hef"}
 

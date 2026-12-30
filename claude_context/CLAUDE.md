@@ -68,7 +68,7 @@ git log -n 5 --oneline
 
 ### Step 3: 檢查樹莓派狀態與閒置確認
 ```bash
-ssh -i ~/.ssh/id_rsa_pi5 pi@192.168.50.228 "curl -s http://127.0.0.1/health && echo '' && curl -s http://127.0.0.1/api/status"
+ssh -i ~/.ssh/id_rsa_pi5 pi@raspi678.local "curl -s http://127.0.0.1/health && echo '' && curl -s http://127.0.0.1/api/status"
 ```
 
 ### Step 4: 依據 [ACTIVE_BACKLOG_AND_NEXT_STEPS.md](ACTIVE_BACKLOG_AND_NEXT_STEPS.md) 展開閉環自測與優化

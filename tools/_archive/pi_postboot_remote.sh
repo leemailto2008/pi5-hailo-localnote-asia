@@ -2,8 +2,8 @@ echo "===KERNEL==="; uname -r; uptime
 echo "===HAILO==="; lsmod | grep hailo; ls /dev/hailo* 2>/dev/null; timeout 10 hailortcli fw-control identify 2>&1 | grep -E "Firmware Version|Device Architecture|error" | head -3
 echo "===SERVICES==="; systemctl is-active pi5-dispatcher-api.service hailo-ollama.service ollama.service bluetooth.service pi5-port8000-proxy.service
 echo "===HEALTH==="; curl -s -m 8 http://127.0.0.1:80/health | head -c 300; echo
-echo "===BT==="; bluetoothctl info A0:D1:2A:42:12:34 | grep -E "Connected"
-for i in $(seq 1 12); do bluetoothctl info A0:D1:2A:42:12:34 | grep -q "Connected: yes" && break; bluetoothctl connect A0:D1:2A:42:12:34 >/dev/null 2>&1; sleep 3; done; bluetoothctl info A0:D1:2A:42:12:34 | grep -E "Connected"; sleep 3
+echo "===BT==="; bluetoothctl info AA:BB:CC:DD:EE:01 | grep -E "Connected"
+for i in $(seq 1 12); do bluetoothctl info AA:BB:CC:DD:EE:01 | grep -q "Connected: yes" && break; bluetoothctl connect AA:BB:CC:DD:EE:01 >/dev/null 2>&1; sleep 3; done; bluetoothctl info AA:BB:CC:DD:EE:01 | grep -E "Connected"; sleep 3
 pw-dump | python3 -c "
 import sys,json
 for n in json.load(sys.stdin):

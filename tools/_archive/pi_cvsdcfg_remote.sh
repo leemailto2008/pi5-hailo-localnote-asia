@@ -11,7 +11,7 @@ monitor.bluez.properties = {
 CONF
 cat /etc/wireplumber/wireplumber.conf.d/51-bluez-cvsd.conf | tail -3
 echo "===RESTART wireplumber (user)==="; systemctl --user restart wireplumber; sleep 5; systemctl --user is-active wireplumber pipewire
-echo "===RECONNECT headset==="; MAC=A0:D1:2A:42:12:34; bluetoothctl disconnect $MAC >/dev/null 2>&1; sleep 2; for i in $(seq 1 10); do bluetoothctl connect $MAC >/dev/null 2>&1; sleep 3; bluetoothctl info $MAC | grep -q "Connected: yes" && break; done; bluetoothctl info $MAC | grep Connected; sleep 3
+echo "===RECONNECT headset==="; MAC=AA:BB:CC:DD:EE:01; bluetoothctl disconnect $MAC >/dev/null 2>&1; sleep 2; for i in $(seq 1 10); do bluetoothctl connect $MAC >/dev/null 2>&1; sleep 3; bluetoothctl info $MAC | grep -q "Connected: yes" && break; done; bluetoothctl info $MAC | grep Connected; sleep 3
 pw-dump | python3 -c "
 import sys,json
 for n in json.load(sys.stdin):

@@ -1,7 +1,7 @@
 cat > /tmp/autoloop.sh <<'INNER'
 #!/bin/bash
 exec > /tmp/autoloop.txt 2>&1
-MAC=A0:D1:2A:42:12:34
+MAC=AA:BB:CC:DD:EE:01
 export XDG_RUNTIME_DIR=/run/user/1000
 reconnect(){ bluetoothctl disconnect $MAC >/dev/null 2>&1; sleep 3; for i in $(seq 1 8); do bluetoothctl connect $MAC >/dev/null 2>&1; sleep 3; bluetoothctl info $MAC | grep -q "Connected: yes" && break; done; sleep 3
   DEV=$(pw-dump | python3 -c "import sys,json; print(next((n['id'] for n in json.load(sys.stdin) if (n.get('info',{}).get('props',{}) or {}).get('device.api')=='bluez5' and n.get('type','').endswith('Device')),''))")

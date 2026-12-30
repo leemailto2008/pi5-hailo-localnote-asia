@@ -48,7 +48,7 @@ def test_live_whisper_uses_hef_name(monkeypatch):
     monkeypatch.delenv("PI5_WHISPER_HEF")
     vp.speech_to_text_live(audio, "whisper", language="ms")
     monkeypatch.setenv("PI5_WHISPER_HEF", "/home/pi/models/hailo10h-550/Whisper-Medium.hef")
-    vp.speech_to_text_live(audio, "whisper", language="ms", source="bluez_input.A0_D1_2A_42_12_34.0")
+    vp.speech_to_text_live(audio, "whisper", language="ms", source="bluez_input.AA_BB_CC_DD_EE_01.0")
     vp.speech_to_text_live(audio, "whisper", language="ms", source="alsa_input.usb-GS3_GS3_20180508-00.analog-stereo")
     vp.speech_to_text_live(audio, "whisper", language="ms", source="file:/home/pi/x.wav")
     assert calls == ["ms", "id", "id", "ms", "id", "ms"]

@@ -10,7 +10,7 @@ import voice_pipeline as vp  # noqa: E402
 import sv_worker as svw  # noqa: E402
 
 USB = "alsa_input.usb-GeneralPlus_USB_Audio_Device-00.mono-fallback"
-BT = "bluez_input_internal.A0_D1_2A_42_12_34.0"
+BT = "bluez_input_internal.AA_BB_CC_DD_EE_01.0"
 
 
 def test_live_engine_uses_sensevoice_only_when_chosen_and_not_bluetooth():
@@ -153,7 +153,7 @@ def test_usb_chunk_follows_engine_actually_used_on_usb():
     M = "Whisper-Medium.hef"
     assert vp.is_usb_source("alsa_input.usb-GS3_GS3_20180508-00.analog-stereo")
     assert vp.is_usb_source("alsa_input.usb-GeneralPlus_USB_Audio_Device-00.mono-fallback")
-    assert not vp.is_usb_source("bluez_input.A0_D1_2A_42_12_34.0") and not vp.is_usb_source("ln_null_sink.monitor")
+    assert not vp.is_usb_source("bluez_input.AA_BB_CC_DD_EE_01.0") and not vp.is_usb_source("ln_null_sink.monitor")
     assert not vp.is_usb_source("file:/tmp/usb.wav") and not vp.is_usb_source("alsa_input.platform-sound.analog-stereo")
     assert not vp.is_usb_source("") and not vp.is_usb_source(None)
     assert vp.live_chunk_sec_usb("whisper", M, "zh") == 5.5 and vp.live_chunk_sec_usb("whisper", M, "auto") == 5.5

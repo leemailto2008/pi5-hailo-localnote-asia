@@ -10,8 +10,8 @@
   - `raspi678`: Raspberry Pi 5 (8GB RAM) + Hailo-10H AI HAT+ NPU
   - `raspi543`: Raspberry Pi 5 (16GB RAM) + Hailo-10H AI HAT+ NPU (Debian 13 Trixie, Kernel 6.18.50, `hailo1x_pci` DKMS)
 - **網路位址：**
-  - `raspi678` 家用 Wi-Fi (STA): `192.168.50.228` (主力 E2E 與聲學實測機)
-  - `raspi543` 家用 Wi-Fi (STA): `192.168.50.229` (Uvicorn 監聽 Port 80，由 `pi5-port8000-proxy.service` 轉發 8000)
+  - `raspi678` 家用 Wi-Fi (STA): `raspi678.local` (主力 E2E 與聲學實測機)
+  - `raspi543` 家用 Wi-Fi (STA): `raspi543.local` (Uvicorn 監聽 Port 80，由 `pi5-port8000-proxy.service` 轉發 8000)
   - 戶外獨立熱點模式 (AP Mode): `10.20.0.1` (SSID: `raspi543_AI`, Web UI: `http://10.20.0.1:8000/`)
 - **SSH 認證與路徑：**
   - 帳號: `pi`

@@ -5,8 +5,8 @@ echo "===UPGRADE_BT_USERSPACE==="; sudo -n apt-get install -y --only-upgrade blu
 dpkg -l | grep -iE "^ii  (bluez |libspa-0.2-bluetooth|pipewire-bin|firmware-brcm80211)" | awk '{print $2, $3}'
 echo "===RESTART_STACK==="; sudo -n systemctl restart bluetooth; sleep 2
 export XDG_RUNTIME_DIR=/run/user/1000; systemctl --user restart pipewire pipewire-pulse wireplumber 2>&1; sleep 4; systemctl --user is-active pipewire wireplumber
-echo "waiting for headset reconnect..."; for i in $(seq 1 20); do bluetoothctl info A0:D1:2A:42:12:34 | grep -q "Connected: yes" && break; sleep 2; done; bluetoothctl info A0:D1:2A:42:12:34 | grep -E "Connected"
-[ "$(bluetoothctl info A0:D1:2A:42:12:34 | grep -c 'Connected: yes')" = "0" ] && { bluetoothctl connect A0:D1:2A:42:12:34 | tail -1; sleep 4; }
+echo "waiting for headset reconnect..."; for i in $(seq 1 20); do bluetoothctl info AA:BB:CC:DD:EE:01 | grep -q "Connected: yes" && break; sleep 2; done; bluetoothctl info AA:BB:CC:DD:EE:01 | grep -E "Connected"
+[ "$(bluetoothctl info AA:BB:CC:DD:EE:01 | grep -c 'Connected: yes')" = "0" ] && { bluetoothctl connect AA:BB:CC:DD:EE:01 | tail -1; sleep 4; }
 sleep 3; pw-dump | python3 -c "
 import sys,json
 for n in json.load(sys.stdin):
