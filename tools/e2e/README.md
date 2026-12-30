@@ -76,7 +76,7 @@ python tools/e2e/speaker_selftest.py --pi http://raspi678.local --wav meeting_1m
 
 ## CI/CD
 
-- **GitLab** (`.gitlab-ci.yml`)：`unit`（docker）→ `deploy_raspi678` → `hil_quick`（main 每次 push）／`hil_full`（排程或手動）／`hil_long`（排程變數 `LN_E2E_LONG=1`，建議每週；或手動）。
+- **GitLab** (`.gitlab-ci.yml`)：`unit`（docker）→ `deploy_raspi678` → `hil_quick`（手動跑 main 時）／`hil_full`（排程或手動）／`hil_long`（排程變數 `LN_E2E_LONG=1`，建議每週；或手動）。12-30 起推送不自動跑（`workflow: rules`），只有排程和手動會跑。
 - **GitHub** (`.github/workflows/ci.yml`)：`unit` 在 GitHub 託管 runner；`hil` 需在 Pi 上註冊 self-hosted runner（label `raspi678`），以 workflow_dispatch 手動觸發。
 - Pi runner 註冊（shell executor，以 `pi` 使用者執行，需要 `sudo -n systemctl restart pi5-dispatcher-api` 免密碼）：
   - GitLab：安裝 gitlab-runner → `gitlab-runner register --executor shell --tag-list raspi678` → 讓服務以 `pi` 執行。

@@ -1,10 +1,18 @@
 # LocalNote CI/CD (GitLab)
 #   unit           : 任何 runner (docker)；離線單元測試 (audio_splice / summary_utils / scoring / fixtures)
 #   deploy_raspi678: Pi 上的 shell runner (tag raspi678，以 pi 使用者執行)；部署 + 健康檢查，失敗自動回滾
-#   hil_quick      : main 每次 push：1 / 3 分鐘測試會議 (約 10 分鐘)
+#   hil_quick      : 手動跑 main 時：1 / 3 分鐘測試會議 (約 10 分鐘)
 #   hil_full       : 排程 (nightly) 或手動：1/3/5/10/15/30 分鐘 (約 2 小時)
 #   hil_long       : 排程變數 LN_E2E_LONG=1 (建議每週) 或手動：45 分/1/1.5/2/3/4 小時 (約 14 小時，含紀要)
 stages: [test, deploy, hil]
+
+# 2026-12-30 Andrew「自動測試關掉」：推送不自動跑 (專案沒有 runner，每次推都卡住變紅色 X)。
+# 排程和網頁手動 (Build > Pipelines > New pipeline) 照舊可以跑。要恢復就刪掉這一段。
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push"
+      when: never
+    - when: always
 
 variables:
   LN_E2E_DATA: /home/pi/ln_e2e/data
