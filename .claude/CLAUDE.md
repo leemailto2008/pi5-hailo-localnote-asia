@@ -28,16 +28,16 @@
 本專案配置有 GitHub 與 GitLab 雙遠端倉庫，任何程式碼更新必須保持雙端同步：
 
 - **GitLab (主倉庫 / Remote: gitlab):**
-  - URL: `http://<id>@<gitlab-host>/<account>/pi5-hailo-localnote-asia.git`
+  - URL: `http://<id>@gitlab:8081/<account>/pi5-hailo-localnote-asia.git`
   - 授權身分: `<id>`
   - 推送指令: `git push gitlab main`
 - **GitHub (Remote: origin):**
-  - URL: `https://<id>@github.com/<account>/pi5-hailo-localnote-asia.git`
+  - URL: `https://<id>@github/<account>/pi5-hailo-localnote-asia.git`
   - 授權身分: `<id>` (Windows Credential Manager / PAT)
   - 推送指令: `git push origin main`
 - **歷史相容倉庫 (Legacy Remotes):**
-  - `origin-legacy`: `https://<id>@github.com/<account>/pi5-llm-localnote.git`
-  - `gitlab-legacy`: `http://<id>@<gitlab-host>/<account>/pi5-llm-localnote.git`
+  - `origin-legacy`: `https://<id>@github/<account>/pi5-llm-localnote.git`
+  - `gitlab-legacy`: `http://<id>@gitlab:8081/<account>/pi5-llm-localnote.git`
 - **一鍵雙推規範：**
   - 提交訊息遵循 Conventional Commits（`feat:`, `fix:`, `docs:`, `chore:`）。
   - 驗收完成後執行：`git push gitlab main && git push origin main`。

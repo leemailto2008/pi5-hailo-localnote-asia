@@ -60,16 +60,16 @@
 本專案配置有 GitHub 與 GitLab 雙遠端倉庫，任何程式碼更新必須保持雙端同步：
 
 - **GitLab (主倉庫 / Remote: gitlab):**
-  - URL: `http://<id>@<gitlab-host>/<account>/pi5-hailo-localnote-asia.git`
+  - URL: `http://<id>@gitlab:8081/<account>/pi5-hailo-localnote-asia.git`
   - 授權身分: `<id>`
-  - 推送指令（2026-11-24 起，Andrew 同意）：**經 Mac 中繼站** `git push relay main`（remote relay＝`<id>@<relay-host>:git/pi5-hailo-localnote-asia.git`，中繼站轉推 GitLab；`remote.gitlab.pushurl` 設成 `NO-PUSH-use-relay` 防呆）。拉照舊 `git fetch gitlab`。
+  - 推送指令（2026-11-24 起，Andrew 同意）：**經 Mac 中繼站** `git push relay main`（remote relay＝`<id>@relay:git/pi5-hailo-localnote-asia.git`，中繼站轉推 GitLab；`remote.gitlab.pushurl` 設成 `NO-PUSH-use-relay` 防呆）。拉照舊 `git fetch gitlab`。
 - **GitHub (Remote: origin):**
-  - URL: `https://<id>@github.com/<account>/pi5-hailo-localnote-asia.git`
+  - URL: `https://<id>@github/<account>/pi5-hailo-localnote-asia.git`
   - 授權身分: `<id>` (Windows Credential Manager / PAT)
   - 推送指令: `git push origin main`
 - **歷史相容倉庫 (Legacy Remotes):**
-  - `origin-legacy`: `https://<id>@github.com/<account>/pi5-llm-localnote.git`
-  - `gitlab-legacy`: `http://<id>@<gitlab-host>/<account>/pi5-llm-localnote.git`
+  - `origin-legacy`: `https://<id>@github/<account>/pi5-llm-localnote.git`
+  - `gitlab-legacy`: `http://<id>@gitlab:8081/<account>/pi5-llm-localnote.git`
 - **一鍵雙推規範：**
   - 提交訊息遵循 Conventional Commits（`feat:`, `fix:`, `docs:`, `chore:`）。
   - 驗收完成後：`git fetch gitlab` → `git push relay main` → 約 10 秒後確認 `git rev-parse gitlab/main` 等於剛推的 sha → 才 `git push origin main`（GitHub 不能比 GitLab 新；Mac 沒有 GitHub 認證，GitHub 照舊 PC 直推）。

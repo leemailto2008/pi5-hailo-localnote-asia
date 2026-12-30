@@ -75,8 +75,8 @@ git add .
 git commit -m "feat: initial commit for pi5-hailo-localnote"
 
 # 關聯遠端倉庫 (以 pi5-hailo-localnote 為例)
-git remote add origin https://<id>@github.com/<account>/pi5-hailo-localnote-asia.git
-git remote add gitlab http://<id>@<gitlab-host>/<account>/pi5-hailo-localnote-asia.git
+git remote add origin https://<id>@github/<account>/pi5-hailo-localnote-asia.git
+git remote add gitlab http://<id>@gitlab:8081/<account>/pi5-hailo-localnote-asia.git
 
 # 雙推至新倉庫
 git push -u origin main && git push -u gitlab main
