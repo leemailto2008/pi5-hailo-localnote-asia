@@ -28,7 +28,7 @@
 1. **[Task D1] 數位直送全尺寸回歸自測 (`run_suite.py` Null-Sink E2E)：**
    - **進度（2026-11-09）：** 快速組 1/3 分鐘 **PASS**（`/home/pi/ln_e2e/reports/d1_quick_20261109_8302fa8/`）；中段組 5/10/15/30 分鐘執行中（`/home/pi/ln_e2e/reports/d1_mid_20261109_8302fa8/`）。
    - **執行位置：** Pi 上沒有 repo clone；harness 在 `/home/pi/ln_e2e/deploy_<commit>/tools/e2e/`（目前為 `deploy_8302fa8`，md5 與本機一致），音檔在 `/home/pi/ln_e2e/data/`。
-   - 在確認 `192.168.50.228` (`raspi678`) 閒置後，依序執行：
+   - 在確認 `raspi678.local` (`raspi678`) 閒置後，依序執行：
      - 快速組：`python3 tools/e2e/run_suite.py --minutes 1 3 5`
      - 中長組：`python3 tools/e2e/run_suite.py --minutes 10 15 30`
      - 長會議穩定度組：`python3 tools/e2e/run_suite.py --minutes 45 60`
@@ -48,7 +48,7 @@
 ### 🌙 B. 夜間時段任務佇列 (19:00 – 07:00，實境聲學自測 `speaker_selftest.py`)
 
 1. **[Task N1] 開跑前環境確認與藍牙自動重連開啟：**
-   - 呼叫 `POST http://192.168.50.228:8000/api/bt/trusted/auto_connect` 確保測試耳麥 `auto_connect: true`。
+   - 呼叫 `POST http://raspi678.local:8000/api/bt/trusted/auto_connect` 確保測試耳麥 `auto_connect: true`。
    - 確認 PC 播放音效卡切換至靠近耳麥之喇叭，並在開跑前 30 秒檢查即時逐字稿確認非靜音幻覺。
 
 2. **[Task N2] 3 / 10 / 30 分鐘多輪聲學循環自測 (`night10_*` 系列)：**
@@ -74,9 +74,9 @@
 
 ## 4. 待辦清單 (Todo — 定時循環每次審視並更新；狀態以此為準)
 
-**工作鎖 (Lock)：** 無（14:25 定時循環本輪只做唯讀與離線 pytest，未寫入鎖；13:52 互動 session 推送 1e00751 到 gitlab 與 origin，已釋放）；前次：無（13:46 關機 raspi678，已釋放）；前次：無（13:34–13:40 互動 session 部署 1e00751 到 raspi543，已釋放；未 git 寫入、未 push）；前一把（定時循環 60 分 E2E，12:25 開始）已於 13:38 結束：FAIL 1/1，唯一失敗項 swap_growth_mb 75（門檻 ≤64），其餘檢查 PASS；報告 `/home/pi/ln_e2e/deploy_1e00751/e2e_reports/20261110_122534/`；原記載：定時循環，2026-11-10 12:25 開始；範圍：60 分數位 E2E 背景執行，PID 2669349，log `/home/pi/ln_e2e/run_60min_1e00751.log`，報告目錄 `/home/pi/ln_e2e/deploy_1e00751/e2e_reports/`；預計 13:30 前後完成；未 push、未部署；下一輪若程序已結束，讀 `summary.md` 後清除鎖）。前次：無（2026-11-10 11:27–11:33 本輪：本機 commit `1e00751`、部署 `1e00751` 至 raspi678、1 分數位 E2E PASS，已釋放；未 push）。前次：無（2026-11-10 10:48–約 10:58 互動 session 耳麥 1 分鐘聲學測試，已釋放；未 git 寫入、未部署）；09:30 定時循環的 45 分 E2E 已於 10:19 結束，鎖已過期；範圍：45 分數位 E2E（背景執行，報告目錄見 §18、§19）。10:19 已完成（PASS），程序已結束；10:24 本輪唯讀觀察時鎖仍在 60 分鐘有效期內（至 10:30 過期），本輪未做 Pi 測試與 git 寫入。以 `/api/status` 為準，recording／processing 期間不部署、不 push。前次：無（2026-11-10 08:25–08:45 本輪：Pi 3 分數位 E2E ×2、部署 `7606f00` 至 raspi678、git commit `7606f00` 與推送 gitlab／origin，已釋放）。前次：無（2026-11-10 07:27–07:31 本輪 Pi 1 分數位 E2E，已釋放；無 git 寫入、無部署）。前次：無（2026-11-10 06:27–06:33 本輪 commit 456ce73／878995d、部署 raspi678、1 分數位 E2E，已釋放；未 push）。前次：無（2026-11-10 05:25–05:30 本輪 Pi 數位 E2E 完成後已釋放，範圍僅 1 分 E2E，無 git 寫入、無部署；前次 01:45 已釋放；持有期間約 01:30–01:45，寫入 commit、部署、Pi E2E、推送）；04:24 本輪僅唯讀與文件，未寫入鎖
+**工作鎖 (Lock)：** 無（16:28 定時循環未寫入鎖，本輪無 Pi 測試與 git 寫入，見 §26）；前次：無（14:25 定時循環本輪只做唯讀與離線 pytest，未寫入鎖；13:52 互動 session 推送 1e00751 到 gitlab 與 origin，已釋放）；前次：無（13:46 關機 raspi678，已釋放）；前次：無（13:34–13:40 互動 session 部署 1e00751 到 raspi543，已釋放；未 git 寫入、未 push）；前一把（定時循環 60 分 E2E，12:25 開始）已於 13:38 結束：FAIL 1/1，唯一失敗項 swap_growth_mb 75（門檻 ≤64），其餘檢查 PASS；報告 `/home/pi/ln_e2e/deploy_1e00751/e2e_reports/20261110_122534/`；原記載：定時循環，2026-11-10 12:25 開始；範圍：60 分數位 E2E 背景執行，PID 2669349，log `/home/pi/ln_e2e/run_60min_1e00751.log`，報告目錄 `/home/pi/ln_e2e/deploy_1e00751/e2e_reports/`；預計 13:30 前後完成；未 push、未部署；下一輪若程序已結束，讀 `summary.md` 後清除鎖）。前次：無（2026-11-10 11:27–11:33 本輪：本機 commit `1e00751`、部署 `1e00751` 至 raspi678、1 分數位 E2E PASS，已釋放；未 push）。前次：無（2026-11-10 10:48–約 10:58 互動 session 耳麥 1 分鐘聲學測試，已釋放；未 git 寫入、未部署）；09:30 定時循環的 45 分 E2E 已於 10:19 結束，鎖已過期；範圍：45 分數位 E2E（背景執行，報告目錄見 §18、§19）。10:19 已完成（PASS），程序已結束；10:24 本輪唯讀觀察時鎖仍在 60 分鐘有效期內（至 10:30 過期），本輪未做 Pi 測試與 git 寫入。以 `/api/status` 為準，recording／processing 期間不部署、不 push。前次：無（2026-11-10 08:25–08:45 本輪：Pi 3 分數位 E2E ×2、部署 `7606f00` 至 raspi678、git commit `7606f00` 與推送 gitlab／origin，已釋放）。前次：無（2026-11-10 07:27–07:31 本輪 Pi 1 分數位 E2E，已釋放；無 git 寫入、無部署）。前次：無（2026-11-10 06:27–06:33 本輪 commit 456ce73／878995d、部署 raspi678、1 分數位 E2E，已釋放；未 push）。前次：無（2026-11-10 05:25–05:30 本輪 Pi 數位 E2E 完成後已釋放，範圍僅 1 分 E2E，無 git 寫入、無部署；前次 01:45 已釋放；持有期間約 01:30–01:45，寫入 commit、部署、Pi E2E、推送）；04:24 本輪僅唯讀與文件，未寫入鎖
 
-**最後回報：** 2026-11-10 14:25（台北）
+**最後回報：** 2026-11-10 16:30（台北）
 
 > 做 Pi 測試或 git 寫入前，先在上面寫入「持有者 / 開始時間」；超過 60 分鐘視為過期。定時 review 看到有效鎖時，不得另開 Pi 測試或 git 寫入。
 > 2026-11-09 18:07 使用者指定：定時循環每次審視待辦與排程；循環（自測 → 找問題 → 修改 → 驗證）不因使用者不在而停。白天只做數位工作（pytest、離線重放、null-sink E2E、修改與文件）；夜間才可做喇叭與耳麥自測。
@@ -88,10 +88,10 @@
 | 3 | 英文 E2E en_short / en_long | ✅ 完成（16:58） | 2/2 PASS：en_short CER 0.035、紀要召回 1.0；en_long CER 0.092、紀要召回 1.0；報告 `/home/pi/ln_e2e/reports/en_c17a4d0_20261109/`。`run_suite.py --en` 由 commit `c17a4d0` 加入 |
 | 4 | 3 分鐘 STT 殘留錯誤的通用修正 | 待辦（可自動執行） | 工安→公安、星光→新光、決議→依是；英文幻覺已由 #17 處理。先寫離線重現單測，再做通則修正；禁止測試專屬人名過擬合。白天或夜間皆可做（pytest＋離線重放，不出聲）。2026-11-10 00:30 再評估：23:30 的 1 分 E2E 逐字稿仍有同音誤認（如「外科呱瓜」「一傭一站」「改報」），尚未找到可泛化的規則（推測），本輪未改程式 |
 | 5 | 部署到 raspi678 | 條件式自動 | 只有已 commit、通過 pytest 與離線重放、且會改變 app 行為的變更（例如 #4）才依 `tools/ci/deploy_on_pi.sh` 部署（busy guard；失敗即回滾並記錄）。17:24 的 `b05108c`（語法等價改寫）與 `c17a4d0`（只改測試工具）無行為變更，不部署 |
-| 6 | 夜間 speaker_selftest 3/10/30 分鐘 | 🟡 部分完成（2026-11-10 上午，白天 1 分聲學測試，使用者同意） | 耳麥 RichChipAN（`A0:D1:2A:42:12:34`）已連線、auto_connect 開啟、電量 100%。1 分結果：link arrival 96.9%、dropout 0.1%、inserted 0.08 s；CER 0.2669（數位 1 分 0.1864–0.1949，差約 0.07）；事實召回 0.7273（11 項漏 3：T1 招募-職缺數、T2 品質-新不良率、T2 品質-缺陷）。報告 `tools/pi_probe_out/speaker_1min_20261110.json`（gitignored）。3/10/30 分未跑；夜間規則照舊 |
+| 6 | 夜間 speaker_selftest 3/10/30 分鐘 | 🟡 部分完成（2026-11-10 上午，白天 1 分聲學測試，使用者同意） | 耳麥 RichChipAN（`AA:BB:CC:DD:EE:01`）已連線、auto_connect 開啟、電量 100%。1 分結果：link arrival 96.9%、dropout 0.1%、inserted 0.08 s；CER 0.2669（數位 1 分 0.1864–0.1949，差約 0.07）；事實召回 0.7273（11 項漏 3：T1 招募-職缺數、T2 品質-新不良率、T2 品質-缺陷）。報告 `tools/pi_probe_out/speaker_1min_20261110.json`（gitignored）。3/10/30 分未跑；夜間規則照舊 |
 | 7 | D3 未追蹤檔清理 | 等待你決定 | 歸檔到 `tools/diagnostics/`，或加入 `.gitignore`。另 `tools/git_sync.cmd` 有未提交修改（M），用途待確認 |
 | 8 | `/health` degraded（redis 未啟動） | 等待你決定 | 遺留 RQ 佇列是否移除 |
-| 9 | 定時循環 | 已設定（`trig_01XfezGs…`，每小時 :23 台北） | 18:07 更新提示：每次審視待辦與排程，依時段分流自測，循環不停工 |
+| 9 | 定時循環 | 已設定（`<trigger-id>…`，每小時 :23 台北） | 18:07 更新提示：每次審視待辦與排程，依時段分流自測，循環不停工 |
 | 10 | git 推送 | ✅ 已推送（21:40）：`c17a4d0`、`039e612`、`19fd82b` 同步到 gitlab＋origin | `c17a4d0`（測試工具）待累積到 3–5 個已驗證 commit 再推。17:24 `git status -sb`：`main` ahead 1（僅 `c17a4d0`）；工作樹另有已追蹤檔 `tools/git_sync.cmd` 未提交修改（M），未推送 |
 | 11 | LLM 潤稿區（逐字稿 LLM 版＋修同音字／漏字補字／重新潤稿 開關） | 等待你決定 | 預設：修同音字與漏字用修改清單（模型只輸出 `{from, to}`，程式套用）；重新潤稿全文重寫，手動觸發；多選合併成一次 prompt；錄音中回 409。決定後才實作；以 E2E 的 CER 與事實召回驗證，沒有改善就不預設開啟 |
 | 12 | `.transcript` 高度不一致 | 等待你決定（09:35 已查） | 結果面板逐字稿 `.transcript` 為 `max-height:360px`（`code_dispatcher/ui.html`、`ui_client.html`、`static/index.html` 第 136 行，三份相同）。`code_dispatcher/*.html` 內無 `165px`、無 `overflow-y`；`165px` 只出現在根目錄 `CLAUDE.md`（122 行）、`AGENTS.md`（71 行）、`.claude/CLAUDE.md`（92 行）、`.agents/rules/project_rules.md`（68 行），描述「即時雙語卡片」，目前 UI 無對應實作（推測：規格過時）。待你決定：改文件（四處一致）或改 UI |
@@ -335,7 +335,7 @@
 
 ## 19. 本輪更新（2026-11-10 10:23–10:30 定時循環，台北時間）
 
-- **唯讀觀察：** Pi `/health` 為 `degraded`（`redis_connected=false`，同 #8）；`/api/status` 為 `done`，最後 job `m_1794274039`（09:30 起的 45 分 E2E，2792 s，已結束）；`/api/bt/status` connected=false，trusted 僅 `RichChipBOBO`（`A0:D1:2A:00:0B:6D`）未連線，pipewire 只有 `Dummy Output`（#6 仍阻塞）。
+- **唯讀觀察：** Pi `/health` 為 `degraded`（`redis_connected=false`，同 #8）；`/api/status` 為 `done`，最後 job `m_1794274039`（09:30 起的 45 分 E2E，2792 s，已結束）；`/api/bt/status` connected=false，trusted 僅 `RichChipBOBO`（`AA:BB:CC:DD:EE:02`）未連線，pipewire 只有 `Dummy Output`（#6 仍阻塞）。
 - **git（唯讀，`git --no-optional-locks`）：** `main` = `origin/main` = `gitlab/main` = `7606f00`，無未推送 commit。`tools/git_sync.cmd` 仍為 M；`.cc_scratch/`、根目錄 `CLAUDE.md`、`claude_context/`、`tools/pi_*_remote.sh` 等仍未追蹤（同 #7、#23）。
 - **45 分 E2E 結果（`/home/pi/ln_e2e/deploy_7606f00/e2e_reports/20261110_092713/`，suite PASS，failed 0/1）：** CER 0.2674（門檻 ≤0.4）、逐字稿事實召回 0.9411（門檻 ≥0.6）、總結事實召回 1.0、議題覆蓋 1.0、summary 延遲 320.63 s（門檻 ≤678）、STT NPU 427/427、錄音 CPU 2.4%、最高溫 54.0 °C、RAM 峰值 3173 MB、swap 增量 31 MB。
 - **品質疑慮（新，#36）：** 同一份 45 分總結與逐字稿中可讀到明顯非詞句，例如「回額額額」「完成全元復une」「庭經理」「軍訂單」，逐字稿夾雜英文（`three-pointed`、`b lye`）。現行 check 只量事實召回與議題覆蓋，這類破碎字串不會被攔截，所以仍顯示 PASS。
@@ -433,7 +433,7 @@
 
 ## 22. 本輪更新（2026-11-10 13:34–13:40，互動 session，使用者要求「更新聽記盒到最新」）
 
-- **raspi543 部署：** `1e00751` 已部署到 raspi543（192.168.50.229），`deploy_on_pi.sh` 結果 OK，備份 `/home/pi/code_dispatcher/.deploy_backup/20261110_133835`。`voice_pipeline.py` md5 `0d98b7be…`、`ui.html` md5 `c55e27e7…` 與 raspi678 一致；`/` 回應 HTTP 200；服務 active。
+- **raspi543 部署：** `1e00751` 已部署到 raspi543（raspi543.local），`deploy_on_pi.sh` 結果 OK，備份 `/home/pi/code_dispatcher/.deploy_backup/20261110_133835`。`voice_pipeline.py` md5 `0d98b7be…`、`ui.html` md5 `c55e27e7…` 與 raspi678 一致；`/` 回應 HTTP 200；服務 active。
 - **raspi543 `/health`：** `degraded`（`redis_connected=false`，同 #8），`llm_backend` 為 Hailo-10H NPU qwen3:1.7b；RAM 可用 15027 MB / 16218 MB。
 - **raspi678 60 分 E2E（#35 後續）：** FAIL 1/1，報告 `/home/pi/ln_e2e/deploy_1e00751/e2e_reports/20261110_122534/`。唯一失敗項 `swap_growth_mb` 75（門檻 ≤64）；CER 0.2723、逐字稿事實召回 0.9521、紀要召回 1.0 皆 PASS。未修改 `thresholds.json`。是否調整門檻或處理 swap 成長，待你決定。
 - **部署流程問題（已繞過）：** Windows 端 `git archive` 產生 CRLF 檔，`deploy_on_pi.sh` 第 6 行 `set -euo pipefail` 報錯，腳本在複製檔案前退出，raspi543 未被改動。修正：在 Pi 端用 `perl -pi -e 's/\\r$//'` 正規化後再部署。注意：bash 未加引號的 `\\r` 會變成 `r`，用 sed 時會誤刪行尾的 `r`。
@@ -442,9 +442,9 @@
 
 ## 23. raspi678 已關機（2026-11-10 13:47，使用者要求）
 
-- **狀態：** 互動 session 於 13:46 執行 `sudo -n shutdown -h now`，關機前 `/api/status` 為 `done`，無 E2E、錄音或服務程序在跑，無熱點連線裝置（`iw` 站台數 0）。60 秒後 HTTP 與 ping（192.168.50.228）皆無回應。
-- **raspi543（192.168.50.229）：** 仍在線，`/health` degraded（同 #8），聽記盒可用。
-- **定時循環指示：** raspi678 離線期間，不做任何 678 測試、E2E、部署或 Pi 寫入。若連不上 192.168.50.228，本輪只記錄「678 離線」，不重試超過一次，也不嘗試重開機。
+- **狀態：** 互動 session 於 13:46 執行 `sudo -n shutdown -h now`，關機前 `/api/status` 為 `done`，無 E2E、錄音或服務程序在跑，無熱點連線裝置（`iw` 站台數 0）。60 秒後 HTTP 與 ping（raspi678.local）皆無回應。
+- **raspi543（raspi543.local）：** 仍在線，`/health` degraded（同 #8），聽記盒可用。
+- **定時循環指示：** raspi678 離線期間，不做任何 678 測試、E2E、部署或 Pi 寫入。若連不上 raspi678.local，本輪只記錄「678 離線」，不重試超過一次，也不嘗試重開機。
 - **重新開機：** raspi678 沒有遠端喚醒機制，需由人到現場按電源。開機後先確認 `/health` 與 `/api/bt/status`，耳麥仍需重新配對或確認自動連線（#6）。
 - **#5 與 #24 的部署目標：** 之後若要再部署，請先確認目標機（678 或 543）與其線上狀態。
 - **未推送：** `1e00751` 仍只在本機（同 §22）。
@@ -460,31 +460,49 @@
 
 ## 25. 本輪更新（2026-11-10 14:24–14:27 定時循環，台北時間）
 
-- **唯讀觀察（14:24）：** raspi678（192.168.50.228）SSH 逾時（`banner exchange ... Connection timed out`）。依 §23 規定只嘗試一次，未重試、未嘗試遠端開機。最後已知狀態仍是 13:46 的關機。
+- **唯讀觀察（14:24）：** raspi678（raspi678.local）SSH 逾時（`banner exchange ... Connection timed out`）。依 §23 規定只嘗試一次，未重試、未嘗試遠端開機。最後已知狀態仍是 13:46 的關機。
 - **git（本機唯讀）：** `main` = `origin/main` = `gitlab/main` = `1e00751`，無未推送 commit，`.git` 無 lock。`tools/git_sync.cmd` 仍為 M，未併入；未追蹤檔與 §18 相同，未 commit。
 - **本機 pytest（HEAD `1e00751`，Python 3.13，忽略 3 個 Linux 專屬模組）：** 514 passed、0 failed，與 §14 之後的數字一致。
 - **工作鎖：** 無，本輪未寫入（未做 Pi 測試、未做 git 寫入）。
 - **未做（原因）：** Pi 測試、部署與 E2E 都被 678 離線阻塞。#43 的 (a)(b) 分析需要 678 上的 `mon_60min.jsonl`，本輪無法取得。
 - **回報：** 14:25 因 Pi 狀態改變（678 離線）發送一則回報，最後回報更新為 2026-11-10 14:25（台北）。
-- **事故（需你處理）：** 本輪誤呼叫 `send_later` 建立一則內容為 `placeholder` 的一次性排程（`trig_01XZgTpBTgR2tNS8Aa7dm9o9`，約 15:26 台北時間會送回本 session）。刪除與停用都被權限拒絕，因此保留，未再嘗試其他方式。請到排程清單手動刪除。若它仍送出，內容只是無意義文字，不會觸發任何動作。
+- **事故（需你處理）：** 本輪誤呼叫 `send_later` 建立一則內容為 `placeholder` 的一次性排程（`<trigger-id>`，約 15:26 台北時間會送回本 session）。刪除與停用都被權限拒絕，因此保留，未再嘗試其他方式。請到排程清單手動刪除。若它仍送出，內容只是無意義文字，不會觸發任何動作。
 
 | # | 項目 | 狀態 | 備註 / 下一步 |
 |---|---|---|---|
-| 44 | raspi678 離線（需人工開機） | 等待你決定（人工） | 13:46 互動 session 關機；14:24 SSH 逾時。循環不請求硬體操作，也不嘗試遠端開機。開機後先確認 `/health`（redis 仍 degraded 屬 #8）與 `/api/bt/status`。#6、#43 與後續 E2E／部署都待 678 上線後才能做 |
-| 45 | 誤建一次性排程 `trig_01XZgTpBTgR2tNS8Aa7dm9o9`（內容 `placeholder`） | 等待你決定（人工刪除） | 刪除與停用皆被權限拒絕，請到排程清單刪除。已記錄，不再嘗試 |
+| 44 | 兩台 Pi 離線：raspi678 需人工開機；raspi543 16:28 起無回應（需人工檢查電源或網路） | 等待你決定（人工） | 678：13:46 互動 session 關機；14:24、16:28 SSH 逾時、HTTP 無回應。543：13:47 仍在線，16:28 `/health` HTTP 000（新狀態，推測為電源或區網）。循環不請求硬體操作，也不嘗試遠端開機。開機後先確認 `/health`（redis 仍 degraded 屬 #8）與 `/api/bt/status`。#6、#43 與後續 E2E／部署都待 678 上線後才能做 |
+| 45 | 誤建一次性排程 `<trigger-id>`（內容 `placeholder`） | 等待你決定（人工刪除） | 刪除與停用皆被權限拒絕，請到排程清單刪除。已記錄，不再嘗試 |
 
 下一輪建議（依時段）：先 SSH 一次確認 678 是否已上線（不重試超過一次）。若仍離線，本輪只更新文件。上線後依 §4 規則確認 /api/status 為 `done` 再做 #43 (a)(b) 唯讀分析。#42、#36、#40 等你決定。目前無未推送 commit。
+
+## 26. 本輪更新（2026-11-10 16:23–16:31 定時循環，台北時間）
+
+- **唯讀觀察（16:28–16:29）：** raspi678（raspi678.local）SSH 逾時（`banner exchange ... Connection timed out`），HTTP `000`。raspi543（raspi543.local）`/health` HTTP `000`。兩台都沒有回應。依 §23 與 §25，678 只嘗試一次 SSH 與一次 HTTP，未重試、未嘗試遠端開機。543 只做一次 HTTP 探測（最後已知在線時間為 13:47，§23）。
+- **因此本輪未做：** Pi 測試、E2E、部署、#43 (a)(b) 的 `mon_60min.jsonl` 分析（需 678 上的檔案）、#6 耳麥自測。
+- **git（本機唯讀，`--no-optional-locks`）：** `main` = `origin/main`，無領先或落後 commit。HEAD 為 `7a2661e`（15:47，`docs: point project paths and remotes to 14_prj_raspi5_localnote_asia`），在遷移後的新歷史上。`.git` 無 `index.lock`。`gitlab/main` 與 `origin/main` 同步（`git log gitlab/main..main` 為空）。
+- **工作區未提交修改（非本循環產生，未觸碰、未併入 commit）：** `code_dispatcher/main.py`（+25）、`code_dispatcher/ui_client.html`（+65/−1）為已修改；`code_dispatcher/transcript_polish.py` 與 `tests/test_transcript_polish.py` 為未追蹤。檔名與 #11「LLM 潤稿區」的規格相符，推測為互動 session 進行中的實作（推測，未確認）。循環不做 `git add` 與 push 這些檔，也不改寫。
+- **本輪未寫入工作鎖：** 沒有 Pi 測試與 git 寫入，依規定不需寫入。
+- **工具注意：** `device_bash` 仍無連接資料夾（#20），讀寫與 SSH 皆經 Desktop Commander。PowerShell 中 `[Console]::OutputEncoding` 需先設定，輸出才不會亂碼。
+- **回報：** 本輪 543 的狀態改變（由在線變為無回應，對應 §23 之後的最新已知狀態），且距上次回報（14:25）超過 15 分鐘，已發送一則回報；「最後回報」更新為 2026-11-10 16:30（台北）。
+
+新增待辦（併入 §4 表，編號接續）：
+
+| # | 項目 | 狀態 | 備註 / 下一步 |
+|---|---|---|---|
+| 46 | 工作區有未提交修改與未追蹤檔（`main.py`、`ui_client.html`、`transcript_polish.py`、`tests/test_transcript_polish.py`） | 等待你決定 | 疑為互動 session 進行中的 #11 LLM 潤稿實作（推測）。確認歸屬前，循環不 `git add`、不 push、不部署這些檔。若要納入版本控制，請由該實作的負責人決定 commit 內容與是否通過 pytest |
+
+下一輪建議（依時段）：16:23 之後為白天。先只做一次 SSH 探測 raspi678（與 HTTP 探測），不重試超過一次。若兩台仍無回應，本輪只更新文件，不做 Pi 測試。若 678 恢復上線，依 §4 規則確認 `/api/status` 為 `done`、無互動鎖，再做 #43 (a)(b) 唯讀分析。#42、#36、#40、#31、#33、#46 等你決定。目前無未推送 commit。
 
 ## 遷移記錄（2026-11-10）
 
 - 新工作資料夾：`F:\14_prj_raspi5_localnote_asia`，取代舊的 `F:\13_prj_raspi5_localnote`。
 - 舊資料夾唯讀保留，不寫入。完整備份：`F:\13_prj_raspi5_localnote_backup_20261110`（583 檔，與原資料夾一致）。
 - Git 採全新歷史：根 commit `cb5adc1` 取自舊 repo 的 `1e00751` 快照；`9e702c9` 合併了 GitLab 上的 `Initial commit`，README 採新 repo 版本。舊 hash 只存在舊 repo。
-- 遠端：`gitlab` = `andrew.lee@gitlab.mytekcentral.com:8081/andrew.lee/pi5-hailo-localnote-asia`；`origin` = `leemailto2008/pi5-hailo-localnote-asia`（GitHub）。舊 legacy 遠端未加入新 repo。
+- 遠端：`gitlab` = `<id>@gitlab:8081/<account>/pi5-hailo-localnote-asia`；`origin` = `<account>/pi5-hailo-localnote-asia`（GitHub）。舊 legacy 遠端未加入新 repo。
 - 未搬入（留在備份）：`LogoFiles/`、`.claude/settings.json`、`_ui_screenshots/`、`_patch_*.py`、`_commit_*.txt`、`.cc_scratch/`，以及舊的未提交 `tools/git_sync.cmd` 修改。
 - `tools/_archive/` 收納約 60 個一次性 `pi_*.sh` 除錯腳本。
 - `.agents/`（Antigravity 規則）已複製到新資料夾，位於 `.gitignore` 內，不進版控。
-- 每小時定時循環 `trig_01XfezGs1zV3uroLZy1NZm4D` 的提示詞已改指向新資料夾。
+- 每小時定時循環 `<trigger-id>` 的提示詞已改指向新資料夾。
 - 待辦：刪除 `F:\_failed_tar_copy_v2_delete_me` 與 `F:\_old_clone_git_v2_delete_me`（需使用者授權）。
 
 ## 本輪更新（2026-11-23 11:00 localnote，台北時間）
