@@ -43,7 +43,7 @@ def test_cmd_tools_use_configurable_key():
     for name in ("pi_run.cmd", "pi_push.cmd", "pi_pull.cmd", "pi_probe.cmd"):
         with open(os.path.join(TOOLS, name), encoding="ascii") as f:
             text = f.read()
-        assert "PI5_SSH_KEY" in text and r"C:\Users\Andrew" not in text, name
+        assert "PI5_SSH_KEY" in text and "C:\\Users" not in text, name
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows 沒有 POSIX 執行權限")

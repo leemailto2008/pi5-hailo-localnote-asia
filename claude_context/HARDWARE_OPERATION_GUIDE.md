@@ -6,10 +6,10 @@
 
 ## 1. SSH 遠端連線與輔助腳本 (SSH & Helper Scripts)
 
-- **SSH 私鑰路徑：** `C:\Users\Andrew\.ssh\id_rsa_pi5`
+- **SSH 私鑰路徑：** `C:\Users\<user>\.ssh\id_rsa_pi5`
 - **直接執行遠端指令：**
   ```powershell
-  ssh -i C:\Users\Andrew\.ssh\id_rsa_pi5 -o StrictHostKeyChecking=no pi@192.168.50.228 "<command>"
+  ssh -i C:\Users\<user>\.ssh\id_rsa_pi5 -o StrictHostKeyChecking=no pi@192.168.50.228 "<command>"
   ```
 - **專案內建輔助工具 (`tools/`)：**
   - `tools\pi_run.cmd <ip> <script.sh>`: 將本地腳本送上 Pi 執行並將輸出存回 `tools\pi_probe_out\`。
@@ -44,9 +44,9 @@ curl -s -m 5 http://192.168.50.228:8000/api/status
 ```bash
 # 1. 先在 Windows 本機透過 Desktop Commander 推送至 gitlab / origin
 # 2. 在 Pi 上拉取並執行安全部署腳本：
-ssh -i C:\Users\Andrew\.ssh\id_rsa_pi5 pi@192.168.50.228 "cd ~/pi5-hailo-localnote && git pull gitlab main && bash tools/ci/deploy_on_pi.sh"
+ssh -i C:\Users\<user>\.ssh\id_rsa_pi5 pi@192.168.50.228 "cd ~/pi5-hailo-localnote && git pull gitlab main && bash tools/ci/deploy_on_pi.sh"
 ```
-*(若直接在開發中測試未 push 的檔案，亦可先 `scp -i C:\Users\Andrew\.ssh\id_rsa_pi5` 至 Pi 的暫存目錄再跑 `deploy_on_pi.sh`)*。
+*(若直接在開發中測試未 push 的檔案，亦可先 `scp -i C:\Users\<user>\.ssh\id_rsa_pi5` 至 Pi 的暫存目錄再跑 `deploy_on_pi.sh`)*。
 
 ---
 
@@ -78,11 +78,11 @@ ssh -i C:\Users\Andrew\.ssh\id_rsa_pi5 pi@192.168.50.228 "cd ~/pi5-hailo-localno
    - 回傳範例：`{"status": "ok", "llm_backend": "hailo", ...}`
 2. **檢查 `hailo-ollama` (Port 11435) 與 CPU `ollama` (Port 11434)：**
    ```bash
-   ssh -i C:\Users\Andrew\.ssh\id_rsa_pi5 pi@192.168.50.228 "curl -s http://127.0.0.1:11435/api/tags && curl -s http://127.0.0.1:11434/api/tags"
+   ssh -i C:\Users\<user>\.ssh\id_rsa_pi5 pi@192.168.50.228 "curl -s http://127.0.0.1:11435/api/tags && curl -s http://127.0.0.1:11434/api/tags"
    ```
 3. **查看服務即時日誌：**
    ```bash
-   ssh -i C:\Users\Andrew\.ssh\id_rsa_pi5 pi@192.168.50.228 "journalctl -u pi5-dispatcher-api.service -n 80 --no-pager"
+   ssh -i C:\Users\<user>\.ssh\id_rsa_pi5 pi@192.168.50.228 "journalctl -u pi5-dispatcher-api.service -n 80 --no-pager"
    ```
 
 ---

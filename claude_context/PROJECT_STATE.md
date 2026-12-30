@@ -15,7 +15,7 @@
   - 戶外獨立熱點模式 (AP Mode): `10.20.0.1` (SSID: `raspi543_AI`, Web UI: `http://10.20.0.1:8000/`)
 - **SSH 認證與路徑：**
   - 帳號: `pi`
-  - 私鑰: `C:\Users\Andrew\.ssh\id_rsa_pi5`
+  - 私鑰: `C:\Users\<user>\.ssh\id_rsa_pi5`
   - 遠端主程式目錄: `/home/pi/code_dispatcher/`
   - 遠端 RAM-Disk 音訊快取: `/dev/shm/audio_cache/`
   - 遠端 E2E 測試資料目錄: `/home/pi/ln_e2e/data/`
